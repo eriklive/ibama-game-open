@@ -79,7 +79,6 @@ import { PadAction, PadButton, PadState, Stick, deadzone, glyphFor, neighborTowa
 import { GamepadService } from '../../game/gamepad.service';
 import { MainButton } from '../../ui/main-button';
 import { D4 } from '../../ui/dice/d4';
-import { D20 } from '../../ui/dice/d20';
 import { TalkButton } from '../../ui/interrogation/talk-button';
 import { InterrogationPanel, InterrogationView } from '../../ui/interrogation/interrogation-panel';
 import { RENDER_PROFILES, RenderSettings } from '../../game/render-settings';
@@ -143,6 +142,7 @@ import { HintView, RunnerCoach, markHint, readCurveArrow, readHints } from '../.
 import { TacticalBoard } from '../../ui/tactical-board/tactical-board';
 import { PauseMenu, RenderStats } from '../../ui/pause-menu/pause-menu';
 import { Debrief, DebriefSuspects } from '../../ui/debrief/debrief';
+import { CheckCards, CheckSide, CheckView } from '../../ui/check-cards/check-cards';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
   GROUP_RULES,
@@ -217,34 +217,6 @@ interface PropView {
   note: string | null;
 }
 
-/** Teste de d20 mostrado na ficha da lateral. */
-interface CheckView {
-  /** Um por teste: um teste novo recria a ficha (e relança o dado). */
-  id: number;
-  /** Título da ficha ("Percepção", "Arrombar"…). */
-  kicker: string;
-  who: string;
-  /** O que precisa tirar ("precisa de mais que 6", "precisa de 12 ou mais"). */
-  need: string;
-  /** Carimbo de quando passa e de quando não passa. */
-  passText: string;
-  failText: string;
-  /** Face já sorteada (portas): o dado cai nela, em `duration` ms (a hora do impacto do chute). */
-  value?: number;
-  duration?: number;
-  /** Resultado final; `null` enquanto rola. */
-  result: number | null;
-  pass: boolean | null;
-  /** O resultado já foi visto e o jogo espera o **Continuar**. */
-  waiting?: boolean;
-  /** Texto do botão que fecha a ficha (padrão: "Continuar"). */
-  confirmText?: string;
-  /** De quem é o dado: o do garimpeiro é vermelho e fica à direita das fichas da equipe. */
-  side: CheckSide;
-}
-
-type CheckSide = 'team' | 'enemy';
-
 /** O que quem rola informa (o resto da ficha é montado por `rollD20`). */
 type CheckAsk = Pick<CheckView, 'kicker' | 'who' | 'need' | 'passText' | 'failText' | 'value' | 'duration'> & { side?: CheckSide };
 
@@ -316,7 +288,7 @@ interface TapTarget {
 
 @Component({
   selector: 'app-game-screen',
-  imports: [PauseMenu, Debrief, MainButton, D4, D20, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
+  imports: [PauseMenu, Debrief, CheckCards, MainButton, D4, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
   templateUrl: './game-screen.html',
   styleUrls: ['../../ui/hud/hud-base.css', './game-screen.css'],
   host: { '(document:keydown)': 'onKey($event)', '(window:resize)': 'onViewResize()' },
@@ -451,8 +423,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     effect(() => this.rollConfirmBtn()?.nativeElement.focus({ preventScroll: true }));
     // zoom num móvel: o foco vai para "Fechar" (Esc também fecha)
     effect(() => this.propCloseBtn()?.nativeElement.focus({ preventScroll: true }));
-    // ficha do d20: o foco vai para "Continuar" (o tablet do auto de abordagem foca a própria tecla)
-    effect(() => this.checkCloseBtn()?.nativeElement.focus({ preventScroll: true }));
     // troca de modo no menu: o tabuleiro remonta o mundo em segundo plano
     effect(() => {
       const mode = this.renderMode();
@@ -681,7 +651,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    */
   protected readonly prop = signal<PropView | null>(null);
   private readonly propCloseBtn = viewChild('propClose', { read: ElementRef<HTMLButtonElement> });
-  private readonly checkCloseBtn = viewChild('checkClose', { read: ElementRef<HTMLButtonElement> });
   private readonly tablet = viewChild(ApproachTablet);
   /**
    * Móveis em que alguém reparou (percepção ou um suspeito que contou): os esconderijos e o

@@ -1,0 +1,54 @@
+/* Ficha de teste de d20: papel inclinado, o dado, o carimbo do resultado e o Continuar. */
+.check {
+  position: relative;
+  flex: 0 0 auto;
+  width: 132px;
+  padding: 8px 10px 10px;
+  background: var(--paper-light);
+  box-shadow: 3px 5px 0 rgba(0, 0, 0, 0.35);
+  transform: rotate(-2deg);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  text-align: center;
+  animation: slap .25s ease-out both;
+  z-index: 4;
+}
+.check-kicker { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted-paper); }
+.check-who { font-family: var(--marker); font-size: 15px; line-height: 1.1; }
+.check-die { width: 96px; height: 96px; margin: -6px 0 -10px; }
+.check-value {
+  font-family: var(--stencil); font-weight: 700; font-size: 20px; line-height: 1;
+  animation: slap .2s ease-out both;
+}
+.check-need { font-size: 11px; line-height: 1.2; }
+.check-result {
+  margin-top: 4px; padding: 1px 6px;
+  border: 3px solid currentColor;
+  font-family: var(--stencil); font-weight: 700; font-size: 14px; text-transform: uppercase;
+  transform: rotate(-6deg);
+  animation: slap .2s ease-out both;
+}
+.check.pass .check-result { color: var(--green-ok); }
+.check.fail .check-result { color: var(--red-text); }
+/* a ficha do garimpeiro: inclinada para o outro lado, com a tarja vermelha em cima */
+.check.enemy { transform: rotate(2deg); border-top: 4px solid var(--red-text); }
+.check.enemy .check-kicker { color: var(--red-text); }
+.check-close {
+  margin-top: 8px;
+  white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px;
+  background: var(--ink-paper); color: var(--paper-light);
+  font-family: var(--stencil); font-weight: 700; font-size: 13px; text-transform: uppercase; letter-spacing: .5px;
+  box-shadow: 2px 3px 0 rgba(0, 0, 0, .35);
+  pointer-events: auto;
+  animation: slap .25s ease-out both;
+}
+.check-close:active { transform: translateY(2px); box-shadow: 1px 1px 0 rgba(0, 0, 0, .35); }
+
+@media (prefers-reduced-motion: reduce) {
+  .check, .check-result, .check-close { animation: none; }
+}
+/* tela grande: o mesmo zoom de 1,25 do resto da papelada da HUD */
+@media (min-width: 700px) and (min-height: 600px) {
+  .check { zoom: 1.25; }
+}
