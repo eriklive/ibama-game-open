@@ -22,8 +22,8 @@ import { GameMap, parseLayout } from './maps';
 import { CoverKind } from './scenery';
 import { HexCoord, hexDistance, hexKey, hexToWorld } from './hex';
 import { MODELS } from './character-model';
-import type { RunnerMove, TrackObstacle } from './runner';
-import { Point, S3, Segment, TRACK_HALF, buildPath, nearestOnPath, pathLength, pathPose, pathTurns } from './runner-path';
+import { RUNNER_RULES, type RunnerMove, type TrackObstacle } from './runner';
+import { Point, S3, Segment, TRACK_HALF, buildPath, cornerSigns, nearestOnPath, pathLength, pathPose, pathTurns } from './runner-path';
 
 /**
  * Fileiras a mais no norte do mapa (a mata ganhou um segundo zigue-zague, com mais 4 curvas, para
@@ -77,6 +77,14 @@ export interface RaceMap {
   plane?: { x: number; z: number; sink: number };
 }
 
+/**
+ * Folga das curvas (fileiras): nenhum obstáculo que conta fica a menos de `after` depois de uma
+ * esquina (a câmera ainda está girando e o jogador acabou de virar) nem a menos de `before` antes
+ * da próxima (a janela da curva abre a `turnWindow` dela; o pulo tem de acabar antes disso). Assim o
+ * jogador nunca precisa pular e virar ao mesmo tempo.
+ */
+export const CORNER_CLEAR = { after: 10, before: RUNNER_RULES.turnWindow + 3 } as const;
+
 /** Onde um obstáculo fica no caminho (fileiras). */
 export const obstacleAt = (race: Pick<RaceMap, 'path'>, o: RaceObstacle): number => race.path[o.seg].at + o.d;
 
@@ -114,8 +122,6 @@ interface MapSpec {
 const PATIO = { rows: [R(108), R(118)] as [number, number], half: 22 };
 /** Raio (mundo) da clareira em volta de cada esquina. */
 const CORNER_CLEARING = 7;
-/** Abaixo disto (sul), a pista é de terra. */
-const DIRT_ROW = R(108);
 
 function buildRaceMap(spec: MapSpec): RaceMap {
   const path = buildPath(spec.points);
@@ -128,6 +134,9 @@ function buildRaceMap(spec: MapSpec): RaceMap {
   // as esquinas ganham uma clareira: a câmera gira por fora delas e não pode passar dentro de copa
   const corners = pathTurns(path);
   const nearCorner = (x: number, z: number) => corners.some((t) => Math.hypot(x - t.x, z - t.z) <= CORNER_CLEARING);
+  // a placa da curva (`runner-props`) fica à vista: nada de caixa na frente dela
+  const signs = cornerSigns(path);
+  const nearSign = (x: number, z: number) => signs.some((g) => Math.hypot(x - g.x, z - g.z) <= 2.2);
   const rows: string[][] = [];
   const planeHexes: HexCoord[] = [];
   const corridor: (HexCoord & { kind: CoverKind })[] = [];
@@ -139,7 +148,8 @@ function buildRaceMap(spec: MapSpec): RaceMap {
       const onTrack = near.dist <= TRACK_HALF;
       let ch: string;
       if (inHangar(c, r)) {
-        ch = '_';
+        // dentro do hangar a pista é o piso cinza do pátio: o caminho (e para onde ele vira) aparece no chão
+        ch = onTrack ? ':' : '_';
         if (onWall(c, r)) {
           ch = '#';
           // portas: o portão ao sul, a porta lateral a leste, e onde a pista cruza a parede
@@ -149,12 +159,14 @@ function buildRaceMap(spec: MapSpec): RaceMap {
         } else if (plane && Math.abs(p.x - plane.x) <= 1.6 && p.z >= plane.z - 7.5 && p.z <= plane.z + 4.4) {
           ch = 'A';
           planeHexes.push({ col: c, row: r });
-        } else if (hg.corridor && !onTrack && near.dist <= TRACK_HALF + 1.9 && !nearPlane(p.x, p.z) && r < hg.rows[1] - 1) {
+        } else if (hg.corridor && !onTrack && near.dist <= TRACK_HALF + 1.9 && !nearPlane(p.x, p.z) && !nearSign(p.x, p.z) && r < hg.rows[1] - 1) {
           // corredor: uma parede de caixas colada nas três faixas
           corridor.push({ col: c, row: r, kind: hash(c, r, 3) < 0.5 ? 'boxes' : 'crates' });
         }
       } else if (onTrack) {
-        ch = r >= DIRT_ROW ? '~' : '.';
+        // a pista é uma trilha de terra até o fim: na mata, o gramado em volta (e a clareira das
+        // esquinas) é outro chão, e dá para ver para que lado ela segue
+        ch = '~';
       } else if (r >= PATIO.rows[0] && r <= PATIO.rows[1] && Math.abs(p.x - X0) <= PATIO.half) {
         ch = '.';
       } else if (nearCorner(p.x, p.z)) {
@@ -281,18 +293,13 @@ function forestObstacles(first: number, m: number): RaceObstacle[] {
     kind,
     move,
   });
+  // os trechos de lado (0, 2, 4 e 6: ~19 fileiras entre duas curvas) ficam livres: só a curva
   return [
-    o(0, 9, [0, 1], 'branch', 'deslizar'),
-    o(1, 8, [0, 1, 2], 'log', 'pular'),
-    o(1, 17, [1, 2], 'branch', 'deslizar'),
-    o(2, 10, [0, 1], 'log', 'pular'),
+    o(1, 13, [0, 1, 2], 'log', 'pular'),
     o(3, 10, [1, 2], 'branch', 'deslizar'),
-    o(3, 22, [0, 1, 2], 'log', 'pular'),
+    o(3, 20, [0, 1, 2], 'log', 'pular'),
     // segundo zigue-zague
-    o(4, 9, [1, 2], 'log', 'pular'),
-    o(5, 9, [0, 1], 'branch', 'deslizar'),
-    o(5, 20, [0, 1, 2], 'log', 'pular'),
-    o(6, 10, [0, 1], 'tarp', 'deslizar'),
+    o(5, 14, [0, 1], 'branch', 'deslizar'),
     o(7, 11, [1, 2], 'branch', 'deslizar'),
     o(7, 23, [0, 1, 2], 'log', 'pular'),
     o(7, 35, [0, 1], 'log', 'pular'),
@@ -323,8 +330,9 @@ export function raceA(variant: Variant = 'direita'): RaceMap {
   // m: para onde a pista vai por trás do avião (−1 oeste, +1 leste)
   const m = variant === 'direita' ? -1 : 1;
   const zPlane = zRow(HANGAR_A.planeRow);
-  // a esquina fica atrás da cauda (o avião vai 7,8 da asa até a ponta da cauda)
-  const zCorner = zPlane - 13.5;
+  // a esquina fica atrás da cauda (o avião vai 7,8 da asa até a ponta da cauda), longe o bastante
+  // da asa para o deslize acabar antes de a curva pedir o lado (`CORNER_CLEAR`)
+  const zCorner = zPlane - 17;
   const door = { x: X0 + m * 24, z: zCorner };
   const points: Point[] = [
     { x: X0, z: zRow(H - 3) },
@@ -345,10 +353,7 @@ export function raceA(variant: Variant = 'direita'): RaceMap {
     o(0, 53, mirrorLanes([1], m), 'sacks', 'pular'),
     o(0, 60, mirrorLanes([2], m), 'boxes', 'cenario'),
     o(0, dWing, [wingLane, 1], 'wing', 'deslizar'),
-    // por trás do avião
-    o(1, 8, [1], 'lowCrate', 'pular'),
-    // saindo pela porta dos fundos, na trilha
-    o(2, 12, mirrorLanes([1, 2], m), 'log', 'pular'),
+    // por trás do avião e da porta dos fundos até a mata: trechos curtos (curvas seguidas), livres
     ...forestObstacles(3, m),
   ];
   return buildRaceMap({

@@ -70,6 +70,8 @@ const CHASE_CAMERA = {
 /** Vista do tablet de abordagem (ver `frameRing`). */
 /** Virada do Modo Corrida (ver `setFlip`): largura da faixa de hexágonos de pé (mundo). */
 export const RUNNER_FLIP = { width: 2.6 } as const;
+/** Plano de corte da virada quando ela não está acontecendo: tão longe que não corta nada. */
+const FLIP_OFF = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6);
 
 const RING_VIEW = {
   /** Quanto a câmera sobe em relação à de jogo (graus)... */
@@ -758,6 +760,13 @@ export class HexBoard {
   private disposed = false;
   /** Desenha a cada quadro (ver `setRendering`). */
   private rendering = true;
+  /**
+   * Plano de corte da virada (ver `setFlip`). Fica sempre no renderer (longe, sem cortar nada,
+   * quando não há virada): ligar e desligar o corte recompila todos os shaders e trava o celular.
+   */
+  private readonly flipPlane = FLIP_OFF.clone();
+  /** Virada em curso: os hexágonos em ordem ao longo da onda e onde ela estava. */
+  private flipSweep: { key: string; tiles: { t: HexTile; s: number }[]; front: number } | null = null;
   /** Câmera de perseguição segue a direção do agente (ver `setChaseFollow`). */
   private chaseFollow = false;
 
@@ -832,6 +841,7 @@ export class HexBoard {
     // transparente: o mapa de corrida, desenhado por cima do tabuleiro na virada (ver `setFlip`)
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: !!extras.transparent });
     if (extras.transparent) this.renderer.setClearColor(0x000000, 0);
+    this.renderer.clippingPlanes = [this.flipPlane];
     this.renderer.shadowMap.enabled = true;
     // PCFSoftShadowMap saiu do three.js: ele troca sozinho para PCF na primeira sombra, o que
     // recompila os shaders já prontos (inclusive os aquecidos para a abordagem)
@@ -2096,6 +2106,11 @@ export class HexBoard {
     this.sceneSlowGoal = on && !reducedMotionQuery() ? 1 : 0;
   }
 
+  /** Velocidade da cena agora, para quem anda no mesmo tempo (o relógio do Modo Corrida). */
+  timeRate(): number {
+    return this.sceneRate();
+  }
+
   /** Velocidade da cena agora (1 = normal; no fundo do slow, `CHASE_SLOWMO.rate`). */
   private sceneRate(): number {
     return slowmoRate(this.sceneSlow);
@@ -2673,24 +2688,67 @@ export class HexBoard {
   setFlip(f: { origin: { x: number; z: number }; dir: { x: number; z: number }; front: number; mode: 'sai' | 'entra' } | null): void {
     const field = this.field;
     if (!f) {
-      this.renderer.clippingPlanes = [];
-      for (const t of field.list) field.setTilt(t, 0);
+      // o plano fica, só que longe: trocar o número de planos recompila todos os shaders
+      this.flipPlane.copy(FLIP_OFF);
+      if (this.flipSweep) for (const t of field.list) field.setTilt(t, 0);
+      this.flipSweep = null;
       return;
     }
     const n = new THREE.Vector3(f.dir.x, 0, f.dir.z).normalize();
-    field.tiltAxis.set(n.z, 0, -n.x);
     const o = n.x * f.origin.x + n.z * f.origin.z;
     const w = RUNNER_FLIP.width;
-    this.renderer.clippingPlanes = [
-      f.mode === 'sai' ? new THREE.Plane(n.clone(), -o - f.front) : new THREE.Plane(n.clone().negate(), o + f.front),
-    ];
-    for (const t of field.list) {
-      const s = n.x * t.x + n.z * t.z - o;
+    if (f.mode === 'sai') this.flipPlane.set(n, -o - f.front);
+    else this.flipPlane.set(n.negate(), o + f.front);
+    const key = `${f.origin.x},${f.origin.z},${f.dir.x},${f.dir.z},${f.mode}`;
+    let sweep = this.flipSweep;
+    let lo = -Infinity;
+    let hi = Infinity;
+    if (!sweep || sweep.key !== key) {
+      // onda nova: os hexágonos em ordem ao longo dela (de trás para a frente); passa por todos uma vez
+      const nx = f.dir.x / Math.hypot(f.dir.x, f.dir.z);
+      const nz = f.dir.z / Math.hypot(f.dir.x, f.dir.z);
+      field.tiltAxis.set(nz, 0, -nx);
+      const tiles = field.list.map((t) => ({ t, s: nx * t.x + nz * t.z - o })).sort((a, b) => a.s - b.s);
+      sweep = this.flipSweep = { key, tiles, front: f.front };
+    } else {
+      // a onda andou: só o que esteve ou está na faixa dela muda
+      lo = Math.min(sweep.front, f.front) - w - 0.01;
+      hi = Math.max(sweep.front, f.front) + w + 0.01;
+      sweep.front = f.front;
+    }
+    const list = sweep.tiles;
+    let i = 0;
+    if (lo > -Infinity) {
+      // primeira posição com s >= lo (busca binária)
+      let a = 0;
+      let b = list.length;
+      while (a < b) {
+        const m = (a + b) >> 1;
+        if (list[m].s < lo) a = m + 1;
+        else b = m;
+      }
+      i = a;
+    }
+    for (; i < list.length && list[i].s <= hi; i++) {
+      const { t, s } = list[i];
       const a =
         f.mode === 'sai'
           ? s < f.front ? TILT_HIDDEN : s > f.front + w ? 0 : (1 - (s - f.front) / w) * (Math.PI / 2)
           : s > f.front ? TILT_HIDDEN : s < f.front - w ? 0 : ((s - (f.front - w)) / w) * (Math.PI / 2);
       field.setTilt(t, a);
+    }
+  }
+
+  /**
+   * Compila de uma vez (em paralelo, quando o aparelho deixa) os shaders do que está na cena,
+   * para o primeiro quadro não travar. Desligado (`setRendering(false)`) enquanto isso, o
+   * tabuleiro não desenha e não força a compilação no meio do caminho.
+   */
+  async precompile(): Promise<void> {
+    try {
+      await this.renderer.compileAsync(this.scene, this.camera);
+    } catch {
+      // sem compilação antecipada: compila no primeiro quadro, como antes
     }
   }
 

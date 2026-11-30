@@ -193,7 +193,9 @@ export class TileField {
   /** Escreve nas instâncias o que mudou desde o último quadro. */
   flush(): void {
     if (!this.dirty.size) return;
-    const full = this.dirty.size > 256;
+    // a onda da virada mexe em algumas centenas por quadro: mandar só esses trechos (o three junta
+    // os vizinhos) sai bem mais barato que reenviar os ~20 mil hexágonos do mapa de corrida
+    const full = this.dirty.size > 4096;
     const matrix = this.mesh.instanceMatrix;
     const color = this.mesh.instanceColor!;
     const emissive = this.emissive;

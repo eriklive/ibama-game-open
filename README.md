@@ -557,6 +557,8 @@ O item **Tutoriais** reabre as lousas táticas (**Abordagem** e **Interrogatóri
 sozinhas na primeira vez que a situação aparece (`game/tactical-board.ts`). A do interrogatório
 mostra o toque no rendido: um toque marca o caminho até o raio de conversa, o segundo anda até lá e
 abre a conversa.
+Ali também fica **Gestos da corrida**: as setas de pular, deslizar e virar do Modo Corrida voltam a
+aparecer na próxima perseguição.
 
 A página **Performance** também mostra quantos blocos estão carregados e se ainda há algum sendo montado. Como tudo é
 desenhado em poucas malhas instanciadas — o chão da missão (cor, brilho e flutuação por hexágono),
@@ -660,6 +662,11 @@ estilo do Temple Run: o agente corre sempre no meio da pista.
    para a frente: os hexágonos do tático ficam de pé e somem, e os do **mapa de corrida** chegam
    virando, como cartas. A onda leva 0,75 s e a corrida não para. São dois tabuleiros, um por cima do
    outro, com a mesma câmera (`HexBoard.setFlip`, `setBackdrop`, `setRendering`).
+   Para não travar o celular: o mapa de corrida compila os shaders em segundo plano enquanto a
+   câmera desce (`RunnerSession.prepare`, `HexBoard.precompile`) e só começa a desenhar depois; o
+   plano de corte da onda fica sempre no renderer (longe, sem cortar nada, fora da virada), porque
+   ligar e desligar o corte recompila todos os shaders; e cada quadro da onda só mexe nos hexágonos
+   da faixa dela (em ordem ao longo da onda), não nos ~20 mil do mapa.
 2. **Qual mapa** (`runnerStart`, em `src/app/game/runner-maps.ts`). A rota travada da fuga decide:
    - se passa por dentro do hangar, **mapa A**: pista de terra → pátio → hangar → porta dos fundos →
      mata;
@@ -670,13 +677,18 @@ estilo do Temple Run: o agente corre sempre no meio da pista.
      por trás dele e sai pela porta dos fundos do oeste **virando à direita** (2 curvas no hangar);
    - **à esquerda**: tudo espelhado.
 
-   A mata espelha junto. Ela tem **8 curvas**: vai para um lado, sobe, volta e sobe, duas vezes (o caminho ficou mais longo quando a corrida acelerou: ~328 fileiras no A, ~314 no B). Cada obstáculo tem pelo menos 9 fileiras livres antes (8 depois de uma curva).
+   A mata espelha junto. Ela tem **8 curvas**: vai para um lado, sobe, volta e sobe, duas vezes (o caminho ficou mais longo quando a corrida acelerou: ~328 fileiras no A, ~314 no B). Entre dois obstáculos há pelo menos 9 fileiras, e **nenhum fica colado numa curva** (`CORNER_CLEAR`): pelo menos 10 fileiras depois de uma esquina e 10 antes da próxima (a janela da curva abre a 7). Nunca é preciso pular e virar juntos; os trechos curtos entre duas curvas seguidas (o de trás do avião, o da porta dos fundos e os de lado dos zigue-zagues) ficam livres.
 4. **Onde começa.** A zona tática em que o suspeito estava escolhe a zona de largada: pista (com 2
    hexágonos de beira), pátio, hangar, fundos ou mata. **Fora da pista é sempre o trecho de mata.**
    Da casa, por enquanto, também vai para a mata.
 5. **Os mapas de corrida** são gerados em volta de um **caminho** de trechos retos ligados por
-   esquinas de 90° (`runner-path.ts`). A pista tem a largura de 3 faixas (a 3 unidades uma da
-   outra), mas os dois correm sempre na do meio; a carga alta nas faixas de fora é só cenário.
+   esquinas de 90° (`runner-path.ts`). A pista é uma **trilha estreita** (~3 hexágonos,
+   `TRACK_HALF` 2,8) e os dois correm sempre no meio; as faixas de fora (a 1,8) só dizem até onde a
+   tora ou a carga vai para o lado.
+   - A trilha é de **terra do começo ao fim**: na mata, o gramado em volta e a clareira das esquinas
+     são outro chão, e dá para ver para que lado ela segue. Dentro do hangar, ela é o **piso cinza**.
+   - Em cada esquina há uma **placa amarela com a seta** do lado da curva, do outro lado dela, de
+     frente para quem chega (`cornerSigns`; o corredor de caixas abre espaço para ela).
    - Dentro do hangar, a pista é um corredor entre duas paredes de caixas.
    - O avião, pousado de barriga, fica colado na pista e a asa (a 1,57 m) passa por cima do meio
      dela: é preciso deslizar.
@@ -697,6 +709,18 @@ estilo do Temple Run: o agente corre sempre no meio da pista.
      hexágonos**; aí encaixa no caminho e segue. A câmera acompanha a direção do agente
      (`setChaseFollow`).
    - **Bater num obstáculo** (passar sem o gesto certo): o agente tropeça e perde **1 hexágono**.
+   - **Pulo** 0,7 s e **deslize** 0,8 s. Pular **um pouco cedo** ainda vale: o obstáculo até 1,5 fileira
+     depois de onde o pulo acabou conta como passado (`landGrace`).
+   - **Fila do gesto** (`bufferSeconds`, 0,3 s): o gesto feito quando ainda não dá (tropeçando, no fim
+     do mesmo gesto, ou a curva um tiquinho antes de abrir) fica guardado e sai assim que der.
+   - **Toque**: basta arrastar 16 px, e o gesto vale também no soltar (flick rápido). Longe de uma
+     curva, a diagonal conta como pulo ou deslize (`swipeCommand`): o polegar puxa torto para cima.
+   - **Dicas de gesto** (`runner-coach.ts`): na **primeira vez** de cada gesto (pular, deslizar,
+     virar) a cena desacelera e uma **seta desenhada** mostra o arrasto, com o dedo deslizando e a
+     tecla; pertinho do obstáculo (ou da curva) o **tempo para** até o gesto certo (o errado é
+     ignorado nessa hora). Aprendido, fica guardado no navegador (`ibama.corrida.dicas`); o menu
+     **Tutoriais › Gestos da corrida** mostra as setas de novo. Em **toda curva** aparece também
+     uma seta na borda da tela, do lado dela, até virar.
    - **O garimpeiro** também corre no meio e vira sempre. Em cada obstáculo ele rola **d20 + agilidade ≥ 8**; se falhar, tropeça e o agente ganha 1 hexágono.
    - **Correr!** (C, □) continua igual. A animação de corrida toca 1,575× a velocidade do clipe.
    - **Distância 0: agarrou.** Ele se rende, abalado.

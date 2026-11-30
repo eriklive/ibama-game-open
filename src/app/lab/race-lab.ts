@@ -99,6 +99,8 @@ export class RaceLab implements AfterViewInit, OnDestroy {
         const planes = opts.keep
           ? [opts.keep === 'near' ? new THREE.Plane(new THREE.Vector3(0, 0, 1), -opts.z!) : new THREE.Plane(new THREE.Vector3(0, 0, -1), opts.z!)]
           : [];
+        // o tabuleiro guarda o plano da virada no renderer: devolve depois (trocar recompila)
+        const kept = renderer.clippingPlanes;
         renderer.clippingPlanes = planes;
         const bg = scene.background;
         const fog = scene.fog;
@@ -114,7 +116,7 @@ export class RaceLab implements AfterViewInit, OnDestroy {
         scene.overrideMaterial = null;
         scene.background = bg;
         scene.fog = fog;
-        renderer.clippingPlanes = [];
+        renderer.clippingPlanes = kept;
         return url;
       },
       setCam(pos: number[], look: number[], fov?: number) {

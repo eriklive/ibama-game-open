@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { buildFuelProps } from './scenery';
 import { RaceMap, obstacleAt } from './runner-maps';
-import { LANE_WIDTH, pathPose } from './runner-path';
+import { LANE_WIDTH, cornerSigns, pathPose } from './runner-path';
 
 const M = 4 / 3; // 1 m em unidades do mundo
 
@@ -85,9 +85,64 @@ function tarp(len: number): THREE.Group {
   return g;
 }
 
+/**
+ * Placa de curva (amarela, com a seta preta), como as de estrada: fica do outro lado da esquina,
+ * de frente para quem chega, com a seta apontando o lado (`side`: +1 direita, −1 esquerda). Feita
+ * de frente para +z; a seta aponta para +x (a direita de quem olha).
+ */
+function cornerSign(side: 1 | -1): THREE.Group {
+  const g = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x6b4a2c, roughness: 1 });
+  const yellow = new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.6, emissive: 0x3a2a00 });
+  const ink = new THREE.MeshBasicMaterial({ color: 0x1d1a16 });
+  const w = 2.6;
+  const h = 1.3;
+  const y = 1.9;
+  for (const s of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, y + h / 2, 0.16), wood);
+    post.position.set(s * (w / 2 - 0.3), (y + h / 2) / 2, -0.12);
+    post.castShadow = true;
+    g.add(post);
+  }
+  const board = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.1), yellow);
+  board.position.y = y;
+  board.castShadow = true;
+  g.add(board);
+  // seta grossa: haste e ponta (as duas faces, para valer de qualquer lado)
+  const arrow = new THREE.Shape();
+  const L = w * 0.36;
+  const t = h * 0.16;
+  const head = h * 0.36;
+  arrow.moveTo(-L, -t);
+  arrow.lineTo(L * 0.25, -t);
+  arrow.lineTo(L * 0.25, -head);
+  arrow.lineTo(L, 0);
+  arrow.lineTo(L * 0.25, head);
+  arrow.lineTo(L * 0.25, t);
+  arrow.lineTo(-L, t);
+  arrow.closePath();
+  const mark = new THREE.Mesh(new THREE.ShapeGeometry(arrow), ink);
+  mark.position.set(0, y, 0.056);
+  mark.scale.x = side;
+  if (side < 0) mark.material.side = THREE.DoubleSide;
+  g.add(mark);
+  return g;
+}
+
+/** As placas de curva (ver `cornerSigns`), já no lugar. */
+function buildCornerSigns(race: RaceMap): THREE.Object3D[] {
+  return cornerSigns(race.path).map((c) => {
+    const sign = cornerSign(c.side === 'direita' ? 1 : -1);
+    sign.position.set(c.x, 0, c.z);
+    // de frente para quem chega: o +z da placa aponta para trás (o contrário de quem corre)
+    sign.rotation.y = c.yaw + Math.PI;
+    return sign;
+  });
+}
+
 /** Monta os objetos próprios da corrida de um mapa, já no lugar e virados para o caminho. */
 export function buildRunnerProps(race: RaceMap): THREE.Object3D[] {
-  const out: THREE.Object3D[] = [];
+  const out: THREE.Object3D[] = buildCornerSigns(race);
   for (const o of race.obstacles) {
     const at = obstacleAt(race, o);
     const mid = (Math.min(...o.lanes) + Math.max(...o.lanes)) / 2;

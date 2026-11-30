@@ -22,6 +22,7 @@ import { RUNNER_RULES, RunnerEnd, RunnerEvent, RunnerPose, RunnerRace, tacticalI
 import { RunnerStart, trackObstacles } from './runner-maps';
 import { CORNER_RADIUS, S3, pathLength, pathPose, pathTurns, straightPose } from './runner-path';
 import { buildRunnerProps } from './runner-props';
+import { HintView, RunnerCoach } from './runner-coach';
 
 /** Tempos da virada (ms) e até onde a onda vai (mundo: passa do fim da névoa da câmera rasante). */
 export const RUNNER_TRANSITION = { enterMs: 750, leaveMs: 700, reach: 46, from: -3 } as const;
@@ -52,6 +53,17 @@ function gestureOf(p: RunnerPose): { clip: ClipName; t: number } | undefined {
   return undefined;
 }
 
+/**
+ * Qual gesto é um arrasto (`dx`, `dy` em pixels de tela). Perto de uma curva, o lado vence se o
+ * arrasto é mais para o lado que para cima ou para baixo. Longe dela (← e → não fazem nada), a
+ * diagonal conta como pulo ou deslize: o polegar puxa torto para cima e o pulo não pode se perder.
+ */
+export function swipeCommand(dx: number, dy: number, turnOpen: boolean): 'left' | 'right' | 'up' | 'down' {
+  const side = turnOpen ? Math.abs(dx) > Math.abs(dy) : Math.abs(dx) > 2.5 * Math.abs(dy);
+  if (side) return dx < 0 ? 'left' : 'right';
+  return dy < 0 ? 'up' : 'down';
+}
+
 /** Diferença de ângulo em (−π, π]. */
 function angleDelta(a: number, b: number): number {
   return Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -75,6 +87,10 @@ export interface RunnerSessionOptions {
   rollEnemy: () => number;
   onEvent: (ev: RunnerEvent) => void;
   onHud: (distance: number, step: number, total: number) => void;
+  /** As dicas de gesto (ver `runner-coach.ts`): sem elas, nenhuma seta nem câmera lenta. */
+  coach?: RunnerCoach;
+  /** A seta do gesto mudou (`null`: nenhuma). */
+  onHint?: (hint: HintView | null) => void;
 }
 
 export class RunnerSession {
@@ -89,6 +105,9 @@ export class RunnerSession {
   /** O agente seguia reto (`seg`) numa esquina e acabou de pegar o caminho: encaixa desde `t0`. */
   private release: { seg: number; t0: number } | null = null;
   private held = -1;
+  /** A dica parou o tempo (o agente espera o gesto: as pernas param também). */
+  private frozen = false;
+  private hintKey = '';
   private readonly unbind: (() => void)[] = [];
   private disposed = false;
 
@@ -145,7 +164,19 @@ export class RunnerSession {
     b.setBackdrop(false);
     // nada aparece até a onda passar
     b.setFlip({ origin: this.raceOrigin(), dir: this.raceDir(), front: RUNNER_TRANSITION.from, mode: 'entra' });
+    // não desenha até os shaders estarem prontos (ver `prepare`): o primeiro quadro compilaria tudo
+    b.setRendering(false);
     this.bindTouch();
+  }
+
+  /**
+   * Antes da virada (enquanto a câmera desce): compila os shaders do mapa de corrida em segundo
+   * plano. Sem isso, o primeiro quadro dele compila tudo de uma vez e o celular trava.
+   */
+  async prepare(): Promise<void> {
+    // teto: num aparelho que não avisa quando terminou, segue assim mesmo
+    await Promise.race([this.board.precompile(), new Promise((r) => setTimeout(r, 2500))]);
+    if (!this.disposed) this.board.setRendering(true);
   }
 
   /** Onde o agente está no mapa de corrida (mundo). */
@@ -266,7 +297,18 @@ export class RunnerSession {
         if (!this.o.alive() || this.disposed) return done(null);
         const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
         last = now;
-        for (const ev of this.race.step(dt, this.o.boost())) this.o.onEvent(ev);
+        const coach = this.o.coach;
+        // a dica desacelera a cena (e para o tempo pertinho do obstáculo, até o gesto)
+        const k = coach ? coach.timeScale(this.race.pose('agente').at, this.board.timeRate()) : 1;
+        this.frozen = k === 0;
+        for (const ev of this.race.step(dt * k, this.o.boost())) {
+          coach?.onEvent(ev);
+          this.o.onEvent(ev);
+        }
+        if (coach) {
+          this.board.setSceneSlowmo(coach.teaching);
+          this.hint();
+        }
         this.pose();
         this.hud();
         if (this.race.over) return done(this.race.over);
@@ -275,6 +317,15 @@ export class RunnerSession {
       this.hud();
       requestAnimationFrame(frame);
     });
+  }
+
+  /** A seta do gesto: avisa só quando muda. */
+  private hint(): void {
+    const h = this.o.coach?.view() ?? null;
+    const key = h ? `${h.kind}:${h.dir}:${h.teach}` : '';
+    if (key === this.hintKey) return;
+    this.hintKey = key;
+    this.o.onHint?.(h);
   }
 
   /** Placar: distância e quanto da rota dele já foi. */
@@ -310,7 +361,7 @@ export class RunnerSession {
         gesture: gestureOf(p),
         lean,
         bank,
-        runAnim: RUN_ANIM * rate,
+        runAnim: this.frozen ? 0 : RUN_ANIM * rate,
       });
     };
     draw('unit', this.o.agent.id, this.race.pose('agente'), this.race.over ? 1 : this.o.boost());
@@ -320,6 +371,8 @@ export class RunnerSession {
   /** O jogador: `left`/`right` viram (só perto de uma curva), `up` pula, `down` desliza. */
   input(cmd: 'left' | 'right' | 'up' | 'down'): void {
     if (this.race.over) return;
+    // na dica, só o gesto certo passa (o errado não pode estragar a lição com o tempo parado)
+    if (this.o.coach && !this.o.coach.allows(cmd)) return;
     if (cmd === 'left') this.race.turn(-1);
     else if (cmd === 'right') this.race.turn(1);
     else if (cmd === 'up') this.race.jump();
@@ -329,7 +382,8 @@ export class RunnerSession {
   /** Arrastar na tela: para os lados vira, para cima pula, para baixo desliza. */
   private bindTouch(): void {
     const el = this.o.canvas;
-    const MIN = 24;
+    // arrasto curto já conta: no celular o dedo anda pouco num gesto rápido
+    const MIN = 16;
     const down = (ev: PointerEvent) => {
       this.touch = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, done: false };
     };
@@ -340,10 +394,13 @@ export class RunnerSession {
       const dy = ev.clientY - t.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) < MIN) return;
       t.done = true;
-      if (Math.abs(dx) > Math.abs(dy)) this.input(dx < 0 ? 'left' : 'right');
-      else this.input(dy < 0 ? 'up' : 'down');
+      this.input(swipeCommand(dx, dy, this.race.turnOpen()));
     };
-    const up = () => (this.touch = null);
+    // flick rápido: o dedo pode sair antes de um `pointermove` passar do mínimo; decide no soltar
+    const up = (ev: PointerEvent) => {
+      if (ev.type === 'pointerup') move(ev);
+      this.touch = null;
+    };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);
     el.addEventListener('pointerup', up);

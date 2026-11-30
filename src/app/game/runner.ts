@@ -34,8 +34,20 @@ export const RUNNER_RULES = {
   /** Bater na curva custa isto (fileiras): 2 hexágonos. */
   curveRows: 4,
   /** Pulo e deslize (s): o gesto cobre o obstáculo se estiver no ar (ou no chão) ao passar. */
-  jumpSeconds: 0.6,
-  slideSeconds: 0.7,
+  jumpSeconds: 0.7,
+  slideSeconds: 0.8,
+  /**
+   * Folga do pulo cedo (fileiras): o obstáculo até esta distância depois de onde o pulo (ou o
+   * deslize) acabou ainda conta como passado. Pular um pouco cedo é o erro mais comum no celular.
+   */
+  landGrace: 1.5,
+  /**
+   * Fila do gesto (s): o gesto feito quando ainda não dá (tropeçando, no meio do mesmo gesto, ou a
+   * curva ainda não abriu) fica guardado este tanto e sai assim que der, em vez de se perder.
+   */
+  bufferSeconds: 0.3,
+  /** A quantas fileiras de um obstáculo o agente é avisado (`obstaculo-perto`: a dica de gesto). */
+  hintRows: 11,
   /** Curva: a quantas fileiras da esquina ← e → passam a virar (~0,85 s de corrida). */
   turnWindow: 7,
   /** Curva: até quantas fileiras depois da esquina ainda dá para virar. */
@@ -77,7 +89,8 @@ export type RunnerEvent =
   | { type: 'passou'; who: RunnerWho; obstacle: TrackObstacle }
   | { type: 'bateu'; obstacle: TrackObstacle }
   | { type: 'tropecou'; obstacle: TrackObstacle; roll: number; need: number }
-  | { type: 'curva-perto'; side: Side }
+  | { type: 'curva-perto'; side: Side; at: number }
+  | { type: 'obstaculo-perto'; obstacle: TrackObstacle }
   | { type: 'virou'; side: Side }
   | { type: 'bateu-curva'; side: Side; wrong: boolean }
   | { type: 'agarrou' }
@@ -110,8 +123,12 @@ interface Runner {
   span: number;
   /** Por que tropeçou (só vale com `action === 'tropeca'`). */
   fall?: RunnerFall;
+  /** O último pulo ou deslize e onde acabou (fileiras): a folga do pulo cedo (`landGrace`). */
+  last?: { action: 'pula' | 'desliza'; at: number };
   /** Obstáculos já resolvidos (índice em `obstacles`). */
   done: Set<number>;
+  /** Obstáculos já avisados (só o agente: `obstaculo-perto`). */
+  warned: Set<number>;
 }
 
 /** Curva do agente: o que ele fez na janela dela. */
@@ -146,6 +163,8 @@ export class RunnerRace {
   private readonly agilidade: number;
   private readonly rollEnemy: () => number;
   private readonly pending: RunnerEvent[] = [];
+  /** Gesto guardado (ver `bufferSeconds`) e quanto tempo ainda vale. */
+  private queued: { cmd: 'pula' | 'desliza' | -1 | 1; left: number } | null = null;
   readonly startAt: number;
   over: RunnerEnd | null = null;
 
@@ -158,7 +177,7 @@ export class RunnerRace {
     this.agilidade = setup.agilidade ?? 0;
     this.rollEnemy = setup.rollEnemy;
     const gap = Math.max(0, setup.hexes) * RUNNER_RULES.rowsPerHex + RUNNER_RULES.catchRows;
-    const mk = (at: number): Runner => ({ at, action: 'corre', left: 0, span: 0, done: new Set() });
+    const mk = (at: number): Runner => ({ at, action: 'corre', left: 0, span: 0, done: new Set(), warned: new Set() });
     this.agent = mk(setup.startAt);
     this.enemy = mk(Math.min(setup.startAt + gap, this.end - 0.5));
     // o que já ficou para trás de cada um na largada não conta
@@ -206,6 +225,11 @@ export class RunnerRace {
     return this.turns.findIndex((t, i) => !this.turnState[i].done && this.turnState[i].chose !== t.side);
   }
 
+  /** O agente está na janela de uma curva (← e → viram)? */
+  turnOpen(): boolean {
+    return this.turnWindow() >= 0;
+  }
+
   /** A próxima curva do agente, se ele está na janela dela. */
   private turnWindow(): number {
     const at = this.agent.at;
@@ -221,6 +245,12 @@ export class RunnerRace {
    * (ou tropeçando) não faz nada: ninguém troca de faixa.
    */
   turn(dir: -1 | 1): boolean {
+    if (this.tryTurn(dir)) return true;
+    this.queue(dir);
+    return false;
+  }
+
+  private tryTurn(dir: -1 | 1): boolean {
     if (this.over || this.agent.action === 'tropeca') return false;
     const w = this.turnWindow();
     if (w < 0) return false;
@@ -232,7 +262,7 @@ export class RunnerRace {
   }
 
   jump(): boolean {
-    return this.act(this.agent, 'agente', 'pula');
+    return this.agentAct('pula');
   }
 
   /** O agente tropeça sozinho (o tropeço do gás) e perde `seconds` caído. Já tropeçando, não soma. */
@@ -243,7 +273,27 @@ export class RunnerRace {
   }
 
   slide(): boolean {
-    return this.act(this.agent, 'agente', 'desliza');
+    return this.agentAct('desliza');
+  }
+
+  /** O gesto do jogador: se ainda não dá, fica na fila (`bufferSeconds`). */
+  private agentAct(action: 'pula' | 'desliza'): boolean {
+    if (this.act(this.agent, 'agente', action)) return true;
+    this.queue(action);
+    return false;
+  }
+
+  private queue(cmd: 'pula' | 'desliza' | -1 | 1): void {
+    if (!this.over) this.queued = { cmd, left: RUNNER_RULES.bufferSeconds };
+  }
+
+  /** Tenta de novo o gesto guardado; some quando sai ou quando vence. */
+  private drain(dt: number): void {
+    const q = this.queued;
+    if (!q) return;
+    const ok = q.cmd === 'pula' || q.cmd === 'desliza' ? this.act(this.agent, 'agente', q.cmd) : this.tryTurn(q.cmd);
+    q.left -= dt;
+    if (ok || q.left <= 0) this.queued = null;
   }
 
   private act(r: Runner, who: RunnerWho, action: 'pula' | 'desliza'): boolean {
@@ -258,10 +308,12 @@ export class RunnerRace {
 
   /** Anda `dt` segundos. `agentRate` é a corrida (o gás) do agente. */
   step(dt: number, agentRate = 1): RunnerEvent[] {
+    if (!this.over && dt > 0) this.drain(dt);
     const out = this.pending.splice(0);
     if (this.over || dt <= 0) return out;
     this.steer(out);
     this.advance(this.agent, 'agente', dt, agentRate, out);
+    this.warnObstacles(out);
     this.curves(out);
     if (!this.over) this.advance(this.enemy, 'garimpeiro', dt, 1, out);
     if (!this.over && this.gap() <= RUNNER_RULES.catchRows + 1e-9) {
@@ -275,6 +327,16 @@ export class RunnerRace {
     return out;
   }
 
+  /** O obstáculo que vem aí (a `hintRows`): avisa uma vez, para a dica do gesto. */
+  private warnObstacles(out: RunnerEvent[]): void {
+    const a = this.agent;
+    this.obstacles.forEach((o, i) => {
+      if (a.done.has(i) || a.warned.has(i) || o.at - a.at > RUNNER_RULES.hintRows) return;
+      a.warned.add(i);
+      out.push({ type: 'obstaculo-perto', obstacle: o });
+    });
+  }
+
   /** As curvas do agente: aviso ao entrar na janela; bate se passou sem virar (ou virou errado). */
   private curves(out: RunnerEvent[]): void {
     const at = this.agent.at;
@@ -283,7 +345,7 @@ export class RunnerRace {
       if (st.done) return;
       if (!st.warned && at >= t.at - RUNNER_RULES.turnWindow) {
         st.warned = true;
-        out.push({ type: 'curva-perto', side: t.side });
+        out.push({ type: 'curva-perto', side: t.side, at: t.at });
       }
       const wrong = st.chose !== undefined && st.chose !== t.side;
       const late = st.chose === undefined && at > t.at + RUNNER_RULES.turnGrace;
@@ -319,20 +381,26 @@ export class RunnerRace {
     const from = r.at;
     // o gesto vale o que ele fazia neste quadro (o pulo pode acabar no meio dele)
     const acting = r.action;
-    r.at += left * RUNNER_RULES.rowsPerSecond * rate;
+    const speed = RUNNER_RULES.rowsPerSecond * rate;
+    r.at += left * speed;
     if (r.action === 'pula' || r.action === 'desliza') {
+      const used = Math.min(left, r.left);
       r.left -= left;
       if (r.left <= 1e-9) {
+        // onde o gesto acabou: a folga do pulo cedo conta dali
+        r.last = { action: r.action, at: from + used * speed };
         r.action = 'corre';
         r.left = r.span = 0;
       }
     }
+    const last = r.last;
     // o obstáculo ficou para trás neste quadro: resolve
     this.obstacles.forEach((o, i) => {
       if (r.done.has(i) || o.at <= from || o.at > r.at) return;
       r.done.add(i);
       if (who === 'agente') {
-        if (clears(o.move, acting)) out.push({ type: 'passou', who, obstacle: o });
+        const early = !!last && clears(o.move, last.action) && o.at - last.at <= RUNNER_RULES.landGrace;
+        if (clears(o.move, acting) || early) out.push({ type: 'passou', who, obstacle: o });
         else {
           this.stumble(r, RUNNER_RULES.hitRows, 'obstaculo');
           out.push({ type: 'bateu', obstacle: o });
@@ -350,6 +418,7 @@ export class RunnerRace {
   }
 
   private stumble(r: Runner, rows: number, fall: RunnerFall): void {
+    r.last = undefined;
     r.action = 'tropeca';
     r.fall = fall;
     r.span = r.left = rows / RUNNER_RULES.rowsPerSecond;
