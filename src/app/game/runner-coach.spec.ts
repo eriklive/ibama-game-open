@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   COACH_RULES,
+  CURVE_ARROW_KEY,
   HINTS_KEY,
   RunnerCoach,
   markHint,
+  readCurveArrow,
   readHints,
   resetHints,
+  writeCurveArrow,
 } from './runner-coach';
 import { RunnerEvent, RunnerRace, TrackObstacle } from './runner';
 
@@ -61,8 +64,17 @@ describe('RunnerCoach: a primeira vez de cada gesto', () => {
     expect(coach.allows('down')).toBe(true);
   });
 
-  it('a curva: a primeira ensina; depois de aprendida, a seta na borda fica até virar', () => {
+  it('a curva: a primeira ensina; depois de aprendida, nada na tela (sem a opção de acessibilidade)', () => {
     const coach = new RunnerCoach(new Set());
+    coach.onEvent({ type: 'curva-perto', side: 'esquerda', at: 50 });
+    expect(coach.view()).toEqual({ kind: 'curva', dir: 'left', teach: true });
+    coach.onEvent({ type: 'virou', side: 'esquerda' });
+    coach.onEvent({ type: 'curva-perto', side: 'direita', at: 80 });
+    expect(coach.view()).toBeNull();
+  });
+
+  it('com a seta nas curvas ligada, ela fica na borda até virar', () => {
+    const coach = new RunnerCoach(new Set(), () => {}, true);
     coach.onEvent({ type: 'curva-perto', side: 'esquerda', at: 50 });
     expect(coach.view()).toEqual({ kind: 'curva', dir: 'left', teach: true });
     expect(coach.timeScale(50 - COACH_RULES.freezeCurve, 0.25)).toBe(0);
@@ -112,5 +124,15 @@ describe('dicas aprendidas no navegador', () => {
     resetHints(s);
     expect(readHints(s).size).toBe(0);
     expect(readHints(null).size).toBe(0);
+  });
+
+  it('a seta nas curvas começa desligada e fica guardada', () => {
+    const s = memory();
+    expect(readCurveArrow(s)).toBe(false);
+    writeCurveArrow(true, s);
+    expect(s.getItem(CURVE_ARROW_KEY)).toBe('1');
+    expect(readCurveArrow(s)).toBe(true);
+    writeCurveArrow(false, s);
+    expect(readCurveArrow(s)).toBe(false);
   });
 });

@@ -138,7 +138,7 @@ import { MissionProgress, Verdict, canEndMission, missionVerdict, objectiveState
 import { IntroTarget, STRUCTURE_TOP, introTargets } from '../../game/mission-intro';
 import { IntroMark, MissionIntro } from '../../ui/mission-intro/mission-intro';
 import { LESSONS, LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../game/tactical-board';
-import { HintView, RunnerCoach, markHint, readHints, resetHints } from '../../game/runner-coach';
+import { HintView, RunnerCoach, markHint, readCurveArrow, readHints, resetHints, writeCurveArrow } from '../../game/runner-coach';
 import { TacticalBoard } from '../../ui/tactical-board/tactical-board';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
@@ -252,7 +252,7 @@ interface CheckView {
 }
 
 /** Páginas do menu de pausa (cada uma é uma lista nova). */
-type MenuPage = 'root' | 'saves' | 'settings' | 'performance' | 'sound' | 'vibration' | 'tutorials' | 'debug' | 'test-cases';
+type MenuPage = 'root' | 'saves' | 'settings' | 'performance' | 'sound' | 'vibration' | 'accessibility' | 'tutorials' | 'debug' | 'test-cases';
 /** "Voltar" de cada página; a raiz não tem pai (fecha o menu). */
 const MENU_PARENT: Record<MenuPage, MenuPage | null> = {
   root: null,
@@ -261,6 +261,7 @@ const MENU_PARENT: Record<MenuPage, MenuPage | null> = {
   performance: 'settings',
   sound: 'settings',
   vibration: 'settings',
+  accessibility: 'settings',
   tutorials: 'root',
   debug: 'root',
   'test-cases': 'debug',
@@ -272,6 +273,7 @@ const MENU_TITLES: Record<MenuPage, string> = {
   performance: 'Performance',
   sound: 'Sons',
   vibration: 'Vibração',
+  accessibility: 'Acessibilidade',
   tutorials: 'Tutoriais',
   debug: 'Debug',
   'test-cases': 'Casos de teste',
@@ -567,6 +569,12 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected setSound(on: boolean): void {
     this.sound.setEnabled(on);
     if (on) this.sound.play('ui.confirmar');
+  }
+  /** Acessibilidade: seta piscando na borda da tela em toda curva do Modo Corrida. */
+  protected readonly curveArrow = signal(readCurveArrow());
+  protected setCurveArrow(on: boolean): void {
+    this.curveArrow.set(on);
+    writeCurveArrow(on);
   }
   protected setVibration(on: boolean): void {
     this.haptics.setEnabled(on);
@@ -2197,7 +2205,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       instant: reducedMotion(),
       rollEnemy: () => rollDie(CHASE_RULES.die),
       onEvent: (ev) => this.runnerEvent(ev, who, enemy.name),
-      coach: new RunnerCoach(readHints(), (kind) => markHint(kind)),
+      coach: new RunnerCoach(readHints(), (kind) => markHint(kind), this.curveArrow()),
       onHint: (h) => this.runnerHint.set(h),
       onHud: (distance, step, total) => {
         const now = this.chaseHud();
