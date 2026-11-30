@@ -270,6 +270,14 @@
                 </button>
               </li>
             }
+            <li>
+              <button type="button" class="menu-item" (click)="replayRunnerHints()" data-testid="menu-dicas-corrida">
+                <span class="menu-item-text">
+                  <span class="menu-item-label">Gestos da corrida</span>
+                  <span class="menu-item-hint">{{ hintsReset() ? 'As setas voltam na próxima perseguição' : 'Mostrar de novo as setas de pular, deslizar e virar' }}</span>
+                </span>
+              </button>
+            </li>
           </ul>
         }
 
@@ -552,6 +560,7 @@
     [hud]="chaseHud()"
     [target]="targetView()"
     [sprint]="chaseSprint()"
+    [hint]="runnerHint()"
     (sprintPress)="sprint()"
     (targetSide)="targetSide($event)"
     (targetConfirm)="targetConfirm()"

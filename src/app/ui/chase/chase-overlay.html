@@ -79,3 +79,34 @@
     </div>
   </div>
 }
+
+<!-- Modo Corrida: a seta do gesto, desenhada à mão. Na primeira vez (teach) é grande, no meio, com o
+     dedo arrastando e o tempo parado até o gesto; nas curvas seguintes, uma seta na borda do lado. -->
+@if (hint(); as h) {
+  @if (h.teach) {
+    <div class="gesture-hint" data-testid="gesture-hint" [attr.data-kind]="h.kind" role="status" aria-live="assertive">
+      <div class="gesture-arrow" [style.rotate.deg]="hintTurn(h.dir)" aria-hidden="true">
+        <svg viewBox="0 0 120 200">
+          <path class="stroke shadow" d="M60 186 C 50 146, 72 100, 60 40 M26 76 Q 44 60 60 34 Q 76 58 96 72" />
+          <path class="stroke ink" pathLength="1" d="M60 186 C 50 146, 72 100, 60 40" />
+          <path class="stroke ink head" pathLength="1" d="M26 76 Q 44 60 60 34 Q 76 58 96 72" />
+        </svg>
+        <i class="finger"></i>
+      </div>
+      <div class="gesture-note">
+        <strong>{{ hintText(h).title }}</strong>
+        <span>{{ hintText(h).sub }}</span>
+        <small>{{ hintText(h).keys }}</small>
+      </div>
+    </div>
+  } @else {
+    <div class="curve-hint" [class.left]="h.dir === 'left'" data-testid="curve-hint" aria-hidden="true">
+      <svg viewBox="0 0 120 200" [style.rotate.deg]="hintTurn(h.dir)">
+        <path class="stroke shadow" d="M60 186 C 50 146, 72 100, 60 40 M26 76 Q 44 60 60 34 Q 76 58 96 72" />
+        <path class="stroke ink" pathLength="1" d="M60 186 C 50 146, 72 100, 60 40" />
+        <path class="stroke ink head" pathLength="1" d="M26 76 Q 44 60 60 34 Q 76 58 96 72" />
+      </svg>
+      <span>Curva!</span>
+    </div>
+  }
+}

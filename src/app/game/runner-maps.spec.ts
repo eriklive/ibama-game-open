@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAPS } from './maps';
-import { aeroportoZone, raceA, raceB, raceLength, runnerStart, trackObstacles } from './runner-maps';
+import { CORNER_CLEAR, aeroportoZone, raceA, raceB, raceLength, runnerStart, trackObstacles } from './runner-maps';
 import { pathTurns } from './runner-path';
 
 const aero = MAPS.find((m) => m.id === 'aeroporto')!;
@@ -67,6 +67,18 @@ describe('Modo Corrida: as curvas', () => {
       }
       const gaps = obs.slice(1).map((x, i) => x - obs[i]);
       expect(Math.min(...gaps)).toBeGreaterThanOrEqual(9);
+    }
+  });
+
+  it('nenhum obstáculo fica colado numa curva: nunca é preciso pular e virar juntos (CORNER_CLEAR)', () => {
+    for (const race of [raceA('direita'), raceA('esquerda'), raceB('direita'), raceB('esquerda')]) {
+      const corners = pathTurns(race.path).map((t) => t.at);
+      for (const o of trackObstacles(race)) {
+        const prev = corners.filter((c) => c < o.at).pop();
+        const next = corners.find((c) => c > o.at);
+        if (prev !== undefined) expect(o.at - prev, `${race.id} ${o.kind} depois da curva`).toBeGreaterThanOrEqual(CORNER_CLEAR.after);
+        if (next !== undefined) expect(next - o.at, `${race.id} ${o.kind} antes da curva`).toBeGreaterThanOrEqual(CORNER_CLEAR.before);
+      }
     }
   });
 

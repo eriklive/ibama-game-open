@@ -138,6 +138,7 @@ import { MissionProgress, Verdict, canEndMission, missionVerdict, objectiveState
 import { IntroTarget, STRUCTURE_TOP, introTargets } from '../../game/mission-intro';
 import { IntroMark, MissionIntro } from '../../ui/mission-intro/mission-intro';
 import { LESSONS, LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../game/tactical-board';
+import { HintView, RunnerCoach, markHint, readHints, resetHints } from '../../game/runner-coach';
 import { TacticalBoard } from '../../ui/tactical-board/tactical-board';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
@@ -513,6 +514,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Abre uma página do menu (um item com ›). */
   protected openMenuPage(page: MenuPage): void {
     this.disarmMenu();
+    if (page === 'tutorials') this.hintsReset.set(false);
     this.menuPage.set(page);
     this.sound.play('ui.hex');
     this.focusMenu();
@@ -764,6 +766,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private readonly runnerRef = viewChild.required<ElementRef<HTMLCanvasElement>>('runner');
   /** A corrida em curso (ver `runnerSteps`). */
   private runner?: RunnerSession;
+  /** Modo Corrida: a seta do gesto na tela (dica da primeira vez e a de cada curva). */
+  protected readonly runnerHint = signal<HintView | null>(null);
+  /** Menu Tutoriais: as dicas de gesto da corrida voltam (aviso curto no item). */
+  protected readonly hintsReset = signal(false);
   /** Corrida da perseguição em curso (ver `sprint`): `null` fora da perseguição. */
   protected readonly chaseSprint = signal<SprintView | null>(null);
   /** Dá o gás na perseguição em curso, sem parar a corrida (ver `chaseSteps`). */
@@ -1120,6 +1126,12 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected reviewLesson(id: LessonId): void {
     this.closeMenu();
     this.lesson.set(id);
+  }
+
+  /** Menu: as dicas de gesto do Modo Corrida aparecem de novo na próxima perseguição. */
+  protected replayRunnerHints(): void {
+    resetHints();
+    this.hintsReset.set(true);
   }
 
   /** Menu: rever a abertura no meio da partida (volta para quem está na vez). */
@@ -2185,6 +2197,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       instant: reducedMotion(),
       rollEnemy: () => rollDie(CHASE_RULES.die),
       onEvent: (ev) => this.runnerEvent(ev, who, enemy.name),
+      coach: new RunnerCoach(readHints(), (kind) => markHint(kind)),
+      onHint: (h) => this.runnerHint.set(h),
       onHud: (distance, step, total) => {
         const now = this.chaseHud();
         if (!now || now.distance !== distance || now.step !== step) this.chaseHud.set({ agent: who, enemy: enemy.name, distance, step, total });
@@ -2195,8 +2209,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     // o placar entra já (a papelada sai) e a câmera desce
     session.hud();
     try {
-      // a câmera desce e encosta (como sempre); aí as peças viram
-      await this.wait(600);
+      // a câmera desce e encosta (como sempre), enquanto o mapa de corrida compila; aí as peças viram
+      await Promise.all([this.wait(600), session.prepare()]);
       if (!alive()) return;
       this.runnerOn.set(true);
       void this.sound.chaseStart(Math.max(0, n - 1));
@@ -2271,6 +2285,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       await this.chaseOutcome(over, route.escapes, enemyId, agentId, caught, alive);
     } finally {
       this.runnerOn.set(false);
+      this.runnerHint.set(null);
       session.dispose();
       if (this.runner === session) this.runner = undefined;
     }

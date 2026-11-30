@@ -289,3 +289,133 @@
   .sprint-pop { bottom: calc(6px + var(--safe-bottom, 0px)); }
   .sprint-main { font-size: 16px; }
 }
+
+/* Modo Corrida: a seta do gesto (ver `runner-coach.ts`). Nunca pega o toque: o arrasto é da corrida. */
+@keyframes draw-stroke {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes finger-swipe {
+  0%, 15% { translate: 0 60px; opacity: 0; scale: 1.2; }
+  25% { opacity: 1; scale: 1; }
+  70% { translate: 0 -70px; opacity: 1; }
+  85%, 100% { translate: 0 -80px; opacity: 0; }
+}
+@keyframes hint-pulse {
+  0%, 100% { scale: 1; }
+  50% { scale: 1.12; }
+}
+.gesture-hint,
+.curve-hint {
+  position: absolute;
+  pointer-events: none;
+  z-index: 5;
+}
+.gesture-hint {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 18px;
+  background: radial-gradient(circle at 50% 45%, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0.35) 100%);
+  animation: slap 0.25s ease-out both;
+}
+.gesture-arrow {
+  position: relative;
+  width: min(34vw, 150px);
+  aspect-ratio: 120 / 200;
+}
+.gesture-hint svg,
+.curve-hint svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.stroke {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.stroke.shadow {
+  stroke: rgba(20, 16, 10, 0.75);
+  stroke-width: 22;
+}
+.stroke.ink {
+  stroke: #fff8de;
+  stroke-width: 12;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw-stroke 0.45s ease-out forwards;
+}
+.stroke.ink.head {
+  animation-delay: 0.4s;
+  animation-duration: 0.25s;
+}
+.finger {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  margin: -17px 0 0 -17px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
+  border: 3px solid rgba(20, 16, 10, 0.75);
+  box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.25);
+  animation: finger-swipe 1.1s ease-in-out 0.6s infinite both;
+}
+.gesture-note {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 8px 16px 10px;
+  background: var(--postit);
+  color: var(--ink-paper);
+  box-shadow: var(--drop);
+  transform: rotate(-2deg);
+  text-align: center;
+}
+.gesture-note strong {
+  font-family: var(--marker);
+  font-weight: 400;
+  font-size: 24px;
+  line-height: 1.1;
+}
+.gesture-note span {
+  font-family: var(--typed);
+  font-size: 14px;
+}
+.gesture-note small {
+  font-family: var(--typed);
+  font-size: 11px;
+  color: var(--muted-paper);
+}
+.curve-hint {
+  top: 30%;
+  right: 12px;
+  width: 92px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  animation: slap 0.2s ease-out both;
+}
+.curve-hint.left {
+  right: auto;
+  left: 12px;
+}
+.curve-hint svg {
+  height: 92px;
+  width: 92px;
+  animation: hint-pulse 0.6s ease-in-out infinite;
+}
+.curve-hint span {
+  font-family: var(--marker);
+  font-size: 20px;
+  color: #fff8de;
+  text-shadow: 0 2px 0 rgba(20, 16, 10, 0.8), 0 0 6px rgba(20, 16, 10, 0.6);
+}
+@media (prefers-reduced-motion: reduce) {
+  .stroke.ink { animation: none; stroke-dashoffset: 0; }
+  .finger { animation: none; opacity: 0; }
+  .curve-hint svg { animation: none; }
+}

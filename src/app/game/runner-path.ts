@@ -10,10 +10,16 @@
  *   perto da esquina a direção gira num arco curto (`CORNER_RADIUS`), sem pulo.
  */
 export const S3 = Math.sqrt(3);
-/** Distância (mundo) entre o meio de duas faixas vizinhas: 2 colunas de hexágono. */
-export const LANE_WIDTH = 3;
-/** Meia largura da pista (mundo): as 3 faixas e uma folga. */
-export const TRACK_HALF = 4.6;
+/**
+ * Distância (mundo) entre o meio de duas faixas vizinhas. Os corredores nunca trocam de faixa: as
+ * de fora só dizem até onde a tora ou a carga vai para o lado.
+ */
+export const LANE_WIDTH = 1.8;
+/**
+ * Meia largura da pista (mundo): uma trilha de ~3 hexágonos. Mais larga, ela parecia um pátio e
+ * não deixava claro para que lado a curva ia.
+ */
+export const TRACK_HALF = 2.8;
 /** Raio (mundo) em que a direção gira na esquina. */
 export const CORNER_RADIUS = 2.4;
 

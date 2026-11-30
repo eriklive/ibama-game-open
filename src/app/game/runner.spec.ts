@@ -76,6 +76,68 @@ describe('RunnerRace: o agente e os obstáculos', () => {
     expect(types(run(jump, 2, (t) => t >= at && t < at + 1 / 60 && jump.jump()))).toContain('bateu');
   });
 
+  it('pular um pouco cedo ainda passa: a tora logo depois de aterrissar conta (landGrace)', () => {
+    // o pulo acaba a jumpSeconds × velocidade fileiras; a tora fica 1 fileira além disso
+    const land = R.jumpSeconds * R.rowsPerSecond;
+    const race = new RunnerRace({ obstacles: [ob(land + 1, 'pular')], startAt: 0, length: 100, hexes: 2, rollEnemy: () => 20 });
+    race.jump();
+    const ev = run(race, 3);
+    expect(types(ev)).not.toContain('bateu');
+    expect(ev.some((e) => e.type === 'passou' && e.who === 'agente')).toBe(true);
+  });
+
+  it('a folga do pulo cedo não serve para o gesto errado', () => {
+    const land = R.slideSeconds * R.rowsPerSecond;
+    const race = new RunnerRace({ obstacles: [ob(land + 1, 'pular')], startAt: 0, length: 100, hexes: 2, rollEnemy: () => 20 });
+    race.slide();
+    expect(types(run(race, 3))).toContain('bateu');
+  });
+
+  it('o gesto feito tropeçando fica na fila e sai assim que ele levanta', () => {
+    const race = new RunnerRace({ obstacles: [ob(2, 'pular')], startAt: 0, length: 100, hexes: 3, rollEnemy: () => 20 });
+    let jumped = -1;
+    const ev = run(race, 3, (t) => {
+      const p = race.pose('agente');
+      // tropeçou na primeira tora: pede o pulo perto do fim do tropeço
+      if (jumped < 0 && p.action === 'tropeca' && p.t > 0.8) {
+        expect(race.jump()).toBe(false);
+        jumped = t;
+      }
+    });
+    expect(jumped).toBeGreaterThan(0);
+    expect(ev.filter((e) => e.type === 'pulo' && e.who === 'agente')).toHaveLength(1);
+  });
+
+  it('a fila vence: o gesto pedido há mais de bufferSeconds não sai', () => {
+    const race = new RunnerRace({ obstacles: [ob(2, 'pular')], startAt: 0, length: 100, hexes: 3, rollEnemy: () => 20 });
+    let asked = false;
+    const ev = run(race, 3, () => {
+      const p = race.pose('agente');
+      if (!asked && p.action === 'tropeca' && p.t < 0.05) {
+        race.jump();
+        asked = true;
+      }
+    });
+    expect(asked).toBe(true);
+    // o tropeço dura hitRows / velocidade (~0,24 s) < bufferSeconds? então o pulo sai; senão, não
+    const trip = R.hitRows / R.rowsPerSecond;
+    expect(ev.some((e) => e.type === 'pulo' && e.who === 'agente')).toBe(trip < R.bufferSeconds);
+  });
+
+  it('virar um pouco antes da janela da curva fica na fila e vale', () => {
+    const race = new RunnerRace({ obstacles: [], turns: [{ at: 20, side: 'esquerda' }], startAt: 0, length: 100, hexes: 2, rollEnemy: () => 20 });
+    let asked = false;
+    const ev = run(race, 3, () => {
+      // 1 fileira antes de a janela abrir (~0,12 s)
+      if (!asked && race.pose('agente').at >= 20 - R.turnWindow - 1) {
+        expect(race.turn(-1)).toBe(false);
+        asked = true;
+      }
+    });
+    expect(types(ev)).toContain('virou');
+    expect(types(ev)).not.toContain('bateu-curva');
+  });
+
   it('longe das curvas, ← e → não fazem nada: não há troca de faixa', () => {
     const race = new RunnerRace({ obstacles: [], startAt: 0, length: 100, hexes: 2, rollEnemy: () => 20 });
     expect(race.turn(-1)).toBe(false);

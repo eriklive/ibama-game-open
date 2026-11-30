@@ -1,6 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { CHASE_RULES, type Side, type SprintCrit } from '../../game/chase';
 import { D20 } from '../dice/d20';
+import type { HintDir, HintView } from '../../game/runner-coach';
 
 /** Placar da perseguição: distância até ele e quanto da rota travada já foi. */
 export interface ChaseHud {
@@ -59,6 +60,26 @@ export class ChaseOverlay {
   /** Corrida: `null` sem botão (fora da perseguição). */
   readonly sprint = input<SprintView | null>(null);
   readonly sprintPress = output<void>();
+  /** Modo Corrida: a seta do gesto (`null`: nenhuma). Não pega o toque: o arrasto vai para a corrida. */
+  readonly hint = input<HintView | null>(null);
+
+  /** O que a dica grande escreve: o arrasto, para quê e as teclas. */
+  protected hintText(h: HintView): { title: string; sub: string; keys: string } {
+    const side = h.dir === 'left' ? 'esquerda' : 'direita';
+    switch (h.kind) {
+      case 'pular':
+        return { title: 'Arraste para cima!', sub: 'para pular', keys: '↑ · W · espaço · ✕' };
+      case 'deslizar':
+        return { title: 'Arraste para baixo!', sub: 'para deslizar por baixo', keys: '↓ · S · ○' };
+      default:
+        return { title: `Arraste para a ${side}!`, sub: 'para virar na curva', keys: h.dir === 'left' ? '← · A' : '→ · D' };
+    }
+  }
+
+  /** Giro da seta desenhada (ela é feita apontando para cima). */
+  protected hintTurn(dir: HintDir): number {
+    return { up: 0, right: 90, down: 180, left: -90 }[dir];
+  }
   protected readonly dieMs = SPRINT_DIE_MS;
   protected readonly critPct = CHASE_RULES.sprintCritPercent;
 
