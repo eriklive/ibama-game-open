@@ -879,7 +879,30 @@ export const KIT = {
       return !win;
     };
     // a borda segue os triângulos da malha (fica serrilhada): alinha numa linha reta
+    // tecido folgado: o pano não entra nas dobras do rosto. Da ponta do nariz para baixo, a frente
+    // vira uma superfície curva esticada (como pano puxado sobre o nariz): cobre boca e queixo sem
+    // marcar lábios nem narinas, e cai para as bochechas dos lados
+    let zTip = -9, yTip = eyeLo;
+    for (let i = 0; i < body.nv; i++) {
+      if (headOnly(i) < 0.6) continue;
+      const y = body.pos[i * 3 + 1], z = body.pos[i * 3 + 2];
+      if (y < eyeLo - 0.005 && z > zTip) { zTip = z; yTip = y; }
+    }
+    zTip += 0.012;
+    const xHalf = H.rx * 0.85, zCheek = H.zc + H.rz * 0.55;
+    const cx = (zTip - zCheek) / (xHalf * xHalf);
+    const cy = 0.035 / Math.max(1e-3, (yTip - neckTop) ** 2);
+    const mask = (x, y) => zTip - cx * x * x - cy * Math.max(0, yTip - y) ** 2 - 0.6 * cy * Math.max(0, y - yTip) ** 2;
+    const loose = (p) => {
+      if (p[1] > eyeLo + 0.004 || p[1] < neckTop - 0.02 || p[2] < H.zc) return p;
+      // some de leve no alto (olhos) e no pescoço
+      const k = sstep(neckTop - 0.02, neckTop + 0.01, p[1]) * (1 - sstep(eyeLo - 0.012, eyeLo + 0.004, p[1]));
+      const z = mask(p[0], p[1]);
+      if (z > p[2]) p[2] += (z - p[2]) * k;
+      return p;
+    };
     const post = (p, i, edge) => {
+      if (cover !== 'neck') p = loose(p);
       if (!edge) return p;
       if (cover === 'nose' && p[1] > eyeLo - 0.06) p[1] = front(p[2]) ? noseCut : Math.min(p[1], backCut);
       if (cover === 'neck' && p[1] > collarTop - 0.03) p[1] = collarTop;
@@ -888,8 +911,8 @@ export const KIT = {
     const dark = shade(color, 0.82), lite = shade(color, 1.25);
     shell(kit, {
       filter, post,
-      offset: cover === 'neck' ? 0.016 : 0.0055,
-      iters: cover === 'neck' ? 6 : 4,
+      offset: cover === 'neck' ? 0.016 : 0.008,
+      iters: cover === 'neck' ? 6 : 14,
       grad: 0.18,
       // nervuras de malha tricotada: faixas finas um tom acima na cabeça; barra mais escura
       color: (p) => (cover !== 'neck' && p[1] < neckTop - 0.02 ? dark : Math.floor(p[1] / 0.018) % 2 ? color : lite),
