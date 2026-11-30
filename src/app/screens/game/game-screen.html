@@ -107,9 +107,8 @@
       (loadTestCase)="loadTestCase($event)" />
   }
 
-  <!-- no menu da porta o aviso vai para dentro das fichas (ver .door-notice); na cena do
-       arrombamento as fichas saem e o aviso volta para o telegrama -->
-  @if (phase() !== 'door' || breakInCine() ? notice() : null; as n) {
+  <!-- avisos: no telegrama do topo, ou embaixo das fichas do menu da porta (ver `noticeSlot`) -->
+  @if (noticeSlot() === 'telegram' ? notice() : null; as n) {
     <div class="telegram" [class.alert]="n.tone === 'alert'" role="status" aria-live="assertive" data-testid="notice">
       {{ n.text }}
     </div>
@@ -222,15 +221,12 @@
       title="Porta de madeira"
       [state]="doorSheetState()"
       [options]="doorSheetOptions()"
+      [notice]="noticeSlot() === 'sheet' ? notice() : null"
       [backDisabled]="doorBusy()"
       [backGlyph]="glyph('cancel')"
       (pick)="doorSheetPick($event)"
       (space)="onSheetSpace($event)"
-      (back)="closeDoorMenu()">
-      @if (notice(); as n) {
-        <p class="door-notice" [class.alert]="n.tone === 'alert'" role="status" aria-live="assertive" data-testid="notice">{{ n.text }}</p>
-      }
-    </app-action-sheet>
+      (back)="closeDoorMenu()" />
   }
 
   <!-- Menu do avião (inspecionar): a câmera aproxima; olhar dentro e queimar ficam em fichas na direita -->

@@ -29,6 +29,13 @@ numa feature, separe as partes:
    - `styleUrls: ['../hud/hud-base.css', './<nome>.css']`. As cores e fontes vêm por herança das
      variáveis do `:host` da tela do jogo; não as redefina.
    - Símbolos do controle chegam prontos como `input` de texto (`confirmGlyph`, `backGlyph`…).
+     Quando o componente lista ações, cada uma diz o seu `button: PadAction`, e a tela acha a ação
+     do botão apertado por `ACTION_BUTTON` (`game/gamepad.ts`): uma fonte só para o símbolo
+     mostrado e para o botão que aciona.
+   - Se a tela precisa saber o tamanho do componente (câmera, outro elemento desviando), o
+     componente se mede e avisa por `output()` (ver `ActionSheet.space`); não repita a fórmula
+     do CSS em TypeScript.
+   - Dois menus com a mesma cara são **um** componente com dados diferentes, não marcação copiada.
    - Ações de controle/teclado que dependem do estado interno viram métodos públicos (`back()`,
      `press()`, `stepFocus()`), chamados pela tela via `viewChild`.
    - Procure elementos com `viewChild` ou `ElementRef` do próprio componente, nunca com
@@ -42,7 +49,9 @@ componente (`<app-x class="...">`) é posicionado pelo CSS da tela, inclusive em
 `prefers-reduced-motion` e as próprias media queries.
 
 Exemplos para copiar: `ui/pause-menu` (estado interno + preferências + eventos), `ui/debrief` (só
-apresentação), `ui/check-cards` (lista + foco + contêiner posicionado pela tela).
+apresentação), `ui/check-cards` (lista + foco + contêiner posicionado pela tela), `ui/action-sheet`
+(componente genérico usado pela porta e pelo avião, com botões do controle e medida própria). Do
+lado da regra: `doorMenuOptions` em `game/door.ts` monta as fichas da porta como função pura.
 
 ## Antes de terminar
 

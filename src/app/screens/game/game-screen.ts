@@ -144,7 +144,7 @@ import { TacticalBoard } from '../../ui/tactical-board/tactical-board';
 import { PauseMenu, RenderStats } from '../../ui/pause-menu/pause-menu';
 import { Debrief, DebriefSuspects } from '../../ui/debrief/debrief';
 import { CheckCards, CheckSide, CheckView } from '../../ui/check-cards/check-cards';
-import { ActionSheet, SheetOption, SheetState } from '../../ui/action-sheet/action-sheet';
+import { ActionSheet, SheetNotice, SheetOption, SheetState } from '../../ui/action-sheet/action-sheet';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
   GROUP_RULES,
@@ -372,7 +372,17 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    */
   private enemyView: Pick<EnemyState, 'id' | 'hex' | 'facing' | 'status'> | null = null;
   /** Último acontecimento com inimigos (avistou, correu, fugiu…), mostrado num aviso. */
-  protected readonly notice = signal<{ text: string; tone: 'alert' | 'info' } | null>(null);
+  protected readonly notice = signal<SheetNotice | null>(null);
+  /**
+   * Onde o aviso aparece: no menu da porta, embaixo das fichas; fora dele (e na cena de quem
+   * reage ao arrombamento, quando as fichas saem), no telegrama do topo.
+   */
+  protected readonly noticeSlot = computed(() => (this.phase() === 'door' && !this.breakInCine() ? 'sheet' : 'telegram'));
+  /**
+   * No menu da porta (fichas ou cena do arrombamento) o aviso fica até sair dele ou até o
+   * Confirmar da cena (quem limpa é `closeDoorMenu` e o fim da cena); fora, some sozinho.
+   */
+  private readonly noticeHolds = computed(() => this.phase() === 'door');
   private noticeTimer?: ReturnType<typeof setTimeout>;
 
   /** Controle conectado (DualShock 4 ou outro): troca os textos de toque pelos botões. */
@@ -4794,8 +4804,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private say(text: string, tone: 'alert' | 'info'): void {
     this.notice.set({ text, tone });
     clearTimeout(this.noticeTimer);
-    // no menu da porta o aviso fica nas fichas até sair do menu (ver `closeDoorMenu`)
-    if (this.phase() !== 'door') this.noticeTimer = setTimeout(() => this.notice.set(null), 2600);
+    if (!this.noticeHolds()) this.noticeTimer = setTimeout(() => this.notice.set(null), 2600);
   }
 
   private wait(ms: number): Promise<void> {

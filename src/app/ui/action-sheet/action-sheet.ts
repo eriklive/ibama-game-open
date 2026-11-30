@@ -32,14 +32,20 @@ export interface SheetState {
   tone: 'ok' | 'neutral' | 'alert' | 'blocked';
 }
 
+/** Aviso preso embaixo das fichas. */
+export interface SheetNotice {
+  text: string;
+  tone: 'alert' | 'info';
+}
+
 /** Inclinação de cada ficha, na ordem (a de voltar vem depois das outras). */
 const TILTS = ['-1deg', '.8deg', '-.6deg', '.5deg', '-.8deg'];
 
 /**
  * Fichas de ação na direita da tela (menu da porta, menu do avião): o título na fita, um carimbo
  * de estado, as fichas (com d20, cadeado e custo) e o **Voltar** vermelho. Onde fica na tela é da
- * tela do jogo (que lê o espaço ocupado em `(space)`); o aviso, quando há, entra por
- * `<ng-content>` embaixo das fichas.
+ * tela do jogo (que lê o espaço ocupado em `(space)`); o aviso, quando há, fica embaixo
+ * das fichas (`notice`).
  */
 @Component({
   selector: 'app-action-sheet',
@@ -58,6 +64,8 @@ export class ActionSheet {
   /** Bilhete a caneta acima das fichas (some com `null`). */
   readonly memo = input<string | null>(null);
   readonly options = input.required<readonly SheetOption[]>();
+  /** Aviso embaixo das fichas (o resultado de uma ação, "a porta está trancada"…). */
+  readonly notice = input<SheetNotice | null>(null);
   readonly backDisabled = input(false);
   readonly backGlyph = input('');
 

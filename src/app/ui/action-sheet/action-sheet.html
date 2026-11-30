@@ -60,5 +60,7 @@
       </button>
     </li>
   </ul>
-  <ng-content />
+  @if (notice(); as n) {
+    <p class="sheet-notice" [class.alert]="n.tone === 'alert'" role="status" aria-live="assertive" data-testid="notice">{{ n.text }}</p>
+  }
 </aside>

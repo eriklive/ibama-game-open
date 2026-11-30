@@ -109,6 +109,16 @@
   animation: slap .25s ease-out both;
 }
 
+/* aviso: um bilhete logo abaixo das fichas */
+.sheet-notice {
+  margin: 4px 0 0; padding: 8px 12px;
+  background: var(--paper-light); box-shadow: var(--drop);
+  font-size: 13px; line-height: 1.25; text-align: center; text-transform: uppercase;
+  transform: rotate(-1.5deg);
+  animation: slap .25s ease-out both;
+}
+.sheet-notice.alert { color: var(--red); outline: 3px solid var(--red); outline-offset: -6px; padding: 12px 14px; }
+
 @media (max-width: 640px) {
   .sheet { width: min(205px, 54vw); gap: 10px; }
   .sheet-opt { grid-template-columns: 42px minmax(0, 1fr); gap: 8px; padding: 8px 10px 8px 6px; }
@@ -124,5 +134,5 @@
   .sheet-opt { padding-block: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .sheet, .sheet-opt, .sheet-state, .sheet-back-arrow, .sheet-memo { animation: none; }
+  .sheet, .sheet-opt, .sheet-state, .sheet-back-arrow, .sheet-memo, .sheet-notice { animation: none; }
 }
