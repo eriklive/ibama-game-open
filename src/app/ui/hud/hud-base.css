@@ -1,0 +1,25 @@
+/* Base compartilhada da HUD (papelada da operação): entra no `styleUrls` de cada componente
+ * da partida, antes do CSS próprio. As variáveis (cores, fontes, margens seguras) vêm do `:host`
+ * da tela do jogo e passam por herança. */
+
+button { font-family: inherit; font-weight: 400; color: var(--ink-paper); border: 0; padding: 0; }
+button:focus-visible { outline: 3px solid var(--postit); outline-offset: 3px; }
+button:disabled { cursor: not-allowed; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* símbolo do botão do controle, num "botão" redondo preso ao carimbo/papel */
+.pad-glyph {
+  position: absolute; top: -10px; right: -8px;
+  min-width: 26px; height: 26px; padding: 0 6px;
+  display: grid; place-items: center;
+  border-radius: 13px;
+  background: var(--ink-paper); color: var(--paper-light);
+  border: 2px solid var(--paper-light);
+  font-family: var(--body); font-size: 14px; line-height: 1;
+  box-shadow: 1px 2px 0 rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.pad-glyph.left { right: auto; left: -8px; }
+
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }

@@ -81,7 +81,7 @@ import { D4 } from '../../ui/dice/d4';
 import { D20 } from '../../ui/dice/d20';
 import { TalkButton } from '../../ui/interrogation/talk-button';
 import { InterrogationPanel, InterrogationView } from '../../ui/interrogation/interrogation-panel';
-import { RENDER_PROFILES, RenderMode, RenderSettings } from '../../game/render-settings';
+import { RENDER_PROFILES, RenderSettings } from '../../game/render-settings';
 import {
   APPROACH_RULES,
   ENEMY_RULES,
@@ -137,9 +137,10 @@ import {
 import { MissionProgress, Verdict, canEndMission, missionVerdict, objectiveState, visibleObjectives } from '../../game/mission';
 import { IntroTarget, STRUCTURE_TOP, introTargets } from '../../game/mission-intro';
 import { IntroMark, MissionIntro } from '../../ui/mission-intro/mission-intro';
-import { LESSONS, LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../game/tactical-board';
-import { HintView, RunnerCoach, markHint, readCurveArrow, readHints, resetHints, writeCurveArrow } from '../../game/runner-coach';
+import { LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../game/tactical-board';
+import { HintView, RunnerCoach, markHint, readCurveArrow, readHints } from '../../game/runner-coach';
 import { TacticalBoard } from '../../ui/tactical-board/tactical-board';
+import { PauseMenu, RenderStats } from '../../ui/pause-menu/pause-menu';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
   GROUP_RULES,
@@ -154,8 +155,8 @@ import { ApproachTablet, TabletReport } from '../../ui/approach-tablet/approach-
 import { HexCoord, hexDistance, hexKey, hexToWorld, hexesInRange, pathTo, reachableHexes, rectArea, sameHex } from '../../game/hex';
 import { CHARACTERS, Character, GameMap, HexRect, MOVE_DICE, blockedHexes, findMap, lowCoverHexes, playArea } from '../../game/maps';
 import { RosterService } from '../../game/roster.service';
-import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState, savedAtLabel } from '../../game/save-game';
-import { TEST_CASES, TestCase, findTestCase } from '../../game/test-cases';
+import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState } from '../../game/save-game';
+import { TestCase, findTestCase } from '../../game/test-cases';
 import {
   Clues,
   DialogueMemory,
@@ -251,34 +252,6 @@ interface CheckView {
   side: CheckSide;
 }
 
-/** Páginas do menu de pausa (cada uma é uma lista nova). */
-type MenuPage = 'root' | 'saves' | 'settings' | 'performance' | 'sound' | 'vibration' | 'accessibility' | 'tutorials' | 'debug' | 'test-cases';
-/** "Voltar" de cada página; a raiz não tem pai (fecha o menu). */
-const MENU_PARENT: Record<MenuPage, MenuPage | null> = {
-  root: null,
-  saves: 'root',
-  settings: 'root',
-  performance: 'settings',
-  sound: 'settings',
-  vibration: 'settings',
-  accessibility: 'settings',
-  tutorials: 'root',
-  debug: 'root',
-  'test-cases': 'debug',
-};
-const MENU_TITLES: Record<MenuPage, string> = {
-  root: 'Pausa',
-  saves: 'Saves',
-  settings: 'Configurações',
-  performance: 'Performance',
-  sound: 'Sons',
-  vibration: 'Vibração',
-  accessibility: 'Acessibilidade',
-  tutorials: 'Tutoriais',
-  debug: 'Debug',
-  'test-cases': 'Casos de teste',
-};
-
 type CheckSide = 'team' | 'enemy';
 
 /** O que quem rola informa (o resto da ficha é montado por `rollD20`). */
@@ -355,9 +328,9 @@ interface TapTarget {
 
 @Component({
   selector: 'app-game-screen',
-  imports: [MainButton, D4, D20, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
+  imports: [PauseMenu, MainButton, D4, D20, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
   templateUrl: './game-screen.html',
-  styleUrl: './game-screen.css',
+  styleUrls: ['../../ui/hud/hud-base.css', './game-screen.css'],
   host: { '(document:keydown)': 'onKey($event)', '(window:resize)': 'onViewResize()' },
 })
 export class GameScreen implements AfterViewInit, OnDestroy {
@@ -461,125 +434,29 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Legenda dos botões do controle (Options mostra/esconde). */
   protected readonly padHelp = signal(false);
 
-  /** Menu (modo de renderização e números do carregamento). */
+  /** Menu de pausa (ver `ui/pause-menu`). */
   protected readonly menuOpen = signal(false);
+  private readonly pauseMenu = viewChild(PauseMenu);
   protected readonly renderMode = this.renderSettings.mode;
-  protected readonly renderProfiles = Object.values(RENDER_PROFILES);
-  protected readonly renderStats = signal<ReturnType<HexBoard['renderStats']> | null>(null);
-  private statsTicker?: ReturnType<typeof setInterval>;
-
-  /** Casos de teste (situações prontas, ver `test-cases.ts`), em Debug › Casos de teste. */
-  protected readonly testCases = TEST_CASES;
-  /**
-   * Página aberta no menu de pausa: cada item abre uma lista nova (como no menu de um jogo) e
-   * "Voltar" sobe um nível (ver `MENU_PARENT`); na raiz, fecha o menu.
-   */
-  protected readonly menuPage = signal<MenuPage>('root');
-  protected readonly menuTitle = computed(() => MENU_TITLES[this.menuPage()]);
-  /** Acima do título: a página de onde se veio (na raiz, a operação). */
-  protected readonly menuKicker = computed(() => {
-    const parent = MENU_PARENT[this.menuPage()];
-    return parent ? MENU_TITLES[parent] : `Op. ${this.map?.name ?? ''}`;
-  });
-  protected readonly savesSupported = this.saves.supported;
-  protected readonly saveList = computed(() => this.saves.summaries());
-  protected readonly savedAtLabel = savedAtLabel;
-  /** Slot cheio tocado uma vez em "Salvar": o segundo toque sobrescreve. */
-  protected readonly overwriteArmed = signal<number | null>(null);
-  /** "Novo jogo" tocado uma vez: o segundo toque apaga o automático e volta ao início. */
-  protected readonly newGameArmed = signal(false);
-  /** "Voltar ao menu principal" tocado uma vez: o segundo toque sai da partida. */
-  protected readonly quitArmed = signal(false);
+  /** Números do carregamento, para a página Performance do menu. */
+  protected readonly renderStatsSource = (): RenderStats | null => this.board?.renderStats() ?? null;
 
   protected toggleMenu(): void {
     this.menuOpen.update((v) => !v);
-    this.menuPage.set('root');
-    this.disarmMenu();
-    clearInterval(this.statsTicker);
-    if (this.menuOpen()) {
-      const tick = () => this.renderStats.set(this.board?.renderStats() ?? null);
-      tick();
-      this.statsTicker = setInterval(tick, 250);
-    }
   }
 
-  private closeMenu(): void {
-    if (this.menuOpen()) this.toggleMenu();
+  protected closeMenu(): void {
+    this.menuOpen.set(false);
   }
 
-  private disarmMenu(): void {
-    this.overwriteArmed.set(null);
-    this.newGameArmed.set(false);
-    this.quitArmed.set(false);
-  }
-
-  /** Abre uma página do menu (um item com ›). */
-  protected openMenuPage(page: MenuPage): void {
-    this.disarmMenu();
-    if (page === 'tutorials') this.hintsReset.set(false);
-    this.menuPage.set(page);
-    this.sound.play('ui.hex');
-    this.focusMenu();
-  }
-
-  /** "Voltar" do menu: sobe um nível; na raiz, volta ao jogo. */
-  protected menuBack(): void {
-    const parent = MENU_PARENT[this.menuPage()];
-    if (!parent) {
-      this.closeMenu();
-      return;
-    }
-    this.disarmMenu();
-    this.menuPage.set(parent);
-    this.focusMenu();
-  }
-
-  /** Põe o foco no primeiro item da página nova (teclado e leitor de tela seguem a lista). */
-  private focusMenu(): void {
-    setTimeout(() => document.querySelector<HTMLElement>('#game-menu .menu-list button, #game-menu .menu-list input')?.focus());
-  }
-
-  /** Controle: passa o foco para o item de cima/baixo do menu (dá a volta nas pontas). */
-  private stepMenuFocus(step: 1 | -1): void {
-    const items = [...document.querySelectorAll<HTMLElement>('#game-menu button:not(:disabled), #game-menu input:not(:disabled)')];
-    if (!items.length) return;
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    items[i < 0 ? (step > 0 ? 0 : items.length - 1) : (i + step + items.length) % items.length].focus();
-  }
-
-  /** Sai da partida para a tela inicial (o automático fica: "Continuar" volta aqui). */
+  /** Menu: sai da partida para a tela inicial (o automático fica: "Continuar" volta aqui). */
   protected quitToMainMenu(): void {
-    if (!this.quitArmed()) {
-      this.quitArmed.set(true);
-      return;
-    }
     this.closeMenu();
     this.router.navigate(['/']);
   }
 
-  protected setRenderMode(mode: RenderMode): void {
-    this.renderSettings.set(mode);
-  }
-
-  /** Vibração na rolagem dos dados (celular); liga/desliga no menu. */
-  protected readonly vibrationSupported = this.haptics.supported;
-  protected readonly vibration = this.haptics.enabled;
-  protected readonly soundSupported = this.sound.supported;
-  protected readonly soundOn = this.sound.enabled;
-  protected setSound(on: boolean): void {
-    this.sound.setEnabled(on);
-    if (on) this.sound.play('ui.confirmar');
-  }
   /** Acessibilidade: seta piscando na borda da tela em toda curva do Modo Corrida. */
   protected readonly curveArrow = signal(readCurveArrow());
-  protected setCurveArrow(on: boolean): void {
-    this.curveArrow.set(on);
-    writeCurveArrow(on);
-  }
-  protected setVibration(on: boolean): void {
-    this.haptics.setEnabled(on);
-    if (on) this.haptics.vibrate(SETTLE_PATTERN);
-  }
 
   constructor() {
     // resultado na tela: o foco vai para "Confirmar" (Enter/Espaço fecham)
@@ -776,8 +653,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private runner?: RunnerSession;
   /** Modo Corrida: a seta do gesto na tela (dica da primeira vez e a de cada curva). */
   protected readonly runnerHint = signal<HintView | null>(null);
-  /** Menu Tutoriais: as dicas de gesto da corrida voltam (aviso curto no item). */
-  protected readonly hintsReset = signal(false);
   /** Corrida da perseguição em curso (ver `sprint`): `null` fora da perseguição. */
   protected readonly chaseSprint = signal<SprintView | null>(null);
   /** Dá o gás na perseguição em curso, sem parar a corrida (ver `chaseSteps`). */
@@ -1092,7 +967,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- lousa tática (tutorial, passo 2) ----------
 
-  protected readonly lessons = LESSONS;
   /** Lição aberta na lousa (ver `game/tactical-board.ts`). */
   protected readonly lesson = signal<LessonId | null>(null);
   private readonly lessonsSeen = readSeen();
@@ -1134,12 +1008,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected reviewLesson(id: LessonId): void {
     this.closeMenu();
     this.lesson.set(id);
-  }
-
-  /** Menu: as dicas de gesto do Modo Corrida aparecem de novo na próxima perseguição. */
-  protected replayRunnerHints(): void {
-    resetHints();
-    this.hintsReset.set(true);
   }
 
   /** Menu: rever a abertura no meio da partida (volta para quem está na vez). */
@@ -1518,7 +1386,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     clearTimeout(this.slowResume);
     clearTimeout(this.noticeTimer);
     clearTimeout(this.speechTimer);
-    clearInterval(this.statsTicker);
     clearInterval(this.lessonTicker);
     removeEventListener('resize', this.onDoorResize);
     removeEventListener('resize', this.onInterrogationResize);
@@ -1747,7 +1614,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (this.menuOpen()) {
       if (ev.key === 'Escape') {
         ev.preventDefault();
-        this.menuBack();
+        this.pauseMenu()?.back();
       }
       return;
     }
@@ -4504,14 +4371,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.startTurn();
   }
 
-  /** Copia o estado do começo do turno atual (o automático) para um slot. */
+  /** Menu: copia o estado do começo do turno atual (o automático) para um slot (já confirmado). */
   protected saveToSlot(slot: number): void {
-    const filled = !!this.saveList().slots.find((x) => x.slot === slot)?.save;
-    if (filled && this.overwriteArmed() !== slot) {
-      this.overwriteArmed.set(slot);
-      return;
-    }
-    this.overwriteArmed.set(null);
     const state = this.saves.read('auto') ?? this.snapshot();
     const ok = !!state && state.mapId === this.map?.id && this.saves.write(slot, { ...state, savedAt: Date.now() });
     this.sound.play(ok ? 'ui.confirmar' : 'ui.hex');
@@ -4532,12 +4393,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       .then(() => this.router.navigate(['/jogo', state.mapId], { queryParams: { save: id } }));
   }
 
-  /** Novo jogo: apaga o automático (os slots ficam) e volta para a escolha da missão. */
+  /** Menu, Novo jogo (já confirmado): apaga o automático (os slots ficam) e volta para a escolha da missão. */
   protected newGame(): void {
-    if (!this.newGameArmed()) {
-      this.newGameArmed.set(true);
-      return;
-    }
     this.saves.clear('auto');
     this.router.navigate(['/']);
   }
@@ -4646,12 +4503,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private padButton(b: PadButton): void {
     // menu de pausa: ○ volta um nível (na raiz, fecha); ✕ aperta o item em foco
     if (this.menuOpen()) {
-      if (b === 'circle') this.menuBack();
-      else if (b === 'cross') {
-        const el = document.activeElement as HTMLElement | null;
-        if (el?.closest('#game-menu')) el.click();
-        else this.stepMenuFocus(1);
-      }
+      if (b === 'circle') this.pauseMenu()?.back();
+      else if (b === 'cross') this.pauseMenu()?.press();
       return;
     }
     // Modo Corrida: ✕ pula, ○ desliza (□ continua sendo a corrida)
@@ -4806,7 +4659,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private moveCursor(dir: Stick): void {
     // menu de pausa: o direcional anda pelos itens da lista
     if (this.menuOpen()) {
-      if (dir.y) this.stepMenuFocus(dir.y < 0 ? -1 : 1);
+      if (dir.y) this.pauseMenu()?.stepFocus(dir.y < 0 ? -1 : 1);
       return;
     }
     // Modo Corrida: direcional e analógico trocam de faixa, pulam e deslizam
