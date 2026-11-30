@@ -101,13 +101,14 @@ import {
   BreakInRoll,
   DOOR_REACTIONS,
   DOOR_RULES,
+  DOOR_STATE_LABEL,
   Door,
   DoorAction,
-  doorChance,
+  DoorOption,
+  doorMenuOptions,
   doorNeed,
   isOpen,
   nextToDoor,
-  rollsDie,
   spawnDoors,
 } from '../../game/door';
 import { BREAK_IN_SCENE, breakInVerdict } from '../../game/break-in-scene';
@@ -219,31 +220,6 @@ interface PropView {
 
 /** O que quem rola informa (o resto da ficha é montado por `rollD20`). */
 type CheckAsk = Pick<CheckView, 'kicker' | 'who' | 'need' | 'passText' | 'failText' | 'value' | 'duration'> & { side?: CheckSide };
-
-/** Uma linha do menu da porta (as fichas da direita). */
-interface DoorOption {
-  action: DoorAction;
-  name: string;
-  /** Valor no d20 (`Infinity` = rola e nunca passa); `0` sem rolagem; `null` não dá. */
-  need: number | null;
-  rolls: boolean;
-  /** Linha de baixo: o que precisa e o porquê. */
-  note: string;
-  tone: 'need' | 'free' | 'never';
-  /** Movimento gasto ("1 mov."). */
-  cost?: string;
-  disabled: boolean;
-  /** Bloqueada por ora (porta trancada): continua tocável para dar o aviso, mas aparece com cadeado. */
-  locked?: boolean;
-  label: string;
-}
-
-const DOOR_STATE_LABEL: Record<Door['state'], string> = {
-  aberta: 'Aberta',
-  encostada: 'Encostada',
-  trancada: 'Trancada',
-  bloqueada: 'Bloqueada',
-};
 
 /** "Fulano", "Fulano e Beltrano", "Fulano, Beltrano e Sicrano". */
 const namesOf = (es: readonly EnemyState[]): string => {
@@ -768,42 +744,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected readonly doorOptions = computed<DoorOption[]>(() => {
     const door = this.openDoor();
     if (!door) return [];
-    const busy = this.doorBusy();
-    const open = isOpen(door);
-    const st = door.state;
-    const gazua = this.pickBonus();
-    const option = (action: DoorAction, name: string, note: string, extra: Partial<DoorOption> = {}): DoorOption => {
-      const need = doorNeed(action, door, action === 'pick' ? gazua : 0);
-      const rolls = rollsDie(need);
-      const tone = need === null || need === Infinity ? 'never' : rolls ? 'need' : 'free';
-      const line = rolls && need !== Infinity ? `precisa de ${need}+ · ${note}` : note;
-      const chance = rolls && need !== Infinity ? ` (${Math.round(doorChance(need) * 100)}% de chance)` : '';
-      return {
-        action, name, need, rolls, tone, note: line, disabled: busy, ...extra,
-        label: `${name}: ${rolls ? (need === Infinity ? 'rola o d20, mas nunca passa' : `rola o d20, precisa de ${need} ou mais${chance}`) : 'sem rolagem'}, ${note}${extra.cost ? `, gasta ${extra.cost} de movimento` : ''}`,
-      };
-    };
-    const noMoves = this.movesLeft() < DOOR_RULES.pickCost;
-    return [
-      option(
-        'arrombar',
-        'Arrombar',
-        st === 'bloqueada' && !door.broken ? 'nunca passa' : open ? 'já está aberta' : (st === 'encostada' ? 'sem tranca, chama atenção' : 'porta trancada') + (door.damage ? `, já cedeu ${door.damage}` : ''),
-        { disabled: busy || open, locked: open },
-      ),
-      option(
-        'pick',
-        'Destrancar',
-        open ? 'já está aberta' : noMoves ? 'sem movimento' : st === 'bloqueada' ? 'nunca passa' : st === 'trancada' ? `fechadura ${door.lock}${gazua ? `, ${SKILLS.gazua.name} +${gazua}` : ''}` : 'precisa de 0, abre sozinha',
-        { cost: `${DOOR_RULES.pickCost} mov.`, disabled: busy || open || noMoves, locked: open || noMoves },
-      ),
-      option(
-        'abrir',
-        'Abrir',
-        open ? 'já dá para passar' : st === 'encostada' ? 'só empurrar' : st === 'trancada' ? 'está trancada' : 'está bloqueada',
-        { disabled: busy || open, locked: open || st !== 'encostada' },
-      ),
-    ];
+    return doorMenuOptions(door, {
+      movesLeft: this.movesLeft(),
+      pick: { bonus: this.pickBonus(), skill: SKILLS.gazua.name },
+      busy: this.doorBusy(),
+    });
   });
 
   /** O que já aconteceu e decide os objetivos (rendidos, achados, queimados). */

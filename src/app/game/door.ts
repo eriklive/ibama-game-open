@@ -117,6 +117,84 @@ export const doorChance = (need: number | null): number => {
   return Math.max(0, (DOOR_RULES.die - need + 1) / DOOR_RULES.die);
 };
 
+/** Uma ficha do menu da porta (as fichas da direita). */
+export interface DoorOption {
+  action: DoorAction;
+  name: string;
+  /** Valor no d20 (`Infinity` = rola e nunca passa); `0` sem rolagem; `null` não dá. */
+  need: number | null;
+  rolls: boolean;
+  /** Linha de baixo: o que precisa e o porquê. */
+  note: string;
+  tone: 'need' | 'free' | 'never';
+  /** Movimento gasto ("1 mov."). */
+  cost?: string;
+  disabled: boolean;
+  /** Bloqueada por ora (porta trancada): continua tocável para dar o aviso, mas aparece com cadeado. */
+  locked?: boolean;
+  /** Texto para leitor de tela (com a chance de passar). */
+  label: string;
+}
+
+/** O que, além da porta, decide as fichas. */
+export interface DoorMenuContext {
+  /** Movimento que sobra a quem está na vez. */
+  movesLeft: number;
+  /** Perícia de destrancar de quem está na vez (Gazua do Agente; `bonus` 0 sem ela). */
+  pick: { bonus: number; skill: string };
+  /** Uma ação da porta está em andamento: tudo fica desabilitado. */
+  busy: boolean;
+}
+
+/** Nome de cada estado no carimbo da ficha. */
+export const DOOR_STATE_LABEL: Record<DoorState, string> = {
+  aberta: 'Aberta',
+  encostada: 'Encostada',
+  trancada: 'Trancada',
+  bloqueada: 'Bloqueada',
+};
+
+/**
+ * As fichas do menu da porta, na ordem: arrombar, destrancar e abrir (a de voltar é da
+ * interface). Cada uma diz quanto precisa no d20, se está bloqueada e o porquê.
+ */
+export function doorMenuOptions(door: Door, { movesLeft, pick, busy }: DoorMenuContext): DoorOption[] {
+  const open = isOpen(door);
+  const st = door.state;
+  const option = (action: DoorAction, name: string, note: string, extra: Partial<DoorOption> = {}): DoorOption => {
+    const need = doorNeed(action, door, action === 'pick' ? pick.bonus : 0);
+    const rolls = rollsDie(need);
+    const tone = need === null || need === Infinity ? 'never' : rolls ? 'need' : 'free';
+    const line = rolls && need !== Infinity ? `precisa de ${need}+ · ${note}` : note;
+    const chance = rolls && need !== Infinity ? ` (${Math.round(doorChance(need) * 100)}% de chance)` : '';
+    return {
+      action, name, need, rolls, tone, note: line, disabled: busy, ...extra,
+      label: `${name}: ${rolls ? (need === Infinity ? 'rola o d20, mas nunca passa' : `rola o d20, precisa de ${need} ou mais${chance}`) : 'sem rolagem'}, ${note}${extra.cost ? `, gasta ${extra.cost} de movimento` : ''}`,
+    };
+  };
+  const noMoves = movesLeft < DOOR_RULES.pickCost;
+  return [
+    option(
+      'arrombar',
+      'Arrombar',
+      st === 'bloqueada' && !door.broken ? 'nunca passa' : open ? 'já está aberta' : (st === 'encostada' ? 'sem tranca, chama atenção' : 'porta trancada') + (door.damage ? `, já cedeu ${door.damage}` : ''),
+      { disabled: busy || open, locked: open },
+    ),
+    option(
+      'pick',
+      'Destrancar',
+      open ? 'já está aberta' : noMoves ? 'sem movimento' : st === 'bloqueada' ? 'nunca passa' : st === 'trancada' ? `fechadura ${door.lock}${pick.bonus ? `, ${pick.skill} +${pick.bonus}` : ''}` : 'precisa de 0, abre sozinha',
+      { cost: `${DOOR_RULES.pickCost} mov.`, disabled: busy || open || noMoves, locked: open || noMoves },
+    ),
+    option(
+      'abrir',
+      'Abrir',
+      open ? 'já dá para passar' : st === 'encostada' ? 'só empurrar' : st === 'trancada' ? 'está trancada' : 'está bloqueada',
+      { disabled: busy || open, locked: open || st !== 'encostada' },
+    ),
+  ];
+}
+
 /**
  * Resultado de uma ação. `roll` é o d20 (ignorado quando a ação não rola).
  * - `opened`: a porta abriu (normal ou arrombada).
