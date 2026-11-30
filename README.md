@@ -820,6 +820,10 @@ npm run build    # saída em dist/ibama-game/browser (pode ser servida estaticam
 O roteamento usa hash (`#/jogo/...`), então o build funciona em qualquer
 hospedagem estática.
 
+**Onde pôr código novo:** veja o [`CLAUDE.md`](CLAUDE.md). Em resumo: regra no `game/engine/`,
+interface num componente próprio em `src/app/ui/<nome>/`, e a tela da partida
+(`screens/game`) só orquestra. Feature nova não entra inteira no `GameScreen`.
+
 ## Métricas de acesso
 
 O Google Tag Manager (`GTM-5RSTJ8MV`) é carregado em `src/index.html` com o **modo de
