@@ -129,7 +129,7 @@ export const CHARACTERS = [
       balaclava: { color: '#121314', cover: 'full' },
     },
     gear: [['helmet', { color: '#3f454a' }], ['rifle', { length: 0.56 }]],
-    kit: AGENT_KIT({ gloves: '#151618' }).concat([['backpack', { color: '#1d2218', roll: '#2b3122' }]]),
+    kit: AGENT_KIT({ gloves: '#151618' }).concat([['backpack', { color: '#1d2218', roll: '#2b3122' }], ['balaclava', { color: '#121314', cover: 'full' }]]),
   },
   {
     // batedora: boné, balaclava até o nariz, fuzil com luneta, kit leve
@@ -156,6 +156,7 @@ export const CHARACTERS = [
       ['boots', { color: '#3a2a1e', sole: '#17110c', cuff: '#4a3628' }],
       ['cargoPockets', { color: GEF_CAMO[1] }],
       ['flagPatch'],
+      ['balaclava', { color: '#1c2216', cover: 'nose' }],
     ],
   },
 
@@ -175,7 +176,7 @@ export const CHARACTERS = [
       balaclava: { color: '#121314', cover: 'neck' },
     },
     gear: [['hat', { color: '#2a3322', band: '#141a10', brim: 0.07, drop: 0.024, crown: 0.012, flat: 0.84 }], ['rifle', { length: 0.54 }]],
-    kit: AGENT_KIT({ gloves: '#151618' }).concat([['headset', { color: '#1a1c1e', cup: '#26292c' }]]),
+    kit: AGENT_KIT({ gloves: '#151618' }).concat([['headset', { color: '#1a1c1e', cup: '#26292c' }], ['balaclava', { color: '#121314', cover: 'neck' }]]),
   },
 
   // ------------------------------- inimigos -------------------------------
