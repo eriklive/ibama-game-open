@@ -13,8 +13,8 @@ import {
 
 const team = (): GameState =>
   initialGameState({
-    order: ['ana', 'bruno'],
-    positions: { ana: { col: 1, row: 1 }, bruno: { col: 2, row: 1 } },
+    order: ['helena', 'davi'],
+    positions: { helena: { col: 1, row: 1 }, davi: { col: 2, row: 1 } },
   });
 
 /** O d20 sai sempre `face`. */
@@ -33,63 +33,63 @@ describe('motor: percepção', () => {
   });
 
   it('falhando, só marca que rolou; passando, a equipe repara no móvel', () => {
-    const fail = run(team(), planNotice('ana', 'armario', d20(SEARCH_RULES.notice)));
-    expect(fail.noticeRolled).toEqual(['armario:ana']);
+    const fail = run(team(), planNotice('helena', 'armario', d20(SEARCH_RULES.notice)));
+    expect(fail.noticeRolled).toEqual(['armario:helena']);
     expect(fail.noticed).toEqual([]);
-    const pass = run(fail, planNotice('bruno', 'armario', d20(20)));
+    const pass = run(fail, planNotice('davi', 'armario', d20(20)));
     expect(pass.noticed).toEqual(['armario']);
   });
 
   it('cada agente rola uma vez por móvel, e ninguém rola no que a equipe já reparou', () => {
-    const s1 = run(team(), planNotice('ana', 'armario', d20(1)));
-    expect(validateAction(s1, planNotice('ana', 'armario', d20(20)))).toMatch(/já rolou/);
-    const s2 = run(s1, planNotice('bruno', 'armario', d20(20)));
-    expect(validateAction(s2, planNotice('ana', 'quadro', d20(20)))).toBeNull();
+    const s1 = run(team(), planNotice('helena', 'armario', d20(1)));
+    expect(validateAction(s1, planNotice('helena', 'armario', d20(20)))).toMatch(/já rolou/);
+    const s2 = run(s1, planNotice('davi', 'armario', d20(20)));
+    expect(validateAction(s2, planNotice('helena', 'quadro', d20(20)))).toBeNull();
     expect(
-      validateAction({ ...s2, noticeRolled: [] }, planNotice('ana', 'armario', d20(20))),
+      validateAction({ ...s2, noticeRolled: [] }, planNotice('helena', 'armario', d20(20))),
     ).toMatch(/já reparou/);
   });
 });
 
 describe('motor: achados e a chave do avião', () => {
   it('pegar um achado: vai para os achados, uma vez só', () => {
-    const s1 = run(team(), { type: 'take', agent: 'ana', item: 'arma' });
+    const s1 = run(team(), { type: 'take', agent: 'helena', item: 'arma' });
     expect(s1.found).toEqual(['arma']);
-    expect(validateAction(s1, { type: 'take', agent: 'ana', item: 'arma' })).toMatch(/já foi pego/);
+    expect(validateAction(s1, { type: 'take', agent: 'helena', item: 'arma' })).toMatch(/já foi pego/);
   });
 
   it('quem viu a chave e deixou lá fica lembrado (uma vez por agente, na ordem)', () => {
     const s1 = run(
       team(),
-      { type: 'leaveKey', agent: 'bruno' },
-      { type: 'leaveKey', agent: 'ana' },
-      { type: 'leaveKey', agent: 'bruno' },
+      { type: 'leaveKey', agent: 'davi' },
+      { type: 'leaveKey', agent: 'helena' },
+      { type: 'leaveKey', agent: 'davi' },
     );
-    expect(s1.keySeenBy).toEqual(['bruno', 'ana']);
+    expect(s1.keySeenBy).toEqual(['davi', 'helena']);
   });
 
   it('pegar a chave: fica com a equipe e ninguém mais "viu e deixou"', () => {
     const s1 = run(
       team(),
-      { type: 'leaveKey', agent: 'bruno' },
-      { type: 'take', agent: 'ana', item: KEY_PANEL_ID },
+      { type: 'leaveKey', agent: 'davi' },
+      { type: 'take', agent: 'helena', item: KEY_PANEL_ID },
     );
     expect(s1.hasKey).toBe(true);
     expect(s1.keySeenBy).toEqual([]);
-    expect(validateAction(s1, { type: 'take', agent: 'ana', item: KEY_PANEL_ID })).toMatch(
+    expect(validateAction(s1, { type: 'take', agent: 'helena', item: KEY_PANEL_ID })).toMatch(
       /já está/,
     );
-    expect(validateAction(s1, { type: 'leaveKey', agent: 'ana' })).toMatch(/já está/);
+    expect(validateAction(s1, { type: 'leaveKey', agent: 'helena' })).toMatch(/já está/);
   });
 
   it('só quem está na vez pega', () => {
-    expect(validateAction(team(), { type: 'take', agent: 'bruno', item: 'arma' })).toMatch(/vez/);
+    expect(validateAction(team(), { type: 'take', agent: 'davi', item: 'arma' })).toMatch(/vez/);
   });
 
   it('o estado da investigação sobrevive a JSON', () => {
-    const s1 = run(team(), planNotice('ana', 'armario', d20(20)), {
+    const s1 = run(team(), planNotice('helena', 'armario', d20(20)), {
       type: 'take',
-      agent: 'ana',
+      agent: 'helena',
       item: 'arma',
     });
     expect(JSON.parse(JSON.stringify(s1))).toEqual(s1);

@@ -16,13 +16,13 @@ const state = (over: Partial<SaveState> = {}): SaveState => ({
   mapId: 'aeroporto',
   mapName: 'Aeroporto',
   round: 3,
-  activeName: 'Ana',
-  roster: { points: {}, captain: 'ana' },
+  activeName: 'Helena',
+  roster: { points: {}, captain: 'helena' },
   turn: 9,
   activeIndex: 0,
-  positions: [['ana', { col: 1, row: 2 }]],
-  group: ['ana'],
-  groupLine: ['ana'],
+  positions: [['helena', { col: 1, row: 2 }]],
+  group: ['helena'],
+  groupLine: ['helena'],
   enemies: [],
   doors: [],
   burned: ['aviao'],
@@ -59,7 +59,7 @@ describe('saves da sessão', () => {
     expect(saves.summaries().slots).toHaveLength(SLOT_COUNT);
 
     saves.write('auto', state());
-    saves.write(2, state({ round: 5, activeName: 'Clara' }));
+    saves.write(2, state({ round: 5, activeName: 'Iara' }));
     expect(sessionStorage.getItem(AUTOSAVE_KEY)).not.toBeNull();
 
     const list = saves.summaries();

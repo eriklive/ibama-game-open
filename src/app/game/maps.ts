@@ -122,11 +122,11 @@ export interface Character {
   model?: ModelDef;
 }
 
-/** Os agentes jogáveis, na ordem dos turnos. */
+/** Os agentes jogáveis (operadores do GEF), na ordem dos turnos. */
 export const CHARACTERS: Character[] = [
-  { id: 'ana', name: 'Ana', initial: 'A', color: 0x2f9e57, model: MODELS.ana },
-  { id: 'bruno', name: 'Bruno', initial: 'B', color: 0xe0712c, model: MODELS.bruno },
-  { id: 'clara', name: 'Clara', initial: 'C', color: 0x9b5bd6, model: MODELS.clara },
+  { id: 'helena', name: 'Helena', initial: 'H', color: 0xf2b630, model: MODELS.helena },
+  { id: 'davi', name: 'Davi', initial: 'D', color: 0xd2453a, model: MODELS.davi },
+  { id: 'iara', name: 'Iara', initial: 'I', color: 0x1f9aa8, model: MODELS.iara },
 ];
 
 /**

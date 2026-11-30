@@ -1,7 +1,7 @@
 # Multiplayer cooperativo
 
 O jogo vai ganhar um modo **cooperativo para até 3 jogadores**: cada jogador controla um ou
-mais agentes (Ana, Bruno, Clara) contra os inimigos da IA. Não haverá modo versus.
+mais agentes (Helena, Davi, Iara) contra os inimigos da IA. Não haverá modo versus.
 
 ## Decisões
 

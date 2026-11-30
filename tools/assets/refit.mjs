@@ -44,6 +44,8 @@ async function refit(def) {
   const root = doc.getRoot();
   dequantizeSkinned(doc);
   if (mold) await repaint(root, def, mold);
+  // penteados do molde que o personagem novo não usa (ex.: a barba some debaixo da balaclava)
+  for (const n of root.listNodes()) if ((def.dropHair ?? []).includes(n.getName())) { n.getMesh()?.dispose(); n.dispose(); }
   // os acessórios antigos são refeitos aqui
   for (const n of root.listNodes()) if (n.getName() === 'Gear') { n.getMesh()?.dispose(); n.dispose(); }
   for (const m of root.listMaterials()) if (m.getName() === 'Gear') m.dispose();

@@ -38,12 +38,12 @@ const WORLD: World = {
 
 const guard = (id: string, hex: HexCoord): EnemySpawn => ({ id, name: id, patrol: [hex] });
 
-/** Ana (Capitã) colada na porta; Bruno (Agente) também; o Bruno vem antes na vez. */
+/** Helena (Capitã) colada na porta; Davi (Agente) também; o Davi vem antes na vez. */
 const room = (spec: DoorSpec, movesLeft = 4): GameState => ({
   ...initialGameState({
-    order: ['bruno', 'ana'],
-    positions: { bruno: { col: 4, row: 6 }, ana: { col: 3, row: 6 } },
-    captain: 'ana',
+    order: ['davi', 'helena'],
+    positions: { davi: { col: 4, row: 6 }, helena: { col: 3, row: 6 } },
+    captain: 'helena',
     doors: Object.fromEntries(spawnDoors([DOOR], { [KEY]: spec })) as Record<string, Door>,
     enemies: [
       guard('perto', { col: 4, row: 3 }),
@@ -93,11 +93,11 @@ describe('motor: portas', () => {
 
   it('destrancar: o Capitão não tem a Gazua', () => {
     const base = room({ state: 'trancada', lock: 12 });
-    // a Ana na vez, colada na porta (o Bruno sai da frente)
+    // a Helena na vez, colada na porta (o Davi sai da frente)
     const s0 = {
       ...base,
       activeIndex: 1,
-      positions: { ana: { col: 4, row: 6 }, bruno: { col: 3, row: 7 } },
+      positions: { helena: { col: 4, row: 6 }, davi: { col: 3, row: 7 } },
     };
     expect(doorNeedFor(s0, KEY, 'pick')).toBe(12);
     expect(run(s0, planDoor(s0, KEY, 'pick', d20(6))).doors[KEY].state).toBe('trancada');
@@ -123,7 +123,7 @@ describe('motor: portas', () => {
     const s0 = room({ state: 'encostada' });
     const act = planDoor(s0, KEY, 'abrir', d20(1));
     expect(
-      validateAction({ ...s0, positions: { ...s0.positions, bruno: { col: 4, row: 9 } } }, act),
+      validateAction({ ...s0, positions: { ...s0.positions, davi: { col: 4, row: 9 } } }, act),
     ).toMatch(/longe/);
     expect(validateAction({ ...s0, activeIndex: 1 }, act)).toMatch(/vez/);
     expect(validateAction(run(s0, act), act)).toMatch(/aberta/);
@@ -139,7 +139,7 @@ describe('motor: arrombamento', () => {
   };
 
   it('só quem está no cômodo do outro lado reage: perto resiste, longe toma atitude', () => {
-    const { rolls } = planBreakIn(broken(), KEY, 'bruno', WORLD, d20(1));
+    const { rolls } = planBreakIn(broken(), KEY, 'davi', WORLD, d20(1));
     expect(rolls.map((r) => [r.enemy.id, r.test, r.outcome])).toEqual([
       ['perto', 'resist', 'surrender'],
       ['fundo', 'attitude', 'stay'],
@@ -149,7 +149,7 @@ describe('motor: arrombamento', () => {
   it('aplica as reações, vira todos para a porta e dá intimidação à equipe por algumas rodadas', () => {
     const s0 = broken();
     expect(breakInBoostOf(s0)).toBe(0);
-    const { act } = planBreakIn(s0, KEY, 'bruno', WORLD, d20(20));
+    const { act } = planBreakIn(s0, KEY, 'davi', WORLD, d20(20));
     const s1 = run(s0, act);
     // tirando 20: o de perto resiste (vai correr) e o do fundo tem atitude (também corre)
     expect(findEnemy(s1, 'perto')!.status).toBe('alert');
@@ -164,7 +164,7 @@ describe('motor: arrombamento', () => {
 
   it('sem arrombar, não há reação', () => {
     const s0 = room({ state: 'trancada' });
-    const { act } = planBreakIn(s0, KEY, 'bruno', WORLD, d20(1));
+    const { act } = planBreakIn(s0, KEY, 'davi', WORLD, d20(1));
     expect(validateAction(s0, act)).toMatch(/arrombada/);
   });
 

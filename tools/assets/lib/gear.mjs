@@ -184,6 +184,53 @@ export const PIECES = {
       { pos: [B[0] + 0.085 + R * 0.92, B[1] - 0.012, B[2] + 0.01] });
   },
 
+  /** Capacete balístico (sem aba), com trilhos laterais e óculos de proteção presos na frente. */
+  helmet(g, H, M, { color = '#4a5056', goggles = true, lens = '#c98a2a', strap = '#16181a' } = {}) {
+    const rx = H.rx * 1.1 + 0.012, rz = H.rz * 1.08 + 0.012, ry = H.top - H.brimY + 0.035;
+    const y0 = H.brimY - 0.012;
+    g.add(dome(24, 10), color, 'Head', { pos: [0, y0, H.zc], scale: [rx, ry, rz] });
+    // barra: cai mais nas laterais e atrás (corte de orelha na frente)
+    g.add(new THREE.CylinderGeometry(rx, rx * 1.01, 0.03, 24, 1, true), shade(color, 0.82), 'Head', { pos: [0, y0 - 0.012, H.zc - 0.004], scale: [1, 1, rz / rx] });
+    for (const s of [1, -1]) {
+      g.add(new THREE.BoxGeometry(0.012, 0.03, 0.08), shade(color, 0.7), 'Head', { pos: [s * (rx + 0.004), y0 + 0.02, H.zc], rot: [0, 0, 0] });
+    }
+    // suporte frontal
+    g.add(new THREE.BoxGeometry(0.04, 0.026, 0.012), shade(color, 0.7), 'Head', { pos: [0, y0 + ry * 0.55, H.zc + rz * 0.86], rot: [-0.55, 0, 0] });
+    if (goggles) {
+      // faixa elástica em volta do capacete
+      g.add(new THREE.CylinderGeometry(rx * 1.02, rx * 1.02, 0.024, 24, 1, true), strap, 'Head', { pos: [0, y0 + ry * 0.3, H.zc], scale: [1, 1, rz / rx] });
+      const gy = y0 + ry * 0.32, gz = H.zc + rz * 0.98;
+      g.add(new THREE.BoxGeometry(rx * 1.25, 0.05, 0.03), strap, 'Head', { pos: [0, gy, gz], rot: [-0.25, 0, 0] });
+      for (const s of [1, -1]) {
+        g.add(new THREE.SphereGeometry(1, 14, 8), lens, 'Head', { pos: [s * rx * 0.3, gy, gz + 0.016], scale: [0.034, 0.024, 0.01], rot: [-0.25, 0, 0] });
+      }
+    }
+    return y0 - 0.02;
+  },
+
+  /** Fuzil ou carabina na bandoleira, atravessado no peito (com luneta, se `scope`). */
+  rifle(g, H, M, { scope = false, length = 0.62, metal = '#1c1e21', furniture = '#2c3035', angle = 0.75, side = 1 } = {}) {
+    const y = M.chestY - 0.06, z = H.chestZ(y, 0.06, 0.12) + 0.085;
+    const m = (px, py = 0, pz = 0) => new THREE.Matrix4()
+      .makeTranslation(0, y, z)
+      .multiply(new THREE.Matrix4().makeRotationZ(side * angle))
+      .multiply(new THREE.Matrix4().makeTranslation(px, py, pz));
+    const L = length;
+    // eixo: x ao longo da arma, cano para o lado +x (sobe para o ombro oposto)
+    g.add(new THREE.BoxGeometry(L * 0.36, 0.05, 0.04), metal, 'spine_03', { matrix: m(-L * 0.02) });            // caixa da culatra
+    g.add(new THREE.BoxGeometry(L * 0.26, 0.042, 0.044), furniture, 'spine_03', { matrix: m(L * 0.28) });       // guarda-mão
+    g.add(new THREE.CylinderGeometry(0.008, 0.008, L * 0.2, 8), metal, 'spine_03', { matrix: m(L * 0.5).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
+    g.add(new THREE.BoxGeometry(L * 0.24, 0.06, 0.036), furniture, 'spine_03', { matrix: m(-L * 0.32, -0.008) }); // coronha
+    g.add(new THREE.BoxGeometry(0.032, 0.085, 0.03), metal, 'spine_03', { matrix: m(L * 0.06, -0.06).multiply(new THREE.Matrix4().makeRotationZ(-0.15)) }); // carregador
+    g.add(new THREE.BoxGeometry(0.026, 0.06, 0.028), furniture, 'spine_03', { matrix: m(-L * 0.12, -0.045).multiply(new THREE.Matrix4().makeRotationZ(0.3)) }); // empunhadura
+    if (scope) {
+      g.add(new THREE.CylinderGeometry(0.018, 0.018, L * 0.3, 12), '#121314', 'spine_03', { matrix: m(-L * 0.01, 0.05).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
+      for (const k of [-1, 1]) g.add(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 12), '#202224', 'spine_03', { matrix: m(-L * 0.01 + k * L * 0.15, 0.05).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
+    } else {
+      g.add(new THREE.BoxGeometry(L * 0.22, 0.014, 0.03), '#121314', 'spine_03', { matrix: m(0, 0.032) }); // trilho
+    }
+  },
+
   /** Espingarda atravessada nas costas. */
   shotgun(g, H, M, { wood = '#6b4326', metal = '#24262a' } = {}) {
     const y = M.chestY - 0.02, z = H.backZ(y, 0.12, 0.14) - 0.035;

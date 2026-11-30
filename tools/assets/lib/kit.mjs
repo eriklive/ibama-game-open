@@ -449,7 +449,7 @@ const rbox = (w, h, d, r = 0.006, seg = 1) => new RoundedBoxGeometry(w, h, d, se
 // ---------------------------------------------------------------------------------------------
 /**
  * Copia os triângulos do corpo cujos vértices passam em `filter`, empurra `offset` para fora e
- * alisa (Taubin, bordas presas). `post(p, i)` pode mexer na posição final; `color(p)` → hex.
+ * alisa (Taubin, bordas presas). `post(p, i, borda)` pode mexer na posição final; `color(p)` → hex.
  */
 export function shell(kit, { filter, offset = 0.006, iters = 10, post, color, grad = 0.25 }) {
   const B = kit.body, W = B.weld, I = B.idx, P0 = B.pos;
@@ -492,7 +492,7 @@ export function shell(kit, { filter, offset = 0.006, iters = 10, post, color, gr
     }
     P = Q;
   }
-  if (post) for (let k = 0; k < n; k++) { const p = post([P[k * 3], P[k * 3 + 1], P[k * 3 + 2]], rep[k]); P.set(p, k * 3); }
+  if (post) for (let k = 0; k < n; k++) { const p = post([P[k * 3], P[k * 3 + 1], P[k * 3 + 2]], rep[k], !!border[k]); P.set(p, k * 3); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(P, 3));
   g.setIndex(idx);
@@ -849,6 +849,74 @@ export const KIT = {
       kit.add(new THREE.TubeGeometry(new THREE.LineCurve3(a, b), 4, 0.0018, 5), frame, 'Head', { grad: 0 });
     }
     kit.add(rbox(ex * 0.9, 0.003, 0.003, 0.001), frame, 'Head', { pos: [0, ey + 0.016, ez + 0.002], grad: 0 });
+  },
+
+  /**
+   * Balaclava com volume: casca da malha da cabeça e do pescoço, por cima da cor pintada no corpo
+   * (`outfit.balaclava`, em lib/bake.mjs). `cover`: 'full' (só a fresta dos olhos), 'nose' (puxada
+   * até o nariz) ou 'neck' (abaixada, vira uma gola enrolada no pescoço).
+   */
+  balaclava(kit, ctx, { color = '#121314', cover = 'full' } = {}) {
+    const { body, E, H } = ctx;
+    const names = body.names;
+    const headBone = names.indexOf('Head');
+    const headOnly = (i) => { let w = 0, s = 0; for (let k = 0; k < 4; k++) { s += body.W[i * 4 + k]; if (body.J[i * 4 + k] === headBone) w += body.W[i * 4 + k]; } return w / (s || 1); };
+    const eyeLo = E.min[1], eyeHi = E.max[1], eyeX = E.max[0];
+    const front = (z) => z > H.zc + H.rz * 0.35;
+    // topo do pescoço: o ponto mais alto que ainda é mais pescoço que cabeça
+    let neckTop = -9;
+    for (let i = 0; i < body.nv; i++) if (body.part(i, 'head') > 0.5 && headOnly(i) < 0.5) neckTop = Math.max(neckTop, body.pos[i * 3 + 1]);
+    // corte de baixo da balaclava puxada até o nariz (na frente) e da gola abaixada
+    const noseCut = eyeLo - 0.018, backCut = eyeLo + 0.01;
+    const collarTop = neckTop - 0.03;
+    const filter = (i) => {
+      if (body.part(i, 'head') < 0.5) return false;
+      const x = body.pos[i * 3], y = body.pos[i * 3 + 1], z = body.pos[i * 3 + 2];
+      if (cover === 'neck') return headOnly(i) < 0.3 && y < collarTop + 0.012;
+      if (cover === 'nose') return y < noseCut + 0.008 || !front(z) && y < backCut;
+      // inteira: fresta dos olhos aberta na frente
+      const win = front(z) && Math.abs(x) < eyeX + 0.014 && y > eyeLo - 0.012 && y < eyeHi + 0.014;
+      return !win;
+    };
+    // a borda segue os triângulos da malha (fica serrilhada): alinha numa linha reta
+    // tecido folgado: o pano não entra nas dobras do rosto. Da ponta do nariz para baixo, a frente
+    // vira uma superfície curva esticada (como pano puxado sobre o nariz): cobre boca e queixo sem
+    // marcar lábios nem narinas, e cai para as bochechas dos lados
+    let zTip = -9, yTip = eyeLo;
+    for (let i = 0; i < body.nv; i++) {
+      if (headOnly(i) < 0.6) continue;
+      const y = body.pos[i * 3 + 1], z = body.pos[i * 3 + 2];
+      if (y < eyeLo - 0.005 && z > zTip) { zTip = z; yTip = y; }
+    }
+    zTip += 0.012;
+    const xHalf = H.rx * 0.85, zCheek = H.zc + H.rz * 0.55;
+    const cx = (zTip - zCheek) / (xHalf * xHalf);
+    const cy = 0.035 / Math.max(1e-3, (yTip - neckTop) ** 2);
+    const mask = (x, y) => zTip - cx * x * x - cy * Math.max(0, yTip - y) ** 2 - 0.6 * cy * Math.max(0, y - yTip) ** 2;
+    const loose = (p) => {
+      if (p[1] > eyeLo + 0.004 || p[1] < neckTop - 0.02 || p[2] < H.zc) return p;
+      // some de leve no alto (olhos) e no pescoço
+      const k = sstep(neckTop - 0.02, neckTop + 0.01, p[1]) * (1 - sstep(eyeLo - 0.012, eyeLo + 0.004, p[1]));
+      const z = mask(p[0], p[1]);
+      if (z > p[2]) p[2] += (z - p[2]) * k;
+      return p;
+    };
+    const post = (p, i, edge) => {
+      if (cover !== 'neck') p = loose(p);
+      if (!edge) return p;
+      if (cover === 'nose' && p[1] > eyeLo - 0.06) p[1] = front(p[2]) ? noseCut : Math.min(p[1], backCut);
+      if (cover === 'neck' && p[1] > collarTop - 0.03) p[1] = collarTop;
+      return p;
+    };
+    const dark = shade(color, 0.82), lite = shade(color, 1.25);
+    shell(kit, {
+      filter, post,
+      offset: cover === 'neck' ? 0.016 : 0.008,
+      iters: cover === 'neck' ? 6 : 14,
+      grad: 0.18,
+      // nervuras de malha tricotada: faixas finas um tom acima na cabeça; barra mais escura
+      color: (p) => (cover !== 'neck' && p[1] < neckTop - 0.02 ? dark : Math.floor(p[1] / 0.018) % 2 ? color : lite),
+    });
   },
 
   /** Headset de piloto descansando no pescoço, com microfone. */

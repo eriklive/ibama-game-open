@@ -32,13 +32,13 @@ export class RaceLab implements AfterViewInit, OnDestroy {
       race = m === 'B' ? raceB(v) : raceA(v);
       map = race.map;
     }
-    const ana = q.get('ana')?.split(',').map(Number) ?? [19, 124];
+    const lead = q.get('helena')?.split(',').map(Number) ?? [19, 124];
     const vig = q.get('vig')?.split(',').map(Number) ?? [20, 117];
     const extraUnits = q.get('team') === '1';
-    const units = [{ id: 'ana', color: CHARACTERS[0].color, model: MODELS.ana, start: { col: ana[0], row: ana[1] } }];
+    const units = [{ id: 'helena', color: CHARACTERS[0].color, model: MODELS.helena, start: { col: lead[0], row: lead[1] } }];
     if (extraUnits) {
-      units.push({ id: 'bruno', color: CHARACTERS[1].color, model: MODELS.bruno, start: { col: ana[0] - 1, row: ana[1] + 1 } });
-      units.push({ id: 'clara', color: CHARACTERS[2].color, model: MODELS.clara, start: { col: ana[0] + 1, row: ana[1] + 1 } });
+      units.push({ id: 'davi', color: CHARACTERS[1].color, model: MODELS.davi, start: { col: lead[0] - 1, row: lead[1] + 1 } });
+      units.push({ id: 'iara', color: CHARACTERS[2].color, model: MODELS.iara, start: { col: lead[0] + 1, row: lead[1] + 1 } });
     }
     const enemies = [{ id: 'vigia', start: { col: vig[0], row: vig[1] }, facing: 0, model: MODELS.garimpeiro }];
     if (m === 'tatico' && q.get('all') === '1') {

@@ -14,9 +14,9 @@ import {
 
 describe('classes', () => {
   it('a equipe tem um Capitão só; os demais são Agentes', () => {
-    expect(classOf('ana', 'ana')).toBe('capitao');
-    expect(classOf('bruno', 'ana')).toBe('agente');
-    expect(classOf('ana', null)).toBe('agente');
+    expect(classOf('helena', 'helena')).toBe('capitao');
+    expect(classOf('davi', 'helena')).toBe('agente');
+    expect(classOf('helena', null)).toBe('agente');
   });
 
   it('Gazua: +6 para o Agente, 0 para o Capitão (qualquer um pode tentar)', () => {

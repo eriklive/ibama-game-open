@@ -152,13 +152,13 @@ describe('targetChoices', () => {
       [
         'g1',
         [
-          { id: 'ana', path: [] },
-          { id: 'bruno', path: [] },
+          { id: 'helena', path: [] },
+          { id: 'davi', path: [] },
         ],
       ],
-      ['g2', [{ id: 'ana', path: [] }]],
+      ['g2', [{ id: 'helena', path: [] }]],
     ]);
-    expect([...targetChoices(offers)]).toEqual([['ana', ['g1', 'g2']]]);
+    expect([...targetChoices(offers)]).toEqual([['helena', ['g1', 'g2']]]);
   });
 });
 

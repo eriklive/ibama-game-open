@@ -281,6 +281,31 @@ function layersOf(outfit) {
     });
   }
 
+  if (o.balaclava) {
+    // balaclava: cobre cabeça e pescoço. `cover: 'full'` deixa só a janela dos olhos;
+    // `cover: 'nose'` é puxada até o nariz (testa e olhos à mostra); `cover: 'neck'`, abaixada no pescoço.
+    const col = hex(o.balaclava.color);
+    const full = (o.balaclava.cover ?? 'full') === 'full';
+    L.push((c) => {
+      if (c.head < 0.05) return { m: 0, c: col, puff: 0 };
+      const ey = c.M.eyeY;
+      let m = smooth(0.05, 0.4, c.head);
+      const face = smooth(0.01, 0.03, c.z);
+      if (full) {
+        const win = band(ey - 0.013, ey + 0.015, c.y, 0.002) * (1 - smooth(0.058, 0.064, c.ax)) * face;
+        m *= 1 - win;
+      } else if (o.balaclava.cover === 'neck') {
+        // abaixada: vira gola no pescoço
+        m *= 1 - smooth(ey - 0.108, ey - 0.1, c.y);
+      } else {
+        m *= 1 - smooth(ey - 0.04, ey - 0.032, c.y) * face;
+      }
+      // dobra na barra do pescoço
+      const cc = mix(col, mul(col, 0.8), band(c.M.neckY - 0.015, c.M.neckY - 0.005, c.y, 0.003));
+      return { m, c: cc, puff: 0.003 };
+    });
+  }
+
   if (o.armband) {
     const col = hex(o.armband.color);
     const at = o.armband.at ?? 0.36;

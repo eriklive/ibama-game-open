@@ -102,7 +102,9 @@ caprichado (formas gordinhas, bordas acolchoadas, luz pintada por vértice):
 Peças disponíveis em `KIT` (`lib/kit.mjs`): `plateCarrier` (`style: 'vest'` para o colete de
 campo leve), `radio`, `belt`, `kneePads`, `boots`, `gloves`, `holster`, `cargoPockets`,
 `flagPatch`, `backpack`, `earMuffs`, `bandolier`, `aviators`, `headset`, `epaulets`,
-`shirtPocket`, `bandana`, `shovel`. Cada personagem lista as suas em `kit`, em
+`shirtPocket`, `bandana`, `shovel`, `balaclava` (casca da cabeça com o tecido folgado: inteira,
+até o nariz ou abaixada como gola). Em `PIECES` (`lib/gear.mjs`), além dos chapéus: `helmet`
+(capacete balístico com óculos) e `rifle` (fuzil na bandoleira, com ou sem luneta). Cada personagem lista as suas em `kit`, em
 `characters.mjs`. `KIT_DEBUG=1 node refit.mjs` mostra quantos triângulos cada peça custa.
 
 ## Personagem novo sem os pacotes: moldes
@@ -110,7 +112,10 @@ campo leve), `radio`, `belt`, `kneePads`, `boots`, `gloves`, `holster`, `cargoPo
 Um personagem com `from: '<molde>'` em `characters.mjs` não precisa de base própria: o refit abre
 a base do molde (`base/characters/<molde>`), repinta a pele e o figurino por cima
 (`repaintBody`, em `lib/bake.mjs`) e segue normalmente. Os moldes ficam em `TEMPLATES`, com a pele
-e o figurino com que foram pintados. Hoje são o madeireiro e o caçador, que saíram do jogo.
+e o figurino com que foram pintados. Hoje são o madeireiro e o caçador e o antigo elenco do Ibama
+(Ana, Bruno, Clara e Kauã), todos fora do jogo: Helena, Davi e Iara, do GEF, saem da Ana, do Bruno
+e da Clara. O build (`build-assets.mjs`) gera a base dos moldes também. `dropHair` tira do
+personagem novo um penteado do molde (a barba do Bruno some debaixo da balaclava do Davi).
 
 O figurino novo precisa cobrir tudo o que o do molde cobria (manga pelo menos tão comprida,
 calça até o chão, luva onde havia luva), senão a roupa velha aparece; o refit avisa se sobrar

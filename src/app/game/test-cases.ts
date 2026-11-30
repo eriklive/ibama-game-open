@@ -45,66 +45,66 @@ export const TEST_CASES: readonly TestCase[] = [
   {
     id: 'fuga-aeroporto',
     name: 'Fuga pelo aeroporto',
-    hint: 'Clara aborda o vigia na pista, que corre até o hangar, cruza por dentro e sai pelos fundos, pela esquerda. Começa na corrida, no mapa A (pelo hangar).',
+    hint: 'Iara aborda o vigia na pista, que corre até o hangar, cruza por dentro e sai pelos fundos, pela esquerda. Começa na corrida, no mapa A (pelo hangar).',
     mapId: 'aeroporto',
-    active: 'clara',
+    active: 'iara',
     // no meio do caminho entre a clareira da equipe e o portão do hangar, 4 hexágonos abaixo
     // da frente do portão (1 coluna à direita: bem embaixo, ele fugiria para o sul): ele sobe a
     // pista, entra pela ponta esquerda do portão, cruza o hangar por dentro, sai pela porta dos
     // fundos do oeste (trancada) e some pela trilha da esquerda
-    agents: { clara: { col: 17, row: 25 } },
+    agents: { iara: { col: 17, row: 25 } },
     enemies: { 'vigia-pista': { hex: { col: 17, row: 23 }, status: 'alert' }, ...PILOTO_LONGE },
-    start: { kind: 'chase', agent: 'clara', enemy: 'vigia-pista' },
+    start: { kind: 'chase', agent: 'iara', enemy: 'vigia-pista' },
   },
   {
     id: 'fuga-aeroporto-direita',
     name: 'Fuga pela direita',
-    hint: 'Clara aborda o vigia à esquerda da pista; ele cruza a pista correndo para a direita, passa pelo lado do hangar e some na mata do leste. Começa na corrida, no mapa B (pela lateral).',
+    hint: 'Iara aborda o vigia à esquerda da pista; ele cruza a pista correndo para a direita, passa pelo lado do hangar e some na mata do leste. Começa na corrida, no mapa B (pela lateral).',
     mapId: 'aeroporto',
-    active: 'clara',
-    // Clara chega por baixo e pela esquerda: ele foge para o outro lado
-    agents: { clara: { col: 15, row: 23 } },
+    active: 'iara',
+    // Iara chega por baixo e pela esquerda: ele foge para o outro lado
+    agents: { iara: { col: 15, row: 23 } },
     enemies: { 'vigia-pista': { hex: { col: 16, row: 21 }, status: 'alert' }, ...PILOTO_LONGE },
-    start: { kind: 'chase', agent: 'clara', enemy: 'vigia-pista' },
+    start: { kind: 'chase', agent: 'iara', enemy: 'vigia-pista' },
   },
   {
     id: 'fuga-aeroporto-fundos',
     name: 'Fuga pelos fundos do hangar',
-    hint: 'Clara aborda o garimpeiro no posto dele, à direita do portão; ele entra no hangar e sai pela porta dos fundos do oeste. Começa na corrida, no mapa A, largando no pátio.',
+    hint: 'Iara aborda o garimpeiro no posto dele, à direita do portão; ele entra no hangar e sai pela porta dos fundos do oeste. Começa na corrida, no mapa A, largando no pátio.',
     mapId: 'aeroporto',
-    active: 'clara',
-    // ele fica no posto de sempre (27,19); Clara chega pela direita e por baixo, então ele foge
+    active: 'iara',
+    // ele fica no posto de sempre (27,19); Iara chega pela direita e por baixo, então ele foge
     // para dentro do hangar (mais perto, ele pularia para a mata do leste)
-    agents: { clara: { col: 30, row: 21 } },
+    agents: { iara: { col: 30, row: 21 } },
     enemies: { garimpeiro: { hex: { col: 27, row: 19 }, status: 'alert' }, ...PILOTO_LONGE },
-    start: { kind: 'chase', agent: 'clara', enemy: 'garimpeiro' },
+    start: { kind: 'chase', agent: 'iara', enemy: 'garimpeiro' },
   },
   {
     id: 'dois-fugindo-aeroporto',
     name: 'Dois fugindo',
-    hint: 'Os dois garimpeiros, em alerta, vão correr no turno inimigo, e Clara, no meio da pista, está no raio dos dois: escolha qual perseguir (o do portão foge para o leste, o da pá entra no hangar e sai pelos fundos) ou deixe os dois.',
+    hint: 'Os dois garimpeiros, em alerta, vão correr no turno inimigo, e Iara, no meio da pista, está no raio dos dois: escolha qual perseguir (o do portão foge para o leste, o da pá entra no hangar e sai pelos fundos) ou deixe os dois.',
     mapId: 'aeroporto',
-    active: 'clara',
-    // Clara na pista, de frente para o portão; os dois a 4 hexágonos dela, à frente e pouco
-    // abertos (os dois cabem na câmera da escolha). Só ela alcança os dois (Ana e Bruno ficam na
+    active: 'iara',
+    // Iara na pista, de frente para o portão; os dois a 4 hexágonos dela, à frente e pouco
+    // abertos (os dois cabem na câmera da escolha). Só ela alcança os dois (Helena e Davi ficam na
     // clareira). O da pá fica na ponta do portão, já de cara para o hangar. O vigia, que patrulha
     // a pista, fica mais abaixo para não ficar entre eles
-    agents: { clara: { col: 20, row: 22 } },
+    agents: { iara: { col: 20, row: 22 } },
     enemies: {
       garimpeiro: { hex: { col: 24, row: 20 }, status: 'alert' },
       'garimpeiro-pa': { hex: { col: 20, row: 18 }, status: 'alert' },
       'vigia-pista': { hex: { col: 21, row: 30 } },
       ...PILOTO_LONGE,
     },
-    start: { kind: 'targets', agent: 'clara', enemies: ['garimpeiro', 'garimpeiro-pa'] },
+    start: { kind: 'targets', agent: 'iara', enemies: ['garimpeiro', 'garimpeiro-pa'] },
   },
   {
     id: 'rendidos',
     name: 'Rendidos',
     hint: 'Os dois garimpeiros do aeroporto já rendidos e algemados, perto do hangar: um de pé e o outro ajoelhado (as duas poses de rendido).',
     mapId: 'aeroporto',
-    active: 'ana',
-    agents: { ana: { col: 22, row: 21 }, bruno: { col: 21, row: 22 }, clara: { col: 23, row: 22 } },
+    active: 'helena',
+    agents: { helena: { col: 22, row: 21 }, davi: { col: 21, row: 22 }, iara: { col: 23, row: 22 } },
     enemies: {
       'garimpeiro-pa': { hex: { col: 21, row: 18 }, status: 'surrendered' },
       garimpeiro: { hex: { col: 24, row: 19 }, status: 'surrendered' },
@@ -112,53 +112,53 @@ export const TEST_CASES: readonly TestCase[] = [
       'vigia-pista': { hex: { col: 21, row: 30 } },
       ...PILOTO_LONGE,
     },
-    start: { kind: 'turn', agent: 'ana' },
+    start: { kind: 'turn', agent: 'helena' },
   },
   {
     id: 'quadro-chaves',
     name: 'Quadro de chaves',
     hint: 'A equipe na frente do avião, logo antes do fundo do hangar. Ande para o fundo: cada um rola percepção uma vez e, passando, o quadro de chaves ganha o contorno. Toque nele para olhar de perto e na chave do avião para pegar.',
     mapId: 'aeroporto',
-    active: 'bruno',
-    agents: { bruno: { col: 21, row: 9 }, ana: { col: 22, row: 9 }, clara: { col: 23, row: 9 } },
+    active: 'davi',
+    agents: { davi: { col: 21, row: 9 }, helena: { col: 22, row: 9 }, iara: { col: 23, row: 9 } },
     enemies: { piloto: { hex: { col: 26, row: 14 } } },
-    start: { kind: 'turn', agent: 'bruno' },
+    start: { kind: 'turn', agent: 'davi' },
   },
   {
     id: 'interior-aviao',
     name: 'Dentro do avião',
-    hint: 'Bruno colado no avião, já com a chave. Toque no avião e em "Olhar dentro": ele anda até a porta e rola percepção (passando, o GPS e o rádio aparecem destacados; falhando, ainda dá para tocar neles). Dentro, a câmera fica no painel: deslize para ver o fundo. "Sair" volta ao tabuleiro.',
+    hint: 'Davi colado no avião, já com a chave. Toque no avião e em "Olhar dentro": ele anda até a porta e rola percepção (passando, o GPS e o rádio aparecem destacados; falhando, ainda dá para tocar neles). Dentro, a câmera fica no painel: deslize para ver o fundo. "Sair" volta ao tabuleiro.',
     mapId: 'aeroporto',
-    active: 'bruno',
-    agents: { bruno: { col: 21, row: 10 }, ana: { col: 23, row: 15 }, clara: { col: 24, row: 15 } },
+    active: 'davi',
+    agents: { davi: { col: 21, row: 10 }, helena: { col: 23, row: 15 }, iara: { col: 24, row: 15 } },
     enemies: { piloto: { hex: { col: 28, row: 6 } } },
     hasKey: true,
-    start: { kind: 'turn', agent: 'bruno' },
+    start: { kind: 'turn', agent: 'davi' },
   },
   {
     id: 'armario-caseiro',
     name: 'Armário do caseiro',
     hint: 'A equipe no quarto de trás da casa, com o Caseiro Jô rendido. Ande pelo quarto: cada um rola percepção uma vez e, passando, o armário ganha o contorno. Toque nele para olhar de perto e na arma para apreender.',
     mapId: 'aeroporto',
-    active: 'clara',
-    agents: { clara: { col: 37, row: 29 }, ana: { col: 37, row: 28 }, bruno: { col: 37, row: 30 } },
+    active: 'iara',
+    agents: { iara: { col: 37, row: 29 }, helena: { col: 37, row: 28 }, davi: { col: 37, row: 30 } },
     enemies: { jo: { hex: { col: 31, row: 29 }, status: 'surrendered' }, ...PILOTO_LONGE },
-    start: { kind: 'turn', agent: 'clara' },
+    start: { kind: 'turn', agent: 'iara' },
   },
   {
     id: 'rendidos-interacao',
     name: 'Rendidos: tocar para conversar',
     hint: 'Os dois garimpeiros rendidos têm o que falar (contorno amarelo: toque para ir até eles e conversar); o vigia da pista, rendido e calado, só mostra "Nenhuma interação".',
     mapId: 'aeroporto',
-    active: 'ana',
-    agents: { ana: { col: 22, row: 21 }, bruno: { col: 21, row: 22 }, clara: { col: 23, row: 22 } },
+    active: 'helena',
+    agents: { helena: { col: 22, row: 21 }, davi: { col: 21, row: 22 }, iara: { col: 23, row: 22 } },
     enemies: {
       'garimpeiro-pa': { hex: { col: 21, row: 18 }, status: 'surrendered' },
       garimpeiro: { hex: { col: 24, row: 19 }, status: 'surrendered' },
       'vigia-pista': { hex: { col: 20, row: 21 }, status: 'surrendered' },
       ...PILOTO_LONGE,
     },
-    start: { kind: 'turn', agent: 'ana' },
+    start: { kind: 'turn', agent: 'helena' },
   },
 ];
 

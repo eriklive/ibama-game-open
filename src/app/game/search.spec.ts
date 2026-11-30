@@ -17,12 +17,12 @@ describe('testes de d20', () => {
   it('percepção ao entrar no cômodo: uma vez por agente, e não rola se o móvel já foi percebido', () => {
     const item = { id: 'chave-aviao', room: { cols: [12, 31], rows: [5, 8] } as { cols: [number, number]; rows: [number, number] } };
     const path = [{ col: 21, row: 9 }, { col: 21, row: 8 }];
-    expect(needsNoticeRoll(item, 'ana', path, new Set(), new Set())).toBe(true);
-    expect(needsNoticeRoll(item, 'ana', path, new Set(), new Set(['chave-aviao:ana']))).toBe(false);
-    expect(needsNoticeRoll(item, 'bruno', path, new Set(), new Set(['chave-aviao:ana']))).toBe(true);
-    expect(needsNoticeRoll(item, 'bruno', path, new Set(['chave-aviao']), new Set())).toBe(false);
+    expect(needsNoticeRoll(item, 'helena', path, new Set(), new Set())).toBe(true);
+    expect(needsNoticeRoll(item, 'helena', path, new Set(), new Set(['chave-aviao:helena']))).toBe(false);
+    expect(needsNoticeRoll(item, 'davi', path, new Set(), new Set(['chave-aviao:helena']))).toBe(true);
+    expect(needsNoticeRoll(item, 'davi', path, new Set(['chave-aviao']), new Set())).toBe(false);
     // andando só fora do fundo do hangar, não rola
-    expect(needsNoticeRoll(item, 'ana', [{ col: 21, row: 10 }, { col: 21, row: 9 }], new Set(), new Set())).toBe(false);
+    expect(needsNoticeRoll(item, 'helena', [{ col: 21, row: 10 }, { col: 21, row: 9 }], new Set(), new Set())).toBe(false);
   });
 
   it('entrar no cômodo: algum passo do caminho dentro do retângulo', () => {

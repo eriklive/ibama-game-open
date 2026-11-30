@@ -18,7 +18,8 @@ import type { DialogueMemory } from './interrogation';
 import type { Stats } from './stats';
 
 /** Versão do formato: um save de outra versão é ignorado (o jogo muda rápido). */
-export const SAVE_VERSION = 1;
+// 2: a equipe virou o GEF (Helena, Davi e Iara); saves com Ana, Bruno e Clara não abrem mais
+export const SAVE_VERSION = 2;
 export const AUTOSAVE_KEY = 'ibama.save.auto';
 export const SLOT_KEY = (n: number) => `ibama.save.slot.${n}`;
 /** Quantos slots o menu oferece. */

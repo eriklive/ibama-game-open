@@ -29,8 +29,8 @@ describe('entrar no avião', () => {
   });
 
   it('anda até a porta, abre, fica dentro e sai', () => {
-    let s = cabinStep(INITIAL_CABIN, { type: 'enter', agent: 'ana' });
-    expect(s).toMatchObject({ stage: 'approaching', agent: 'ana' });
+    let s = cabinStep(INITIAL_CABIN, { type: 'enter', agent: 'helena' });
+    expect(s).toMatchObject({ stage: 'approaching', agent: 'helena' });
     s = cabinStep(s, { type: 'arrived' });
     expect(s.stage).toBe('opening');
     s = cabinStep(s, { type: 'opened' });
@@ -43,24 +43,24 @@ describe('entrar no avião', () => {
   it('evento fora de hora não muda nada', () => {
     expect(run({ type: 'arrived' })).toEqual(INITIAL_CABIN);
     expect(run({ type: 'leave' })).toEqual(INITIAL_CABIN);
-    const inside = run({ type: 'enter', agent: 'ana' }, { type: 'arrived' }, { type: 'opened' });
+    const inside = run({ type: 'enter', agent: 'helena' }, { type: 'arrived' }, { type: 'opened' });
     // já dentro: outro "entrar" não troca quem está lá
-    expect(cabinStep(inside, { type: 'enter', agent: 'bruno' })).toBe(inside);
+    expect(cabinStep(inside, { type: 'enter', agent: 'davi' })).toBe(inside);
     // abrir de novo não pula etapas
-    expect(cabinStep(run({ type: 'enter', agent: 'ana' }), { type: 'opened' }).stage).toBe('approaching');
+    expect(cabinStep(run({ type: 'enter', agent: 'helena' }), { type: 'opened' }).stage).toBe('approaching');
   });
 
   it('o interior só é montado com alguém dentro', () => {
     expect(cabinBuilt(INITIAL_CABIN)).toBe(false);
-    expect(cabinBuilt(run({ type: 'enter', agent: 'ana' }))).toBe(false);
-    expect(cabinBuilt(run({ type: 'enter', agent: 'ana' }, { type: 'arrived' }))).toBe(false);
-    const inside = run({ type: 'enter', agent: 'ana' }, { type: 'arrived' }, { type: 'opened' });
+    expect(cabinBuilt(run({ type: 'enter', agent: 'helena' }))).toBe(false);
+    expect(cabinBuilt(run({ type: 'enter', agent: 'helena' }, { type: 'arrived' }))).toBe(false);
+    const inside = run({ type: 'enter', agent: 'helena' }, { type: 'arrived' }, { type: 'opened' });
     expect(cabinBuilt(inside)).toBe(true);
     expect(cabinBuilt(cabinStep(inside, { type: 'leave' }))).toBe(false);
   });
 
   it('recomeçar zera em qualquer etapa', () => {
-    expect(run({ type: 'enter', agent: 'ana' }, { type: 'reset' })).toEqual(INITIAL_CABIN);
+    expect(run({ type: 'enter', agent: 'helena' }, { type: 'reset' })).toEqual(INITIAL_CABIN);
   });
 });
 
@@ -90,7 +90,7 @@ describe('peças da cabine', () => {
   });
 
   it('tocar no resto da cabine gira as frases, só com alguém dentro', () => {
-    let s = run({ type: 'enter', agent: 'ana' }, { type: 'arrived' }, { type: 'opened' });
+    let s = run({ type: 'enter', agent: 'helena' }, { type: 'arrived' }, { type: 'opened' });
     expect(cabinClutter(s)).toBe(CABIN_CLUTTER[0]);
     s = cabinStep(s, { type: 'poke' });
     expect(cabinClutter(s)).toBe(CABIN_CLUTTER[1]);
