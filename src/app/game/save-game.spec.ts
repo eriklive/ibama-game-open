@@ -7,8 +7,15 @@ import {
   SaveGames,
   SaveState,
   parseSave,
+  restoreCore,
   savedAtLabel,
 } from './save-game';
+import { GameState, initialGameState } from './engine';
+
+const core = (over: Partial<GameState> = {}): GameState => ({
+  ...initialGameState({ order: ['helena', 'davi'], positions: { helena: { col: 1, row: 2 }, davi: { col: 2, row: 2 } } }),
+  ...over,
+});
 
 const state = (over: Partial<SaveState> = {}): SaveState => ({
   version: SAVE_VERSION,
@@ -18,28 +25,7 @@ const state = (over: Partial<SaveState> = {}): SaveState => ({
   round: 3,
   activeName: 'Helena',
   roster: { points: {}, captain: 'helena' },
-  turn: 9,
-  activeIndex: 0,
-  positions: [['helena', { col: 1, row: 2 }]],
-  group: ['helena'],
-  groupLine: ['helena'],
-  enemies: [],
-  doors: [],
-  burned: ['aviao'],
-  noticed: [],
-  found: [],
-  noticeRolled: [],
-  seenAgents: [],
-  ranThisRound: [],
-  caughtThisRound: [],
-  dialogues: [['piloto', { asked: ['q1'], unlocked: [] }]],
-  linePools: [],
-  clueLog: [],
-  fieldNotes: [],
-  hasKey: true,
-  keySeenBy: [],
-  planeNote: null,
-  breakInUntil: 0,
+  core: core({ turn: 9, burned: ['aviao'], hasKey: true, dialogues: { piloto: { asked: ['q1'], unlocked: [] } } }),
   ...over,
 });
 
@@ -51,6 +37,9 @@ describe('saves da sessão', () => {
     expect(parseSave('{oops')).toBeNull();
     expect(parseSave(JSON.stringify(state({ version: SAVE_VERSION + 1 })))).toBeNull();
     expect(parseSave(JSON.stringify(state()))?.round).toBe(3);
+    // formato antigo (campos soltos, sem o estado do motor)
+    const { core: _, ...old } = state();
+    expect(parseSave(JSON.stringify({ ...old, positions: [] }))).toBeNull();
   });
 
   it('grava e lê o automático e os slots, com a lista do menu', () => {
@@ -65,11 +54,35 @@ describe('saves da sessão', () => {
     const list = saves.summaries();
     expect(list.auto).toMatchObject({ id: 'auto', round: 3, mapName: 'Aeroporto' });
     expect(list.slots.map((s) => s.save?.round ?? null)).toEqual([null, 5, null]);
-    expect(saves.read(2)?.dialogues).toEqual([['piloto', { asked: ['q1'], unlocked: [] }]]);
+    expect(saves.read(2)?.core.dialogues).toEqual({ piloto: { asked: ['q1'], unlocked: [] } });
+    // o estado do motor volta igual (só dados simples)
+    expect(saves.read('auto')?.core).toEqual(state().core);
 
     saves.clear('auto');
     expect(saves.read('auto')).toBeNull();
     expect(saves.read(2)).not.toBeNull();
+  });
+
+  it('restoreCore: volta tudo do save, menos escalação, equipe e o que é do meio de uma vez', () => {
+    const saved = core({
+      turn: 9,
+      activeIndex: 7,
+      positions: { helena: { col: 5, row: 5 } },
+      dice: [4, 4],
+      movesLeft: 3,
+      commandsUsed: 1,
+      captain: 'davi',
+      over: true,
+      spottedAgents: ['helena'],
+      caughtThisRound: ['g'],
+    });
+    const fresh = core({ captain: 'helena', loadouts: { helena: { stats: {} } as never } });
+    const out = restoreCore(saved, fresh);
+    expect(out).toMatchObject({ turn: 9, spottedAgents: ['helena'], caughtThisRound: ['g'] });
+    expect(out.positions).toEqual({ helena: { col: 5, row: 5 }, davi: { col: 2, row: 2 } });
+    expect(out.activeIndex).toBe(1);
+    expect(out).toMatchObject({ dice: [], movesLeft: 0, commandsUsed: 0, captain: 'helena', over: false, talk: null });
+    expect(out.loadouts).toBe(fresh.loadouts);
   });
 
   it('mostra quando foi salvo em dia/mês hora:minuto', () => {

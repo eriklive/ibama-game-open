@@ -73,7 +73,15 @@ Como já funciona:
 - **Turno inimigo:** cada inimigo que age vira **uma** ação já resolvida (`planPatrolAct`,
   `planFleeAct`): o caminho inteiro, em que passo avistou alguém e se fugiu do mapa. O
   componente aplica a ação e só depois anima; o cone de visão na tela segue o passo animado
-  (`enemyView`), não o estado.
+  (`enemyView`), não o estado. Quem já foi avistado na partida (`spottedAgents`) também é do
+  motor.
+- **Rodada da perseguição:** quem já correu na rodada (`enemyRan`), quem foi agarrado
+  (`enemyCaught`: rendido, abalado, virado para quem pegou) e o fim do turno inimigo
+  (`endEnemyTurn`: o abalado passa, menos para o agarrado na rodada, e a rodada zera) estão no
+  motor. A corrida em si (iniciativa, rota, reflexo) ainda é do componente.
+- **Save:** o save é o estado do motor inteiro (`SaveState.core`) mais a escalação; ao carregar,
+  `restoreCore` só refaz o que sai da escalação e o que é do meio de uma vez. Estado novo no
+  `GameState` entra no save sem mexer em nada.
 - **Sorteio:** quem vagueia sorteia o destino com o `rng` da partida, e o destino viaja na ação.
 
 **Transitório:** a ação `patchEnemy` muda um inimigo direto. Ela existe só para o que ainda

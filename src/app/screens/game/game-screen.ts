@@ -159,7 +159,7 @@ import { ApproachTablet, TabletReport } from '../../ui/approach-tablet/approach-
 import { HexCoord, hexDistance, hexKey, hexToWorld, hexesInRange, pathTo, reachableHexes, rectArea, sameHex } from '../../game/hex';
 import { CHARACTERS, Character, GameMap, HexRect, MOVE_DICE, blockedHexes, findMap, lowCoverHexes, playArea } from '../../game/maps';
 import { RosterService } from '../../game/roster.service';
-import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState } from '../../game/save-game';
+import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState, restoreCore } from '../../game/save-game';
 import { TestCase, findTestCase } from '../../game/test-cases';
 import {
   Clues,
@@ -596,10 +596,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Fuga da voz de prisão que roda quando o auto de abordagem fecha (ver `approachFlight`). */
   /** Voz de prisão pendente: quem abordou, o alcance do grito dele (só quem está nele vai de reforço) e quem foge. */
   private flight: { agentId: string; escort: ArrestEscort; enemies: string[] } | null = null;
-  /** Já correram nesta rodada (fugiram na hora da abordagem): no turno inimigo, não correm de novo. */
-  private readonly ranThisRound = new Set<string>();
-  /** Agarrados na fuga da abordagem: ficam abalados até o fim do turno inimigo seguinte. */
-  private readonly caughtThisRound = new Set<string>();
   /** Placar da perseguição em curso: distância e quanto da rota dele já foi. */
   protected readonly chaseHud = signal<ChaseHud | null>(null);
   /** Modo Corrida: o mapa de corrida está na tela (por cima do tabuleiro). */
@@ -1468,13 +1464,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
     // perseguição: quem já correu nesta rodada não vai de novo; quem foi agarrado agora fica abalado
     const chased = new Set<string>();
-    const caught = new Set<string>(this.caughtThisRound);
-    this.caughtThisRound.clear();
     // um agente no raio de dois que vão correr escolhe antes qual perseguir; quem já fugiu na
     // hora da abordagem não corre de novo nesta rodada
-    const handled = new Set<string>(this.ranThisRound);
-    this.ranThisRound.clear();
-    await this.resolveTargetChoices(epoch, chased, caught, handled);
+    const handled = new Set<string>(this.core().ranThisRound);
+    await this.resolveTargetChoices(epoch, chased, handled);
     for (const { id } of this.enemies()) {
       if (stale()) return;
       const enemy = this.enemy(id);
@@ -1482,7 +1475,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       // parado no lugar (o Jô comendo): não anda nem gira, então nem chama a câmera
       if (enemy.status === 'patrol' && stationary(enemy)) continue;
       // em alerta: antes de correr, quem está perto pode ir atrás dele
-      if (enemy.status === 'alert' && (await this.tryChase(enemy, epoch, chased, caught))) {
+      if (enemy.status === 'alert' && (await this.tryChase(enemy, epoch, chased))) {
         if (stale()) return;
         await this.wait(300);
         continue;
@@ -1494,7 +1487,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     }
     if (stale()) return;
     // o abalado de uma rodada atrás passa
-    this.dispatch({ type: 'clearShaken', except: [...caught] });
+    this.dispatch({ type: 'endEnemyTurn' });
     this.announceIfOver();
     this.nextCharacter();
   }
@@ -1624,7 +1617,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * O jogador escolhe quem (ou deixa fugir), o agente rola a iniciativa e, se arrancar, a
    * perseguição roda inteira. Devolve se houve perseguição (`false`: ele foge como sempre).
    */
-  private async tryChase(enemy: EnemyState, epoch: number, chased: Set<string>, caught: Set<string>): Promise<boolean> {
+  private async tryChase(enemy: EnemyState, epoch: number, chased: Set<string>): Promise<boolean> {
     const board = this.board!;
     // debaixo de um telhado que o jogador não enxerga, ninguém vê ele arrancar
     if (!this.hasChase || board.isCovered(enemy.hex)) return false;
@@ -1636,7 +1629,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const agentId = await this.offerChase(enemy, offers);
     if (this.destroyed || this.epoch !== epoch) return true;
     if (!agentId) return false;
-    return this.startChase(enemy, agentId, offers.find((o) => o.id === agentId)!.path, epoch, chased, caught);
+    return this.startChase(enemy, agentId, offers.find((o) => o.id === agentId)!.path, epoch, chased);
   }
 
   /** Agentes no tabuleiro, com os atributos de perseguição. */
@@ -1664,7 +1657,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       for (const id of flight.enemies) {
         const enemy = this.enemy(id);
         if (!enemy || enemy.status !== 'alert') continue;
-        this.ranThisRound.add(id);
+        this.dispatch({ type: 'enemyRan', enemy: id });
         const went = await this.runArrestQueue(enemy, flight.agentId, flight.escort, epoch, ran);
         if (!alive()) return;
         if (!went) await this.flee(this.enemy(id)!, epoch);
@@ -1705,7 +1698,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       const agentId = await this.offerChase(now, [next], next.id === leaderId ? 'Voz de prisão' : 'Reforço');
       if (this.destroyed || this.epoch !== epoch) return true;
       if (!agentId) return false;
-      if (await this.startChase(now, next.id, next.path, epoch, tried, this.caughtThisRound, queue.length > 1)) {
+      if (await this.startChase(now, next.id, next.path, epoch, tried, queue.length > 1)) {
         ran.add(next.id);
         return true;
       }
@@ -1722,7 +1715,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     path: HexCoord[],
     epoch: number,
     chased: Set<string>,
-    caught: Set<string>,
     /** Ainda tem gente na fila da voz de prisão depois dele. */
     backup = false,
   ): Promise<boolean> {
@@ -1746,7 +1738,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const { crit, permanent } = initiativeCheck(ini.roll, stats);
     if (crit === 'critico') this.say(`Acerto crítico! ${this.nameOf(agentId)} arranca ${permanent}% mais rápido nesta corrida.`, 'alert');
     else if (crit === 'falha') this.say(`Falha crítica! ${this.nameOf(agentId)} arranca ${-permanent}% mais lento nesta corrida.`, 'alert');
-    await this.runChase(enemy.id, agentId, path, epoch, caught, permanent);
+    await this.runChase(enemy.id, agentId, path, epoch, permanent);
     return true;
   }
 
@@ -1756,7 +1748,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * perseguido) entra em `handled` e não age de novo no turno. O outro segue a fila normal:
    * é oferecido aos agentes que ainda não correram.
    */
-  private async resolveTargetChoices(epoch: number, chased: Set<string>, caught: Set<string>, handled: Set<string>): Promise<void> {
+  private async resolveTargetChoices(epoch: number, chased: Set<string>, handled: Set<string>): Promise<void> {
     const board = this.board!;
     if (!this.hasChase) return;
     const alive = () => !this.destroyed && this.epoch === epoch;
@@ -1776,7 +1768,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       if (!enemyId) continue;
       const enemy = this.enemy(enemyId)!;
       const path = offers.get(enemyId)!.find((o) => o.id === agentId)!.path;
-      if (await this.startChase(enemy, agentId, path, epoch, chased, caught)) handled.add(enemyId);
+      if (await this.startChase(enemy, agentId, path, epoch, chased)) handled.add(enemyId);
       if (!alive()) return;
       await this.wait(300);
     }
@@ -1918,11 +1910,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     agentId: string,
     agentPath: HexCoord[],
     epoch: number,
-    caught: Set<string>,
     startPct = 0,
   ): Promise<void> {
     try {
-      await this.chaseSteps(enemyId, agentId, agentPath, epoch, caught, startPct);
+      await this.chaseSteps(enemyId, agentId, agentPath, epoch, startPct);
     } finally {
       // terminou, ou a partida recomeçou no meio: a câmera sobe, a faixa some e o placar sai
       this.resetSlow();
@@ -1939,7 +1930,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     agentId: string,
     agentPath: HexCoord[],
     epoch: number,
-    caught: Set<string>,
     startPct: number,
   ): Promise<void> {
     const alive = () => !this.destroyed && this.epoch === epoch;
@@ -1958,7 +1948,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const track = [agentFrom, ...agentPath, ...route.flee];
     const n = agentPath.length;
     // a perseguição troca o tabuleiro pelo mapa de corrida (ver game/runner-session.ts)
-    return this.runnerSteps(enemyId, agentId, route, track, n, alive, caught, startPct);
+    return this.runnerSteps(enemyId, agentId, route, track, n, alive, startPct);
   }
 
   /**
@@ -1973,7 +1963,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     track: HexCoord[],
     n: number,
     alive: () => boolean,
-    caught: Set<string>,
     startPct: number,
   ): Promise<void> {
     const board = this.board!;
@@ -2095,7 +2084,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       this.runnerOn.set(false);
       session.dispose();
       if (!alive()) return;
-      await this.chaseOutcome(over, route.escapes, enemyId, agentId, caught, alive);
+      await this.chaseOutcome(over, route.escapes, enemyId, agentId, alive);
     } finally {
       this.runnerOn.set(false);
       this.runnerHint.set(null);
@@ -2136,17 +2125,15 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     escapes: boolean,
     enemyId: string,
     agentId: string,
-    caught: Set<string>,
     alive: () => boolean,
   ): Promise<void> {
     if (over === 'agarrou') {
       const e = this.enemy(enemyId)!;
       const facing = facingBetween(e.hex, this.positions().get(agentId)!);
-      this.updateEnemy(enemyId, { status: 'surrendered', shaken: true, facing });
+      this.dispatch({ type: 'enemyCaught', enemy: enemyId, facing });
       this.board?.setEnemyFacing(enemyId, facing);
       this.board?.setEnemyAlert(enemyId, false);
       this.board?.setEnemySurrendered(enemyId, true);
-      caught.add(enemyId);
       this.sound.play('ini.rende', { at: e.hex });
       this.gamepad.rumble(0.8, 0.5, 300);
       this.say(`${this.nameOf(agentId)} agarrou ${e.name}! Rendido e abalado: +${CHASE_RULES.shakenBonus} no interrogatório.`, 'alert');
@@ -2309,8 +2296,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const enemy = this.enemy(enemyId);
     if (!enemy) return;
     // quem foi visto não se abaixa mais na cobertura
-    this.seenAgents.add(who);
-    this.board?.setSeenAgents(this.seenAgents);
+    this.board?.setSeenAgents(this.core().spottedAgents);
     // vira para quem viu
     this.board?.setEnemyFacing(enemyId, enemy.facing);
     this.board?.setEnemyAlert(enemyId, true);
@@ -2319,9 +2305,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.sound.spotted();
     this.say(`${enemy.name} avistou ${this.nameOf(who)}! Vai correr para a borda.`, 'alert');
   }
-
-  /** Agentes já avistados por algum inimigo na partida (não se abaixam na cobertura). */
-  private readonly seenAgents = new Set<string>();
 
   /** Confere todos os inimigos (usado a cada passo de um agente). */
   private checkAllSpotted(agents: ReadonlyMap<string, HexCoord>): void {
@@ -4201,10 +4184,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.closeGrouping();
     this.board?.placeUnits(this.positions());
     this.flight = null;
-    this.ranThisRound.clear();
-    this.caughtThisRound.clear();
-    this.seenAgents.clear();
-    this.board?.setSeenAgents(this.seenAgents);
+    this.board?.setSeenAgents(this.core().spottedAgents);
     this.clearChecks();
     this.dropProp();
     this.board?.resetProps();
@@ -4248,28 +4228,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         points: Object.fromEntries(CHARACTERS.map((c) => [c.id, this.roster.spent(c.id)])),
         captain: this.captainId(),
       },
-      turn: this.turn(),
-      activeIndex: this.activeIndex(),
-      positions: [...this.positions()].map(([id, h]) => [id, { ...h }]),
-      group: [...this.group()],
-      groupLine: [...this.groupLine()],
-      enemies: this.enemies().map((e) => ({ ...e })),
-      doors: [...this.doors()],
-      burned: [...this.burned()],
-      noticed: [...this.noticed()],
-      found: [...this.found()],
-      noticeRolled: [...this.noticeRolledIds()],
-      seenAgents: [...this.seenAgents],
-      ranThisRound: [...this.ranThisRound],
-      caughtThisRound: [...this.caughtThisRound],
-      dialogues: [...this.dialogues()],
-      linePools: [...this.linePools()].map(([k, v]) => [k, [...v]]),
-      clueLog: [...this.clueLog()],
-      fieldNotes: this.fieldNotes().map((n) => ({ ...n })),
-      hasKey: this.hasKey(),
-      keySeenBy: [...this.keySeenBy()],
-      planeNote: this.planeNote(),
-      breakInUntil: this.breakInUntil(),
+      core: this.core(),
     };
   }
 
@@ -4290,29 +4249,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private applySave(s: SaveState): void {
     this.resetMatch();
     this.roster.confirm(s.roster.points, s.roster.captain);
-    // o que é do motor (vez, posições, inimigos) volta de uma vez
-    const fresh = this.initialCore();
-    this.core.set({
-      ...fresh,
-      turn: s.turn,
-      activeIndex: Math.min(Math.max(0, s.activeIndex), CHARACTERS.length - 1),
-      positions: { ...fresh.positions, ...Object.fromEntries(s.positions) },
-      enemies: s.enemies,
-      group: s.group,
-      groupLine: s.groupLine,
-      doors: Object.fromEntries(s.doors),
-      breakInUntil: s.breakInUntil,
-      noticed: s.noticed,
-      noticeRolled: s.noticeRolled,
-      found: s.found,
-      hasKey: s.hasKey,
-      keySeenBy: s.keySeenBy,
-      dialogues: Object.fromEntries(s.dialogues),
-      linePools: Object.fromEntries(s.linePools),
-      clueLog: s.clueLog,
-      fieldNotes: s.fieldNotes as FieldNoteData[],
-      burned: s.burned,
-    });
+    // o motor volta inteiro (a escalação acima já vale para a partida nova de referência)
+    this.core.set(restoreCore(s.core, this.initialCore()));
     this.board?.placeUnits(this.positions());
     this.board?.placeEnemies(
       this.enemies().map((e) => ({
@@ -4323,15 +4261,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       })),
     );
     this.board?.setDoors(this.doors(), true);
-    for (const id of s.seenAgents) this.seenAgents.add(id);
-    this.board?.setSeenAgents(this.seenAgents);
-    for (const id of s.ranThisRound) this.ranThisRound.add(id);
-    for (const id of s.caughtThisRound) this.caughtThisRound.add(id);
-    this.planeNote.set(s.planeNote);
+    this.board?.setSeenAgents(this.core().spottedAgents);
     // o que já foi pego some dos móveis; o que já queimou volta a arder
     for (const h of this.map?.hidden ?? []) if (this.found().has(h.id)) this.board?.hidePropItem(h.spot);
     const panel = this.map?.keyPanel;
-    if (panel && s.hasKey) this.board?.hidePropItem(panel.spot);
+    if (panel && this.core().hasKey) this.board?.hidePropItem(panel.spot);
     for (const t of this.map?.burnables ?? []) {
       if (!this.burned().has(t.id)) continue;
       this.board?.ignite(t.id, t.hexes);
@@ -4448,8 +4382,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       return;
     }
     this.phase.set('chase');
-    this.ranThisRound.add(enemyId);
-    await this.runChase(enemyId, agent, path, epoch, this.caughtThisRound);
+    this.dispatch({ type: 'enemyRan', enemy: enemyId });
+    await this.runChase(enemyId, agent, path, epoch);
     if (this.destroyed || this.epoch !== epoch) return;
     this.phase.set('ending');
     if (!this.actingEnemies().length) this.announceIfOver();
