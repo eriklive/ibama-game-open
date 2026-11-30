@@ -701,7 +701,7 @@ estilo do Temple Run: o agente corre sempre no meio da pista.
    | Pular | ↑, W ou espaço | arrastar para cima | ✕ | tora, galões, sacos, gaiolas, caixote baixo |
    | Deslizar | ↓ ou S | arrastar para baixo | ○ | lona, galho, asa do avião |
 
-   - **Curva:** a 7 fileiras da esquina (~0,85 s), aparece "← Curva à esquerda!" e ←/→ vira. Longe de
+   - **Curva:** a 7 fileiras da esquina (~0,85 s), toca o aviso da curva e ←/→ vira (sem texto no topo da tela: as setas desenhadas ensinam o gesto). Longe de
      uma curva, ←/→ não faz nada. O agente **não vira sozinho**: até o jogador virar, ele corre reto
      para a esquina. Se não virar, ou virar para o lado errado, ele **bate na curva** e perde **2
      hexágonos**; aí encaixa no caminho e segue. A câmera acompanha a direção do agente

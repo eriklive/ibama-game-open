@@ -2225,7 +2225,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       this.sound.play('ui.hex');
       await session.enter();
       if (!alive()) return;
-      this.say('← → vira nas curvas · ↑ pula · ↓ desliza (ou arraste na tela)', 'info');
       this.chaseSprint.set({ state: 'ready', roll: null, vigor: 0, percent: 0, ms: 0 });
       this.sprintStart = () => {
         const roll = rollDie(CHASE_RULES.sprintDie);
@@ -2308,7 +2307,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       const what: Record<string, string> = { aviao: 'no avião', asa: 'na asa do avião', parede: 'na parede', porta: 'na porta' };
       this.say(`${who} bateu ${what[ev.obstacle.kind] ?? 'no obstáculo'} e perdeu terreno!`, 'alert');
     } else if (ev.type === 'curva-perto') {
-      this.say(ev.side === 'esquerda' ? '← Curva à esquerda!' : 'Curva à direita! →', 'info');
+      // sem texto: as setas desenhadas (runner-coach) ensinam o gesto; aqui só o som
       this.sound.play('ui.relogio');
     } else if (ev.type === 'virou') {
       this.sound.play('ui.confirmar');
