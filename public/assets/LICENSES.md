@@ -6,10 +6,9 @@ descritos em [README.md](README.md).
 
 | Arquivo | Origem | Autor | Licença | Alterações |
 |---|---|---|---|---|
-| `characters/ana/ana.glb` | [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) (Standard): `Superhero_Female_FullBody` + `Hair_Buns` | Quaternius | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Corpo e cabelo juntos, pele e roupas repintadas na textura, malha engrossada sob a roupa, acessórios e equipamento com volume gerados por código (`tools/assets`: build + refit), pernas alisadas, texturas reduzidas, malha comprimida |
-| `characters/bruno/bruno.glb` | Universal Base Characters (Standard): `Superhero_Male_FullBody` + `Hair_Buzzed` + `Hair_Beard` | Quaternius | CC0 1.0 | Idem |
-| `characters/clara/clara.glb` | Universal Base Characters (Standard): `Superhero_Female_FullBody` + `Hair_Long` | Quaternius | CC0 1.0 | Idem |
-| `characters/kaua/kaua.glb` | Universal Base Characters (Standard): `Superhero_Male_FullBody` + `Hair_Long` | Quaternius | CC0 1.0 | Idem |
+| `characters/helena/helena.glb` | [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) (Standard): `Superhero_Female_FullBody` + `Hair_Buns` | Quaternius | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | Criado no refit a partir da base da Ana: pele e roupas repintadas na textura, malha engrossada sob a roupa, balaclava, acessórios e equipamento com volume gerados por código (`tools/assets`: build + refit), pernas alisadas, texturas reduzidas, malha comprimida |
+| `characters/davi/davi.glb` | Universal Base Characters (Standard): `Superhero_Male_FullBody` + `Hair_Buzzed` | Quaternius | CC0 1.0 | Criado no refit a partir da base do Bruno (sem a barba), demais alterações idem |
+| `characters/iara/iara.glb` | Universal Base Characters (Standard): `Superhero_Female_FullBody` + `Hair_Long` | Quaternius | CC0 1.0 | Criado no refit a partir da base da Clara, demais alterações idem |
 | `characters/piloto/piloto.glb` | Universal Base Characters (Standard): `Superhero_Male_FullBody` + `Hair_SimpleParted` + `Hair_Beard` | Quaternius | CC0 1.0 | Criado no refit a partir da base do madeireiro: roupa e pele repintadas, demais alterações idem |
 | `characters/garimpeiro/garimpeiro.glb` | Universal Base Characters (Standard): `Superhero_Male_FullBody` + `Hair_Buzzed` | Quaternius | CC0 1.0 | Idem |
 | `characters/garimpeiro-pa/garimpeiro-pa.glb` | Universal Base Characters (Standard): `Superhero_Male_FullBody` + `Hair_Buzzed` + `Hair_Beard` | Quaternius | CC0 1.0 | Criado no refit a partir da base do caçador: roupa e pele repintadas, demais alterações idem |

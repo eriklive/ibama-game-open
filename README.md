@@ -12,7 +12,7 @@ hexágonos azuis, em perspectiva, com três personagens que se revezam.
 2. Antes da partida vem o **lobby** (`#/lobby/<fase>`), com os três agentes de pé no palco 3D (ver
    [Lobby](#lobby)). Ali se abre a **ficha de personagem** de cada um (ver
    [Ficha do agente](#ficha-do-agente-atributos)) e se toca em **Iniciar missão**.
-3. Há **3 personagens** (Ana, Bruno e Clara), cada um com o seu turno, em rodadas sem fim.
+3. Há **3 personagens**, operadores do GEF (Helena, Davi e Iara), cada um com o seu turno, em rodadas sem fim.
 4. No início de cada turno são rolados **2d4**: a soma **mais o vigor** do agente (e +1 se
    estiver agrupado, +1 a mais com o Capitão no grupo) é o movimento daquele turno.
 5. Um brilho azul-claro com contorno branco mostra até onde dá para ir (contornando os outros
@@ -28,13 +28,13 @@ hexágonos azuis, em perspectiva, com três personagens que se revezam.
    está na vez ganha um anel amarelo e o retrato fica destacado como **Na vez**. Cada retrato
    mostra o vigor e a intimidação do agente em campo (em verde quando o grupo soma o bônus);
    o de quem está na vez mostra também o alcance da abordagem.
-8. Ana, Bruno e Clara são personagens 3D animados (ficam parados respirando e correm pelo
+8. Helena, Davi e Iara são personagens 3D animados (ficam parados respirando e correm pelo
    caminho), de pé sobre um disco com a cor de cada um.
 
 ## Lobby
 
-O lobby (`src/app/screens/lobby`, palco em `src/app/game/lobby-viewer.ts`) mostra Ana, Bruno e
-Clara lado a lado, bem juntos, num palco que ocupa a tela toda, com o nome e a classe de cada um.
+O lobby (`src/app/screens/lobby`, palco em `src/app/game/lobby-viewer.ts`) mostra Helena, Davi e
+Iara lado a lado, bem juntos, num palco que ocupa a tela toda, com o nome e a classe de cada um.
 Tocar num agente o **destaca**: a câmera se aproxima dele, **da cintura para cima**, a luz acende
 em cima dele (os outros ficam na penumbra) e abre o **menu suspenso** à direita:
 
@@ -60,7 +60,7 @@ e volta ao lobby; **Voltar** volta sem guardar.
   ficha** traz a ficha de volta). Rolar a ficha faz ela **cobrir o modelo**, que fica parado no topo.
 
 - **Classe:** cada agente é **Capitão** ou **Agente**. A equipe tem **um Capitão só** (de início,
-  a Ana): marcar outro como Capitão devolve o anterior para Agente. A ficha lista o que a classe dá:
+  a Helena): marcar outro como Capitão devolve o anterior para Agente. A ficha lista o que a classe dá:
   - **Capitão** — habilidades **Comando** (o Agrupar dele não gasta movimento, uma vez por turno) e
     **Liderança** (com ele no grupo, todos ganham **+1 de movimento** e **+1 de intimidação**).
   - **Agente** — perícia **Gazua +6** no **Destrancar** (qualquer um pode tentar; o Agente tem
@@ -101,7 +101,7 @@ O mapa de teste tem **paredes** (prismas cinza: ninguém passa e ninguém enxerg
 delas) e **três inimigos** (dois garimpeiros e o piloto do avião do garimpo, cada um com seu modelo 3D sobre
 uma base vermelha; o corpo mostra para onde olham).
 
-- Depois da Clara vem o **turno inimigo**: quem está em patrulha anda 2 passos pela rota.
+- Depois da Iara vem o **turno inimigo**: quem está em patrulha anda 2 passos pela rota.
 - Os hexágonos sob um **véu vermelho** são o cone de visão dos inimigos em patrulha (3
   hexágonos, 120° à frente). Entrar nele — mesmo só de passagem — ou ser alcançado por
   ele faz o inimigo **avistar** o agente: a base fica laranja, aparece um **!** e ele para.
@@ -438,7 +438,7 @@ etiqueta **principal**.
 
 - Colado no alvo, aparece **Queimar** (□ no controle, quando não há ninguém para abordar). O bilhete
   mostra quem está vigiando a até **5 hexágonos** e vai ver o fogo; **Queimar!** confirma.
-- **O fósforo toma a tela:** depois do **Queimar!**, um overlay escuro cobre tudo ("Bruno espalha gasolina
+- **O fósforo toma a tela:** depois do **Queimar!**, um overlay escuro cobre tudo ("Davi espalha gasolina
   no avião.") e uma caixa de fósforos aparece; o palito risca três vezes no tempo do som (a primeira falha,
   a segunda solta faísca, a terceira acende — `STRIKE_BEATS` em `audio/sounds.ts`), cai na direção da
   câmera e a tela inunda de laranja. Por baixo, a câmera fecha no agente e no alvo; quando o fogo pega, o
@@ -781,16 +781,18 @@ desenhados num caderno de som e quase todos são **sintetizados em código** com
 
 ## Modelos dos personagens
 
-Há sete modelos em `public/assets/characters/`: quatro agentes do Ibama (Ana, Bruno, Clara e
-Kauã) e três inimigos (o garimpeiro da bateia, o garimpeiro da pá e o piloto). Todos saem de `tools/assets`, a partir
-dos corpos CC0 da Quaternius: o elenco (corpo, pele, cabelo, roupa, acessórios e equipamento)
-fica em `tools/assets/characters.mjs` e o catálogo usado pelo jogo, em `MODELS`
+Há seis modelos em `public/assets/characters/`: os três operadores do **GEF** (Helena, a comandante;
+Davi, especialista em entrada; e Iara, batedora) e três inimigos (o garimpeiro da bateia, o
+garimpeiro da pá e o piloto). Todos saem de `tools/assets`, a partir dos corpos CC0 da Quaternius:
+o elenco (corpo, pele, cabelo, roupa, acessórios e equipamento) fica em
+`tools/assets/characters.mjs` e o catálogo usado pelo jogo, em `MODELS`
 (`src/app/game/character-model.ts`).
 
-O estilo é uma versão cartoon de agentes de campo realistas: equipamento com volume de verdade
-(colete de placas, joelheiras, luvas, botas, coldre), formas arredondadas e luz pintada à mão.
-As referências e as regras estão em `docs/direcao-de-arte.md`. O Kauã está no catálogo, mas ainda não entra na partida:
-para isso falta uma entrada em `CHARACTERS` e uma posição inicial por mapa (`maps.ts`).
+O estilo é uma versão cartoon de operadores táticos realistas: camuflado de mata escuro, balaclava
+com volume, colete de placas, joelheiras, luvas, botas, coldre e fuzil na bandoleira, com formas
+arredondadas e luz pintada à mão. As referências e as regras estão em `docs/direcao-de-arte.md`.
+O antigo elenco (Ana, Bruno, Clara e Kauã) saiu do jogo; as bases dele continuam em
+`tools/assets/base/` como molde dos operadores.
 
 ## Tecnologia
 

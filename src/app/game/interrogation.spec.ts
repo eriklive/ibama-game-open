@@ -315,7 +315,7 @@ describe('confissão que entrega o esconderijo', () => {
       expect(out.notices, `nível ${level}`).toBe('arma');
       const noticed = noticedAfter(new Set(), out);
       expect(noticed.has('arma')).toBe(true);
-      expect(needsNoticeRoll(arma, 'ana', path, noticed, new Set())).toBe(false);
+      expect(needsNoticeRoll(arma, 'helena', path, noticed, new Set())).toBe(false);
       expect(objectiveState(investigar, progress(noticed))).toBe('done');
     }
   });
@@ -334,10 +334,10 @@ describe('confissão que entrega o esconderijo', () => {
       noticed = noticedAfter(noticed, o);
     }
     expect(noticed.size).toBe(0);
-    expect(needsNoticeRoll(arma, 'ana', path, noticed, new Set())).toBe(true);
+    expect(needsNoticeRoll(arma, 'helena', path, noticed, new Set())).toBe(true);
     // quem já rolou ali não rola de novo; fora do cômodo, não rola
-    expect(needsNoticeRoll(arma, 'ana', path, noticed, new Set(['arma:ana']))).toBe(false);
-    expect(needsNoticeRoll(arma, 'ana', [{ col: 33, row: 29 }], noticed, new Set())).toBe(false);
+    expect(needsNoticeRoll(arma, 'helena', path, noticed, new Set(['arma:helena']))).toBe(false);
+    expect(needsNoticeRoll(arma, 'helena', [{ col: 33, row: 29 }], noticed, new Set())).toBe(false);
     expect(objectiveState(investigar, progress(noticed))).toBe('open');
   });
 });

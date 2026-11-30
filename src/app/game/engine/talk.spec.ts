@@ -34,11 +34,11 @@ const suspect = (id: string, npc: string, extra: Partial<EnemySpawn> = {}): Enem
   ...extra,
 });
 
-/** A Ana colada no suspeito rendido; um comparsa escondido do caçador em (8,8). */
+/** A Helena colada no suspeito rendido; um comparsa escondido do caçador em (8,8). */
 const scene = (npc = 'caseiro'): GameState => {
   const s = initialGameState({
-    order: ['ana', 'bruno'],
-    positions: { ana: { col: 5, row: 5 }, bruno: { col: 1, row: 1 } },
+    order: ['helena', 'davi'],
+    positions: { helena: { col: 5, row: 5 }, davi: { col: 1, row: 1 } },
     enemies: [
       spawnEnemy(suspect('jo', npc, npc === 'cacador' ? { reveals: 'lourival' } : {})),
       spawnEnemy({ id: 'lourival', name: 'Lourival', patrol: [{ col: 8, row: 8 }], hidden: true }),
@@ -63,18 +63,18 @@ const run = (state: GameState, ...actions: GameAction[]): GameState =>
     return applyAction(s, a);
   }, state);
 
-const talking = (npc?: string) => run(scene(npc), { type: 'startTalk', agent: 'ana', enemy: 'jo' });
+const talking = (npc?: string) => run(scene(npc), { type: 'startTalk', agent: 'helena', enemy: 'jo' });
 
 describe('motor: conversa', () => {
   it('só conversa quem está na vez, colado num rendido que tem o que dizer', () => {
     const s0 = scene();
     expect(
-      validateAction({ ...s0, activeIndex: 1 }, { type: 'startTalk', agent: 'ana', enemy: 'jo' }),
+      validateAction({ ...s0, activeIndex: 1 }, { type: 'startTalk', agent: 'helena', enemy: 'jo' }),
     ).toMatch(/vez/);
-    const far = { ...s0, positions: { ...s0.positions, ana: { col: 1, row: 9 } } };
-    expect(validateAction(far, { type: 'startTalk', agent: 'ana', enemy: 'jo' })).toMatch(/longe/);
+    const far = { ...s0, positions: { ...s0.positions, helena: { col: 1, row: 9 } } };
+    expect(validateAction(far, { type: 'startTalk', agent: 'helena', enemy: 'jo' })).toMatch(/longe/);
     const free = { ...s0, enemies: s0.enemies.map((e) => ({ ...e, status: 'patrol' as const })) };
-    expect(validateAction(free, { type: 'startTalk', agent: 'ana', enemy: 'jo' })).toMatch(
+    expect(validateAction(free, { type: 'startTalk', agent: 'helena', enemy: 'jo' })).toMatch(
       /rendeu/,
     );
     expect(talking().talk).toEqual({ enemy: 'jo', asked: 0, reveal: null });
@@ -153,7 +153,7 @@ describe('motor: conversa', () => {
     const s0 = run(
       scene(),
       { type: 'noteClue', clue: 'aviao-trancado' },
-      { type: 'take', agent: 'ana', item: KEY_PANEL_ID },
+      { type: 'take', agent: 'helena', item: KEY_PANEL_ID },
     );
     expect([...cluesOf({ ...s0, found: ['arma'] })].sort()).toEqual(
       ['aviao-trancado', 'item:arma', KEY_TAKEN].sort(),

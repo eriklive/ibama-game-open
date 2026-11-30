@@ -11,11 +11,11 @@ import {
 /** A equipe separada (cada um por si): o movimento é só a soma dos dados. */
 const start = (): GameState => ({
   ...initialGameState({
-    order: ['ana', 'bruno', 'clara'],
+    order: ['helena', 'davi', 'iara'],
     positions: {
-      ana: { col: 2, row: 2 },
-      bruno: { col: 4, row: 2 },
-      clara: { col: 6, row: 2 },
+      helena: { col: 2, row: 2 },
+      davi: { col: 4, row: 2 },
+      iara: { col: 6, row: 2 },
     },
   }),
   group: [],
@@ -31,7 +31,7 @@ describe('motor: ciclo do turno', () => {
   it('começa no turno 1, com o primeiro da ordem na vez e sem movimento', () => {
     const s = start();
     expect(s.turn).toBe(1);
-    expect(activeAgent(s)).toBe('ana');
+    expect(activeAgent(s)).toBe('helena');
     expect(s.movesLeft).toBe(0);
     expect(s.dice).toEqual([]);
   });
@@ -44,14 +44,14 @@ describe('motor: ciclo do turno', () => {
 
   it('o motor soma vigor, grupo e Liderança ao movimento', () => {
     const vigor = { attributes: { vigor: 2, intimidacao: 0, iniciativa: 0, agilidade: 0 } };
-    const team = { ...start(), loadouts: { ana: vigor }, captain: 'ana' };
+    const team = { ...start(), loadouts: { helena: vigor }, captain: 'helena' };
     // separada: dados + vigor
     expect(run(team, { type: 'roll', dice: [1, 1] }).movesLeft).toBe(4);
     // agrupada com o Capitão: + 1 do grupo + 1 da Liderança
-    const grouped = { ...team, group: ['ana', 'bruno', 'clara'] };
+    const grouped = { ...team, group: ['helena', 'davi', 'iara'] };
     expect(run(grouped, { type: 'roll', dice: [1, 1] }).movesLeft).toBe(6);
     // agrupada sem o Capitão no grupo: só o grupo
-    const noCaptain = { ...team, group: ['ana', 'bruno'], captain: 'clara' };
+    const noCaptain = { ...team, group: ['helena', 'davi'], captain: 'iara' };
     expect(run(noCaptain, { type: 'roll', dice: [1, 1] }).movesLeft).toBe(5);
   });
 
@@ -62,7 +62,7 @@ describe('motor: ciclo do turno', () => {
       {
         type: 'move',
         paths: {
-          ana: [
+          helena: [
             { col: 2, row: 3 },
             { col: 2, row: 4 },
           ],
@@ -70,25 +70,25 @@ describe('motor: ciclo do turno', () => {
         cost: 2,
       },
     );
-    expect(s.positions['ana']).toEqual({ col: 2, row: 4 });
-    expect(s.positions['bruno']).toEqual({ col: 4, row: 2 });
+    expect(s.positions['helena']).toEqual({ col: 2, row: 4 });
+    expect(s.positions['davi']).toEqual({ col: 4, row: 2 });
     expect(s.movesLeft).toBe(2);
   });
 
   it('caminho vazio não move ninguém (companheiro que fica parado)', () => {
     const s = run(start(), {
       type: 'move',
-      paths: { ana: [{ col: 2, row: 3 }], bruno: [] },
+      paths: { helena: [{ col: 2, row: 3 }], davi: [] },
       cost: 0,
     });
-    expect(s.positions['bruno']).toEqual({ col: 4, row: 2 });
+    expect(s.positions['davi']).toEqual({ col: 4, row: 2 });
   });
 
   it('recusa caminho que pula hexágonos ou agente que não existe', () => {
     expect(
       validateAction(
         { ...start(), movesLeft: 5 },
-        { type: 'move', paths: { ana: [{ col: 2, row: 5 }] }, cost: 1 },
+        { type: 'move', paths: { helena: [{ col: 2, row: 5 }] }, cost: 1 },
       ),
     ).toMatch(/passo a passo/);
     expect(validateAction(start(), { type: 'move', paths: { zé: [] }, cost: 0 })).toMatch(
@@ -109,24 +109,24 @@ describe('motor: ciclo do turno', () => {
 
   it('a vez passa em roda e o turno global sobe', () => {
     const s = run(start(), { type: 'nextAgent' }, { type: 'nextAgent' });
-    expect(activeAgent(s)).toBe('clara');
+    expect(activeAgent(s)).toBe('iara');
     expect(s.turn).toBe(3);
     const back = run(s, { type: 'nextAgent' });
-    expect(activeAgent(back)).toBe('ana');
+    expect(activeAgent(back)).toBe('helena');
     expect(back.turn).toBe(4);
   });
 
   it('a vez pode ir direto para um agente sem mexer no turno', () => {
-    const s = run(start(), { type: 'setActive', agent: 'clara' });
-    expect(activeAgent(s)).toBe('clara');
+    const s = run(start(), { type: 'setActive', agent: 'iara' });
+    expect(activeAgent(s)).toBe('iara');
     expect(s.turn).toBe(1);
     expect(validateAction(s, { type: 'setActive', agent: 'zé' })).not.toBeNull();
   });
 
   it('pôr agentes direto troca só quem foi citado', () => {
-    const s = run(start(), { type: 'place', positions: { bruno: { col: 9, row: 9 } } });
-    expect(s.positions['bruno']).toEqual({ col: 9, row: 9 });
-    expect(s.positions['ana']).toEqual({ col: 2, row: 2 });
+    const s = run(start(), { type: 'place', positions: { davi: { col: 9, row: 9 } } });
+    expect(s.positions['davi']).toEqual({ col: 9, row: 9 });
+    expect(s.positions['helena']).toEqual({ col: 2, row: 2 });
   });
 
   it('não muda o estado de entrada e sobrevive a JSON (vai viajar pela rede)', () => {
@@ -135,7 +135,7 @@ describe('motor: ciclo do turno', () => {
     const s1 = run(
       s0,
       { type: 'roll', dice: [4, 4] },
-      { type: 'move', paths: { ana: [{ col: 3, row: 2 }] }, cost: 1 },
+      { type: 'move', paths: { helena: [{ col: 3, row: 2 }] }, cost: 1 },
     );
     expect(JSON.stringify(s0)).toBe(frozen);
     expect(JSON.parse(JSON.stringify(s1))).toEqual(s1);

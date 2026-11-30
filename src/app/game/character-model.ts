@@ -87,11 +87,10 @@ const human = (id: string, meters: number): ModelDef => ({
  * `tools/assets/characters.mjs`). Quem usa cada um fica em `maps.ts`.
  */
 export const MODELS = {
-  // agentes do Ibama
-  ana: human('ana', 1.7),
-  bruno: human('bruno', 1.78),
-  clara: human('clara', 1.68),
-  kaua: human('kaua', 1.76),
+  // operadores do GEF (Ibama)
+  helena: human('helena', 1.7),
+  davi: human('davi', 1.8),
+  iara: human('iara', 1.68),
   // inimigos
   garimpeiro: human('garimpeiro', 1.72),
   garimpeiroPa: human('garimpeiro-pa', 1.74),

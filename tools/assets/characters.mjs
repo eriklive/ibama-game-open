@@ -35,8 +35,9 @@ const AGENT_KIT = ({ holster = true, gloves = '#1f2124' } = {}) => [
   ['flagPatch'],
 ];
 
-export const CHARACTERS = [
-  // ------------------------------- agentes -------------------------------
+// Antigo elenco do Ibama (Ana, Bruno, Clara e Kauã): saiu do jogo na troca para o GEF, mas as
+// bases continuam em base/characters e servem de molde para a equipe nova.
+const RETIRED = [
   {
     id: 'ana',
     body: 'Female',
@@ -111,6 +112,9 @@ export const CHARACTERS = [
     kit: AGENT_KIT({ gloves: '#2a2620' }),
   },
 
+];
+
+export const CHARACTERS = [
   // --------------------------------- GEF ---------------------------------
   // Grupo Especializado de Fiscalização: camuflado escuro, balaclava e fuzil na bandoleira.
   {
@@ -289,6 +293,6 @@ export const TEMPLATES = Object.fromEntries([
       ['cargoPockets', { color: '#4d5a36' }],
     ],
   },
-  // agentes que também servem de molde (o GEF sai deles)
-  ...['ana', 'bruno', 'clara'].map((id) => CHARACTERS.find((c) => c.id === id)),
+  // o antigo elenco: Helena, Davi e Iara saem da Ana, do Bruno e da Clara
+  ...RETIRED,
 ].map((t) => [t.id, t]));

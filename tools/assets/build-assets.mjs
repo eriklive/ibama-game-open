@@ -9,7 +9,7 @@ import { MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CHARACTERS } from './characters.mjs';
+import { CHARACTERS, TEMPLATES } from './characters.mjs';
 import { dressBody, bodyMetrics, hex } from './lib/bake.mjs';
 import { Gear, PIECES, measure } from './lib/gear.mjs';
 
@@ -214,7 +214,9 @@ async function buildCharacter(def) {
   console.log(`${def.id.padEnd(12)} ${(fs.statSync(file).size / 1024).toFixed(0).padStart(5)} KB  ${Math.round(tris)} triângulos`);
 }
 
-for (const def of CHARACTERS) if (!only || only.includes(def.id)) await buildCharacter(def);
+// bases: quem tem base própria e os moldes (quem tem `from` nasce no refit, a partir do molde)
+const bases = [...CHARACTERS.filter((d) => !d.from), ...Object.values(TEMPLATES)];
+for (const def of bases) if (!only || only.includes(def.id)) await buildCharacter(def);
 
 // a biblioteca de clipes (anims/humanoid-base.glb) sai de build-anims.mjs
 console.log('ok');

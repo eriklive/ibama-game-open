@@ -50,7 +50,7 @@ const guard: EnemySpawn = {
 
 describe('motor: patrulha', () => {
   it('anda os passos da patrulha, virando para onde anda', () => {
-    const s0 = game({ ana: { col: 10, row: 10 } }, guard);
+    const s0 = game({ helena: { col: 10, row: 10 } }, guard);
     const act = planPatrolAct(s0, 'g', world(), fixed(0));
     expect(act.path).toHaveLength(ENEMY_RULES.patrolSteps);
     expect(act.spotted).toBeUndefined();
@@ -63,15 +63,15 @@ describe('motor: patrulha', () => {
   });
 
   it('para no passo em que avista alguém e entra em alerta virado para ele', () => {
-    // a Ana está mais à frente na rota: entra no cone no meio da patrulha
-    const s0 = game({ ana: { col: 1, row: 5 } }, guard);
+    // a Helena está mais à frente na rota: entra no cone no meio da patrulha
+    const s0 = game({ helena: { col: 1, row: 5 } }, guard);
     const act = planPatrolAct(s0, 'g', world(), fixed(0));
-    expect(act.spotted).toEqual({ agent: 'ana', at: { col: 1, row: 5 } });
+    expect(act.spotted).toEqual({ agent: 'helena', at: { col: 1, row: 5 } });
     // antes do último passo ele ainda não via ninguém
     let probe = findEnemy(s0, 'g')!;
     act.path.slice(0, -1).forEach((hex) => {
       probe = { ...probe, hex };
-      expect(spotted(probe, new Map([['ana', { col: 1, row: 5 }]]), AREA, new Set())).toBeNull();
+      expect(spotted(probe, new Map([['helena', { col: 1, row: 5 }]]), AREA, new Set())).toBeNull();
     });
     const g = findEnemy(run(s0, act), 'g')!;
     expect(g.status).toBe('alert');
@@ -84,7 +84,7 @@ describe('motor: patrulha', () => {
       (k) => k !== '1,4',
     );
     const s0 = game(
-      { ana: { col: 3, row: 5 } },
+      { helena: { col: 3, row: 5 } },
       {
         ...guard,
         patrol: [
@@ -98,8 +98,8 @@ describe('motor: patrulha', () => {
   });
 
   it('caminho bloqueado: fica parado, mas a rota continua a mesma', () => {
-    const s0 = game({ ana: { col: 1, row: 2 } }, { ...guard, facing: { col: 2, row: 1 } });
-    // cercado: a Ana num vizinho, parede nos outros
+    const s0 = game({ helena: { col: 1, row: 2 } }, { ...guard, facing: { col: 2, row: 1 } });
+    // cercado: a Helena num vizinho, parede nos outros
     const blocked = world(
       hexNeighbors({ col: 1, row: 1 })
         .map(hexKey)
@@ -112,7 +112,7 @@ describe('motor: patrulha', () => {
 
   it('quem vagueia sorteia o destino com o rng da ação: mesmo sorteio, mesmo plano', () => {
     const wanderer: EnemySpawn = { ...guard, wander: { cols: [0, 11], rows: [0, 11] } };
-    const s0 = game({ ana: { col: 11, row: 11 } }, wanderer);
+    const s0 = game({ helena: { col: 11, row: 11 } }, wanderer);
     const a = planPatrolAct(s0, 'g', world(), fixed(0.3));
     const b = planPatrolAct(s0, 'g', world(), fixed(0.3));
     expect(a).toEqual(b);
@@ -127,7 +127,7 @@ describe('motor: fuga', () => {
     run(s, { type: 'patchEnemy', enemy: 'r', patch: { status: 'alert' } });
 
   it('perto da borda: corre até ela e sai do mapa', () => {
-    const s0 = alert(game({ ana: { col: 6, row: 6 } }, runner({ col: 2, row: 6 })));
+    const s0 = alert(game({ helena: { col: 6, row: 6 } }, runner({ col: 2, row: 6 })));
     const act = planFleeAct(s0, 'r', world());
     expect(act.fled).toBe(true);
     expect(AREA.isEdge(act.path.at(-1)!)).toBe(true);
@@ -136,7 +136,7 @@ describe('motor: fuga', () => {
 
   it('longe da borda: anda o que pode e continua em alerta', () => {
     const big = rectArea(30, 30);
-    const s0 = alert(game({ ana: { col: 20, row: 15 } }, runner({ col: 15, row: 15 })));
+    const s0 = alert(game({ helena: { col: 20, row: 15 } }, runner({ col: 15, row: 15 })));
     const act = planFleeAct(s0, 'r', { ...world(), area: big });
     expect(act.path).toHaveLength(ENEMY_RULES.fleeSteps);
     expect(act.fled).toBe(false);
@@ -144,14 +144,14 @@ describe('motor: fuga', () => {
   });
 
   it('cercado: encurralado, não anda', () => {
-    const s0 = alert(game({ ana: { col: 9, row: 9 } }, runner({ col: 5, row: 5 })));
+    const s0 = alert(game({ helena: { col: 9, row: 9 } }, runner({ col: 5, row: 5 })));
     const ring = hexNeighbors({ col: 5, row: 5 }).map(hexKey);
     const act = planFleeAct(s0, 'r', world(ring));
     expect(act).toEqual({ type: 'enemyFlee', enemy: 'r', path: [], cornered: true, fled: false });
   });
 
   it('só foge quem está em alerta', () => {
-    const s0 = game({ ana: { col: 6, row: 6 } }, runner({ col: 2, row: 6 }));
+    const s0 = game({ helena: { col: 6, row: 6 } }, runner({ col: 2, row: 6 }));
     const act = planFleeAct(alert(s0), 'r', world());
     expect(validateAction(s0, act)).toMatch(/alerta/);
   });
@@ -159,26 +159,26 @@ describe('motor: fuga', () => {
 
 describe('motor: avistar e fim da rodada', () => {
   it('avistar põe em alerta virado para onde o agente estava', () => {
-    const s0 = game({ ana: { col: 1, row: 3 } }, guard);
-    const s1 = run(s0, { type: 'spot', enemy: 'g', agent: 'ana', at: { col: 1, row: 3 } });
+    const s0 = game({ helena: { col: 1, row: 3 } }, guard);
+    const s1 = run(s0, { type: 'spot', enemy: 'g', agent: 'helena', at: { col: 1, row: 3 } });
     expect(findEnemy(s1, 'g')!.status).toBe('alert');
     // já em alerta, não avista de novo
     expect(
-      validateAction(s1, { type: 'spot', enemy: 'g', agent: 'ana', at: { col: 1, row: 3 } }),
+      validateAction(s1, { type: 'spot', enemy: 'g', agent: 'helena', at: { col: 1, row: 3 } }),
     ).toMatch(/patrulha/);
   });
 
   it('firstSighting usa as posições ao vivo (no meio de um passo)', () => {
-    const s0 = game({ ana: { col: 10, row: 10 } }, guard);
-    expect(firstSighting(s0, new Map([['ana', { col: 10, row: 10 }]]), world())).toBeNull();
-    const seen = firstSighting(s0, new Map([['ana', { col: 1, row: 3 }]]), world());
-    expect(seen).toEqual({ enemy: 'g', sighting: { agent: 'ana', at: { col: 1, row: 3 } } });
+    const s0 = game({ helena: { col: 10, row: 10 } }, guard);
+    expect(firstSighting(s0, new Map([['helena', { col: 10, row: 10 }]]), world())).toBeNull();
+    const seen = firstSighting(s0, new Map([['helena', { col: 1, row: 3 }]]), world());
+    expect(seen).toEqual({ enemy: 'g', sighting: { agent: 'helena', at: { col: 1, row: 3 } } });
   });
 
   it('o abalado passa, menos para quem acabou de ser agarrado', () => {
     const other: EnemySpawn = { ...guard, id: 'h' };
     const s0 = run(
-      game({ ana: { col: 10, row: 10 } }, guard, other),
+      game({ helena: { col: 10, row: 10 } }, guard, other),
       { type: 'patchEnemy', enemy: 'g', patch: { shaken: true } },
       { type: 'patchEnemy', enemy: 'h', patch: { shaken: true } },
     );
@@ -188,10 +188,10 @@ describe('motor: avistar e fim da rodada', () => {
   });
 
   it('recusa inimigo desconhecido e caminho que pula hexágonos', () => {
-    const s0 = game({ ana: { col: 10, row: 10 } }, guard);
+    const s0 = game({ helena: { col: 10, row: 10 } }, guard);
     expect(validateAction(s0, { type: 'clearShaken', except: [] })).toBeNull();
     expect(
-      validateAction(s0, { type: 'spot', enemy: 'zé', agent: 'ana', at: { col: 0, row: 0 } }),
+      validateAction(s0, { type: 'spot', enemy: 'zé', agent: 'helena', at: { col: 0, row: 0 } }),
     ).toMatch(/desconhecido/);
     expect(
       validateAction(s0, {
@@ -205,7 +205,7 @@ describe('motor: avistar e fim da rodada', () => {
   });
 
   it('o estado com inimigos sobrevive a JSON', () => {
-    const s0 = game({ ana: { col: 1, row: 5 } }, guard);
+    const s0 = game({ helena: { col: 1, row: 5 } }, guard);
     const s1 = run(s0, planPatrolAct(s0, 'g', world(), fixed(0)));
     expect(JSON.parse(JSON.stringify(s1))).toEqual(s1);
   });

@@ -24,11 +24,11 @@ const PLANE: Burnable = {
 
 const guard = (id: string, hex: HexCoord): EnemySpawn => ({ id, name: id, patrol: [hex] });
 
-/** A Ana colada no avião; um vigia perto (vê o fogo) e outro longe. */
-const scene = (ana: HexCoord = { col: 5, row: 6 }): GameState =>
+/** A Helena colada no avião; um vigia perto (vê o fogo) e outro longe. */
+const scene = (helena: HexCoord = { col: 5, row: 6 }): GameState =>
   initialGameState({
-    order: ['ana', 'bruno'],
-    positions: { ana, bruno: { col: 0, row: 0 } },
+    order: ['helena', 'davi'],
+    positions: { helena, davi: { col: 0, row: 0 } },
     enemies: [
       guard('perto', { col: 5, row: 5 + BURN_RULES.alertRadius }),
       guard('longe', { col: 5, row: 5 + BURN_RULES.alertRadius + 1 }),

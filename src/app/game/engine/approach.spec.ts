@@ -25,13 +25,13 @@ const world = (blocked: string[] = []): World => ({
 const guard = (id: string, hex: HexCoord): EnemySpawn => ({ id, name: id, patrol: [hex] });
 
 /**
- * A Ana em (5,5), sozinha (sem grupo nem Capitão, raio base 3): um suspeito em cada faixa,
+ * A Helena em (5,5), sozinha (sem grupo nem Capitão, raio base 3): um suspeito em cada faixa,
  * em linha reta para baixo, e um já rendido colado nela.
  */
 const scene = (): GameState => {
   const s = initialGameState({
-    order: ['ana', 'bruno'],
-    positions: { ana: { col: 5, row: 5 }, bruno: { col: 15, row: 15 } },
+    order: ['helena', 'davi'],
+    positions: { helena: { col: 5, row: 5 }, davi: { col: 15, row: 15 } },
     enemies: [
       guard('perto', { col: 5, row: 7 }), // 2: se rende
       guard('meio', { col: 5, row: 10 }), // 5: rola (modificador 0)
@@ -82,7 +82,7 @@ describe('motor: abordagem', () => {
     expect(findEnemy(s1, 'perto')!.status).toBe('surrendered');
     expect(findEnemy(s1, 'meio')!.status).toBe('surrendered');
     expect(findEnemy(s1, 'longe')!.status).toBe('alert');
-    // virado para cima (para a Ana)
+    // virado para cima (para a Helena)
     expect(Math.sin(findEnemy(s1, 'longe')!.facing)).toBeLessThan(-0.9);
     expect(findEnemy(s1, 'fora')).toEqual(findEnemy(s0, 'fora'));
   });
@@ -94,7 +94,7 @@ describe('motor: abordagem', () => {
 
   it('grupo e Liderança aumentam o alcance', () => {
     const alone = approachZonesFor(scene());
-    const led = approachZonesFor({ ...scene(), group: ['ana', 'bruno'], captain: 'ana' });
+    const led = approachZonesFor({ ...scene(), group: ['helena', 'davi'], captain: 'helena' });
     expect(led.surrenderRange).toBeGreaterThan(alone.surrenderRange);
     expect(led.radius).toBeGreaterThan(alone.radius);
   });

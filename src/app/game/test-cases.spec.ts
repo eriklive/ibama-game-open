@@ -126,7 +126,7 @@ describe('casos de teste', () => {
     expect(end.row).toBeLessThan(0);
   });
 
-  it('dois fugindo: só Clara alcança os dois garimpeiros, e eles fogem para lados diferentes', () => {
+  it('dois fugindo: só Iara alcança os dois garimpeiros, e eles fogem para lados diferentes', () => {
     const c = findTestCase('dois-fugindo-aeroporto')!;
     if (c.start.kind !== 'targets') throw new Error('o caso abre a escolha de alvo');
     const map = MAPS.find((m) => m.id === c.mapId)!;
@@ -143,11 +143,11 @@ describe('casos de teste', () => {
     const hexOf = (id: string) => all.find((e) => e.id === id)!.hex;
     const offers = new Map(c.start.enemies.map((id) => [id, chaseCandidates(hexOf(id), agents, area, walls)]));
     const choices = targetChoices(offers);
-    expect([...choices.keys()]).toEqual(['clara']);
-    expect([...choices.get('clara')!].sort()).toEqual([...c.start.enemies].sort());
+    expect([...choices.keys()]).toEqual(['iara']);
+    expect([...choices.get('iara')!].sort()).toEqual([...c.start.enemies].sort());
     // cada um tem a sua rota de fuga, para lados diferentes
     const sight = agentSight(positions, area, new Set([...fixed, ...closed]));
-    const others = positions.filter((h) => h !== c.agents!['clara']);
+    const others = positions.filter((h) => h !== c.agents!['iara']);
     const ends = c.start.enemies.map((id) => {
       const me = hexOf(id);
       const blocked = new Set([...fixed, ...lowCoverHexes(map), ...all.filter((e) => e.id !== id).map((e) => hexKey(e.hex))]);

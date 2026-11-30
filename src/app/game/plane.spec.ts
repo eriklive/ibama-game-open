@@ -30,15 +30,15 @@ describe('avião trancado', () => {
   it('quem viu a chave e deixou lá é lembrado, sem repetir', () => {
     let st = s();
     expect(witness(st)).toBeNull();
-    st = leftKey(st, 'clara');
-    st = leftKey(st, 'ana');
-    st = leftKey(leftKey(st, 'clara'), 'clara');
-    expect(st.seenBy).toEqual(['clara', 'ana']);
-    expect(witness(st)).toBe('clara');
+    st = leftKey(st, 'iara');
+    st = leftKey(st, 'helena');
+    st = leftKey(leftKey(st, 'iara'), 'iara');
+    expect(st.seenBy).toEqual(['iara', 'helena']);
+    expect(witness(st)).toBe('iara');
   });
 
   it('depois de pegar a chave, ninguém mais comenta', () => {
-    expect(witness(s({ seenBy: ['clara'], hasKey: true }))).toBeNull();
+    expect(witness(s({ seenBy: ['iara'], hasKey: true }))).toBeNull();
   });
 });
 
@@ -46,7 +46,7 @@ describe('inspecionar o avião', () => {
   it('sem a chave, só abrir o menu já registra que está trancado (libera as perguntas da chave)', () => {
     // vale antes de alguém tocar em "olhar dentro"
     expect(lockedClue(s())).toBe(PLANE_LOCKED);
-    expect(lockedClue(s({ seenBy: ['ana'] }))).toBe(PLANE_LOCKED);
+    expect(lockedClue(s({ seenBy: ['helena'] }))).toBe(PLANE_LOCKED);
   });
 
   it('com a chave na mão, não há pista de trancado', () => {

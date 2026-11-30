@@ -67,17 +67,17 @@ describe('visão dos inimigos', () => {
 
   it('não avista o agente agachado atrás de carga baixa', () => {
     const e = spawnEnemy({ id: 'x', name: 'X', patrol: [{ col: 5, row: 5 }, { col: 5, row: 8 }] });
-    const agents = new Map([['ana', { col: 5, row: 7 }]]);
+    const agents = new Map([['helena', { col: 5, row: 7 }]]);
     expect(spotted(e, agents, rectArea(12, 12), none, keys([{ col: 5, row: 6 }]))).toBeNull();
-    expect(spotted(e, agents, rectArea(12, 12), none, keys([{ col: 4, row: 6 }]))).toBe('ana');
+    expect(spotted(e, agents, rectArea(12, 12), none, keys([{ col: 4, row: 6 }]))).toBe('helena');
   });
 
   it('avista o agente no cone, mas só se estiver em patrulha', () => {
     const e = { ...spawnEnemy({ id: 'x', name: 'X', patrol: [{ col: 5, row: 5 }, { col: 5, row: 8 }] }) };
-    const agents = new Map([['ana', { col: 5, row: 7 }]]);
-    expect(spotted(e, agents, rectArea(12, 12), none)).toBe('ana');
+    const agents = new Map([['helena', { col: 5, row: 7 }]]);
+    expect(spotted(e, agents, rectArea(12, 12), none)).toBe('helena');
     expect(spotted({ ...e, status: 'alert' }, agents, rectArea(12, 12), none)).toBeNull();
-    expect(spotted(e, new Map([['ana', { col: 5, row: 3 }]]), rectArea(12, 12), none)).toBeNull();
+    expect(spotted(e, new Map([['helena', { col: 5, row: 3 }]]), rectArea(12, 12), none)).toBeNull();
   });
 });
 
