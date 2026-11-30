@@ -75,7 +75,7 @@ import { zoneAt } from '../../game/audio/ambience';
 import { surfaceAt } from '../../game/audio/footsteps';
 import { STRIKE_BEATS, STRIKE_SECONDS } from '../../game/audio/sounds';
 import { MatchFx, MatchStage } from '../../ui/match-fx/match-fx';
-import { PadAction, PadButton, PadState, Stick, deadzone, glyphFor, neighborToward } from '../../game/gamepad';
+import { ACTION_BUTTON, PadAction, PadButton, PadState, Stick, deadzone, glyphFor, neighborToward } from '../../game/gamepad';
 import { GamepadService } from '../../game/gamepad.service';
 import { MainButton } from '../../ui/main-button';
 import { D4 } from '../../ui/dice/d4';
@@ -144,6 +144,7 @@ import { TacticalBoard } from '../../ui/tactical-board/tactical-board';
 import { PauseMenu, RenderStats } from '../../ui/pause-menu/pause-menu';
 import { Debrief, DebriefSuspects } from '../../ui/debrief/debrief';
 import { CheckCards, CheckSide, CheckView } from '../../ui/check-cards/check-cards';
+import { ActionSheet, SheetOption, SheetState } from '../../ui/action-sheet/action-sheet';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
   GROUP_RULES,
@@ -240,6 +241,17 @@ const RUNNER_KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
 /** Quanto a câmera fecha no agente e no alvo enquanto o fósforo cobre a tela (1 = o quadro normal). */
 const MATCH_CLOSE = 0.5;
 
+/** Botão do controle de cada ação da porta (✕ arromba, □ destranca, △ abre). */
+const DOOR_BUTTON: Record<DoorAction, PadAction> = { arrombar: 'confirm', pick: 'approach', abrir: 'endTurn' };
+
+/** Cor do carimbo de cada estado da porta. */
+const DOOR_STATE_TONE: Record<Door['state'], SheetState['tone']> = {
+  aberta: 'ok',
+  encostada: 'neutral',
+  trancada: 'alert',
+  bloqueada: 'blocked',
+};
+
 const reducedMotion = (): boolean =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -264,7 +276,7 @@ interface TapTarget {
 
 @Component({
   selector: 'app-game-screen',
-  imports: [PauseMenu, Debrief, CheckCards, MainButton, D4, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
+  imports: [PauseMenu, Debrief, CheckCards, ActionSheet, MainButton, D4, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
   templateUrl: './game-screen.html',
   styleUrls: ['../../ui/hud/hud-base.css', './game-screen.css'],
   host: { '(document:keydown)': 'onKey($event)', '(window:resize)': 'onViewResize()' },
@@ -724,6 +736,13 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    */
   protected readonly breakInCine = signal(false);
   protected readonly doorStateLabel = DOOR_STATE_LABEL;
+  /** Carimbo de estado no menu da porta. */
+  protected readonly doorSheetState = computed((): SheetState | null => {
+    const door = this.openDoor();
+    if (!door) return null;
+    if (door.broken) return { text: 'Arrombada', tone: 'ok' };
+    return { text: DOOR_STATE_LABEL[door.state], tone: DOOR_STATE_TONE[door.state] };
+  });
 
   /** Portas coladas no agente da vez (dá para interagir). */
   protected readonly nearDoors = computed<Door[]>(() => {
@@ -750,6 +769,15 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       busy: this.doorBusy(),
     });
   });
+  /** As fichas da porta como a interface mostra, cada uma com o seu botão do controle. */
+  protected readonly doorSheetOptions = computed((): SheetOption[] =>
+    this.doorOptions().map((o) => ({
+      ...o,
+      id: o.action,
+      button: DOOR_BUTTON[o.action],
+      glyph: this.glyph(DOOR_BUTTON[o.action]),
+    })),
+  );
 
   /** O que já aconteceu e decide os objetivos (rendidos, achados, queimados). */
   private readonly progress = computed<MissionProgress>(() => ({
@@ -2980,6 +3008,12 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   }
 
   /** Fecha o menu da porta e volta ao movimento (ou passa a vez, sem movimento). */
+  /** Uma ficha do menu da porta foi tocada (ou apertada no controle). */
+  protected doorSheetPick(id: string): void {
+    const option = this.doorOptions().find((o) => o.action === id);
+    if (option) void this.doorAction(option.action);
+  }
+
   protected closeDoorMenu(): void {
     if (this.phase() !== 'door' || this.doorBusy()) return;
     this.doorKey.set(null);
@@ -3893,6 +3927,39 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * perguntas sobre a chave passam a existir nos interrogatórios. Quem já viu a chave e deixou
    * lá comenta embaixo da tela. Com a chave, o avião abre.
    */
+  /** Carimbo de estado no menu do avião. */
+  protected readonly planeSheetState = computed((): SheetState =>
+    this.hasKey() ? { text: 'Chave na mão', tone: 'ok' } : { text: 'Trancado', tone: 'alert' },
+  );
+  /** Fichas do menu do avião: olhar dentro (✕) e queimar (□). */
+  protected readonly planeSheetOptions = computed((): SheetOption[] => [
+    {
+      id: 'look',
+      name: 'Olhar dentro',
+      note: this.hasKey() ? 'tem a chave, entra' : 'sem a chave, está trancado',
+      tone: 'free',
+      rolls: false,
+      label: 'Olhar dentro do avião: sem rolagem',
+      button: 'confirm',
+      glyph: this.glyph('confirm'),
+    },
+    {
+      id: 'burn',
+      name: 'Queimar',
+      note: 'encerra a vez',
+      tone: 'free',
+      rolls: false,
+      label: 'Queimar o avião: encerra a vez',
+      button: 'approach',
+      glyph: this.glyph('approach'),
+    },
+  ]);
+
+  protected planeSheetPick(id: string): void {
+    if (id === 'look') this.planeLook();
+    else if (id === 'burn') this.planeBurnPick();
+  }
+
   protected planeLook(): void {
     if (this.phase() !== 'plane') return;
     if (lookInside(this.planeState()) === 'open') {
@@ -4466,10 +4533,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         if (b === 'cross' && this.waitingCheck()) this.closeCheck();
         return;
       }
-      const act: Partial<Record<PadButton, DoorAction>> = { cross: 'arrombar', square: 'pick', triangle: 'abrir' };
-      const option = this.doorOptions().find((o) => o.action === act[b]);
+      const option = this.doorSheetOptions().find((o) => o.button && ACTION_BUTTON[o.button] === b);
       if (b === 'circle') this.closeDoorMenu();
-      else if (option && !option.disabled) void this.doorAction(option.action);
+      else if (option && !option.disabled) this.doorSheetPick(option.id);
       return;
     }
     // dentro do avião: ✕ pega a peça que está na vista, ○ sai; o direcional desliza a vista
@@ -4482,9 +4548,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     }
     // menu do avião: ○ volta; ✕ olha dentro, □ queima
     if (this.phase() === 'plane') {
+      const option = this.planeSheetOptions().find((o) => o.button && ACTION_BUTTON[o.button] === b);
       if (b === 'circle') this.closePlaneMenu();
-      else if (b === 'cross') this.planeLook();
-      else if (b === 'square') this.planeBurnPick();
+      else if (option) this.planeSheetPick(option.id);
       return;
     }
     switch (b) {

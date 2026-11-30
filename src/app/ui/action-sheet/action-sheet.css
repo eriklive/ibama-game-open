@@ -1,0 +1,128 @@
+/* Fichas de ação na direita (menu da porta, menu do avião). */
+/* chama a atenção: a seta empurra o tempo todo; de tempos em tempos o botão balança e ganha um halo */
+@keyframes sheet-nudge { 0%, 100% { translate: 0 0; } 50% { translate: -4px 0; } }
+@keyframes sheet-call {
+  0%, 55%, 100% { rotate: 0deg; scale: 1; box-shadow: 3px 4px 0 rgba(0, 0, 0, .45), 0 0 0 0 rgba(247, 227, 106, 0); }
+  62% { rotate: -3deg; scale: 1.06; }
+  70% { rotate: 3deg; scale: 1.06; }
+  78% { rotate: -2deg; scale: 1.04; box-shadow: 3px 4px 0 rgba(0, 0, 0, .45), 0 0 0 9px rgba(247, 227, 106, .55); }
+  86% { rotate: 0deg; scale: 1; }
+}
+.sheet {
+  height: 100%;
+  width: min(300px, 40vw);
+  padding: calc(14px + var(--safe-top)) 0 calc(14px + var(--safe-bottom));
+  display: flex; flex-direction: column; justify-content: center; gap: 12px;
+  overflow-y: auto;
+  animation: sheet-in .45s cubic-bezier(.2, .8, .2, 1) both;
+}
+.sheet > :first-child { margin-top: auto; }
+.sheet > :last-child { margin-bottom: auto; }
+@keyframes sheet-in { from { translate: calc(100% + 30px) 0; } to { translate: 0 0; } }
+.sheet-head {
+  align-self: flex-end; max-width: 100%;
+  padding: 8px 16px 14px;
+  background: var(--tape);
+  clip-path: polygon(0 8%, 3% 0, 50% 3%, 97% 0, 100% 10%, 99% 50%, 100% 92%, 96% 100%, 50% 97%, 4% 100%, 0 90%, 1% 50%);
+  transform: rotate(-1deg);
+}
+.sheet-kicker { display: block; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted-paper); }
+.sheet-title { margin: 1px 0 0; font-family: var(--marker); font-weight: 400; font-size: 20px; line-height: 1.1; }
+.sheet-state {
+  align-self: flex-end; margin: -18px 10px 0 0; position: relative; z-index: 1;
+  padding: 0 6px; border: 3px solid currentColor; background: rgba(247, 242, 228, .9);
+  font-family: var(--stencil); font-weight: 700; font-size: 13px; text-transform: uppercase; white-space: nowrap;
+  transform: rotate(-8deg);
+  animation: slap .25s ease-out both;
+}
+.sheet-state.ok { color: var(--green-ok); }
+.sheet-state.alert, .sheet-state.blocked { color: var(--red-text); }
+.sheet-state.blocked { border-style: double; border-width: 4px; }
+.sheet-opts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.sheet-opt {
+  position: relative; width: 100%;
+  display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 10px;
+  padding: 9px 12px 9px 8px;
+  text-align: left;
+  background: var(--paper);
+  box-shadow: 2px 4px 0 rgba(0, 0, 0, .4);
+  transform: rotate(var(--tilt, -1deg));
+  animation: slap .25s calc(var(--i, 0) * .06s) ease-out both;
+  transition: transform .12s;
+}
+.sheet-opt:hover:not(:disabled) { transform: rotate(0deg) translateX(-4px); }
+.sheet-opt:active:not(:disabled) { transform: rotate(0deg) translateY(2px); box-shadow: 1px 1px 0 rgba(0, 0, 0, .4); }
+.sheet-opt:disabled { opacity: .5; }
+/* opção bloqueada: papel escuro listrado, cadeado e o motivo escrito */
+.sheet-opt.locked, .sheet-opt.locked:disabled {
+  opacity: 1; background: #cfc6ab; box-shadow: 1px 2px 0 rgba(0, 0, 0, .4);
+  background-image: repeating-linear-gradient(135deg, transparent 0 7px, rgba(35, 32, 26, .06) 7px 9px);
+}
+.sheet-opt.locked .sheet-opt-name { color: #6a6352; }
+.sheet-opt.locked .sheet-opt-need { color: var(--red-text); }
+.sheet-slot.locked { background: rgba(35, 32, 26, .12); border-radius: 50%; }
+.sheet-lock { width: 54%; height: 54%; fill: none; stroke: #4a4436; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.sheet-lock .shackle { transform-box: fill-box; transform-origin: 50% 100%; }
+.sheet-opt.locked:hover .sheet-lock .shackle { animation: sheet-rattle .35s; }
+@keyframes sheet-rattle { 25% { rotate: -10deg; } 75% { rotate: 10deg; } }
+.sheet-text { min-width: 0; }
+/* Voltar: a última ficha, em vermelho vivo com a seta empurrando, chamando a atenção de tempos em tempos */
+.sheet-opt.sheet-back {
+  display: flex; align-items: center; gap: 6px; padding: 10px 16px 10px 10px;
+  background: var(--red); color: var(--paper-light);
+  border: 3px solid var(--red-dark) !important;
+  box-shadow: 3px 4px 0 rgba(0, 0, 0, .45);
+  animation: slap .25s calc(var(--i, 0) * .06s) ease-out both, sheet-call 2.4s 1s ease-in-out infinite;
+}
+.sheet-opt.sheet-back:active:not(:disabled) { box-shadow: 1px 1px 0 rgba(0, 0, 0, .45); animation: none; }
+.sheet-opt.sheet-back:disabled { animation: none; }
+.sheet-back .sheet-opt-name { color: var(--paper-light); letter-spacing: .06em; }
+.sheet-back-arrow { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--paper-light); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; animation: sheet-nudge 1.1s ease-in-out infinite; }
+.sheet-opt-name { display: block; font-family: var(--stencil); font-weight: 700; font-size: 26px; line-height: 1; text-transform: uppercase; overflow-wrap: anywhere; }
+.sheet-opt-need { display: block; margin-top: 3px; font-size: 12px; line-height: 1.2; }
+.sheet-opt-need.never { color: var(--red-text); }
+.sheet-opt-need.free { color: var(--green-ok); }
+.sheet-slot { position: relative; width: 56px; height: 56px; display: grid; place-items: center; }
+.sheet-slot.none::before { content: ''; width: 34px; height: 34px; border: 2px dashed rgba(35, 32, 26, .28); border-radius: 50%; }
+.sheet-slot .d20 { position: relative; display: grid; place-items: center; width: 56px; height: 56px; margin: 0; }
+.sheet-slot .d20 svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sheet-slot .d20-body { fill: #fff; stroke: var(--ink-paper); stroke-width: 5; stroke-linejoin: round; }
+.sheet-slot .d20 path { fill: none; stroke: rgba(35, 32, 26, .35); stroke-width: 2.5; stroke-linejoin: round; }
+.sheet-slot .d20-value { position: relative; font-family: var(--stencil); font-weight: 700; line-height: 1; }
+.sheet-slot .d20-value { top: 5px; font-size: 16px; }
+.sheet-slot .d20.never .d20-body { fill: #f6dcd6; }
+.sheet-slot .d20.never .d20-value { color: var(--red-text); }
+.sheet-cost {
+  position: absolute; right: -8px; top: -10px;
+  padding: 0 4px; background: var(--postit);
+  font-size: 9px; line-height: 14px; text-transform: uppercase; white-space: nowrap;
+  box-shadow: 1px 1px 0 rgba(0, 0, 0, .3);
+  transform: rotate(6deg);
+}
+
+/* bilhete a caneta acima das fichas (o aviso do avião trancado) */
+.sheet-memo {
+  margin: 0; padding: 8px 10px;
+  background: var(--paper-light); box-shadow: var(--drop);
+  font-family: var(--marker); font-size: 14px; line-height: 1.25; color: var(--red-text);
+  transform: rotate(-1deg);
+  animation: slap .25s ease-out both;
+}
+
+@media (max-width: 640px) {
+  .sheet { width: min(205px, 54vw); gap: 10px; }
+  .sheet-opt { grid-template-columns: 42px minmax(0, 1fr); gap: 8px; padding: 8px 10px 8px 6px; }
+  .sheet-slot, .sheet-slot .d20 { width: 42px; height: 42px; }
+  .sheet-slot.none::before { width: 28px; height: 28px; }
+  .sheet-slot .d20-value { font-size: 13px; top: 4px; }
+  .sheet-opt-name { font-size: 21px; }
+  .sheet-opt-need { font-size: 11px; }
+  .sheet-title { font-size: 17px; }
+}
+@media (max-height: 520px) {
+  .sheet-opts { gap: 8px; }
+  .sheet-opt { padding-block: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sheet, .sheet-opt, .sheet-state, .sheet-back-arrow, .sheet-memo { animation: none; }
+}

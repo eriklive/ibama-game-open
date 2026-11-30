@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACTION_BUTTON,
   DirectionRepeater,
   PadState,
   RawPad,
@@ -34,6 +35,15 @@ describe('reconhecimento do controle', () => {
     expect(glyphFor('playstation', 'confirm')).toBe('✕');
     expect(glyphFor('playstation', 'endTurn')).toBe('△');
     expect(glyphFor('xbox', 'confirm')).toBe('A');
+  });
+});
+
+describe('botão de cada ação', () => {
+  it('o símbolo do DualShock bate com o botão de cada ação', () => {
+    const name: Record<string, string> = { cross: '✕', circle: '○', square: '□', triangle: '△', share: 'Share', l1: 'L1', r1: 'R1', options: 'Options', l3: 'L3' };
+    for (const [action, button] of Object.entries(ACTION_BUTTON)) {
+      expect(glyphFor('playstation', action as keyof typeof ACTION_BUTTON)).toBe(name[button]);
+    }
   });
 });
 

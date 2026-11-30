@@ -563,86 +563,8 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
 }
 
 .game { --door-w: calc(min(300px, 40vw) + 14px); }
-/* chama a atenção: a seta empurra o tempo todo; de tempos em tempos o botão balança e ganha um halo */
-@keyframes door-nudge { 0%, 100% { translate: 0 0; } 50% { translate: -4px 0; } }
-@keyframes door-call {
-  0%, 55%, 100% { rotate: 0deg; scale: 1; box-shadow: 3px 4px 0 rgba(0, 0, 0, .45), 0 0 0 0 rgba(247, 227, 106, 0); }
-  62% { rotate: -3deg; scale: 1.06; }
-  70% { rotate: 3deg; scale: 1.06; }
-  78% { rotate: -2deg; scale: 1.04; box-shadow: 3px 4px 0 rgba(0, 0, 0, .45), 0 0 0 9px rgba(247, 227, 106, .55); }
-  86% { rotate: 0deg; scale: 1; }
-}
-.door-sheet {
-  position: absolute; z-index: 4;
-  top: 0; bottom: 0; right: calc(14px + var(--safe-right));
-  width: min(300px, 40vw);
-  padding: calc(14px + var(--safe-top)) 0 calc(14px + var(--safe-bottom));
-  display: flex; flex-direction: column; justify-content: center; gap: 12px;
-  overflow-y: auto;
-  animation: sheet-in .45s cubic-bezier(.2, .8, .2, 1) both;
-}
-.door-sheet > :first-child { margin-top: auto; }
-.door-sheet > :last-child { margin-bottom: auto; }
-@keyframes sheet-in { from { translate: calc(100% + 30px) 0; } to { translate: 0 0; } }
-.door-head {
-  align-self: flex-end; max-width: 100%;
-  padding: 8px 16px 14px;
-  background: var(--tape);
-  clip-path: polygon(0 8%, 3% 0, 50% 3%, 97% 0, 100% 10%, 99% 50%, 100% 92%, 96% 100%, 50% 97%, 4% 100%, 0 90%, 1% 50%);
-  transform: rotate(-1deg);
-}
-.door-kicker { display: block; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--muted-paper); }
-.door-name { margin: 1px 0 0; font-family: var(--marker); font-weight: 400; font-size: 20px; line-height: 1.1; }
-.door-state {
-  align-self: flex-end; margin: -18px 10px 0 0; position: relative; z-index: 1;
-  padding: 0 6px; border: 3px solid currentColor; background: rgba(247, 242, 228, .9);
-  font-family: var(--stencil); font-weight: 700; font-size: 13px; text-transform: uppercase; white-space: nowrap;
-  transform: rotate(-8deg);
-  animation: slap .25s ease-out both;
-}
-.door-state.st-aberta { color: var(--green-ok); }
-.door-state.st-trancada, .door-state.st-bloqueada { color: var(--red-text); }
-.door-state.st-bloqueada { border-style: double; border-width: 4px; }
-.door-opts { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.door-opt {
-  position: relative; width: 100%;
-  display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: center; gap: 10px;
-  padding: 9px 12px 9px 8px;
-  text-align: left;
-  background: var(--paper);
-  box-shadow: 2px 4px 0 rgba(0, 0, 0, .4);
-  transform: rotate(var(--tilt, -1deg));
-  animation: slap .25s calc(var(--i, 0) * .06s) ease-out both;
-  transition: transform .12s;
-}
-.door-opt:hover:not(:disabled) { transform: rotate(0deg) translateX(-4px); }
-.door-opt:active:not(:disabled) { transform: rotate(0deg) translateY(2px); box-shadow: 1px 1px 0 rgba(0, 0, 0, .4); }
-.door-opt:disabled { opacity: .5; }
-/* opção bloqueada: papel escuro listrado, cadeado e o motivo escrito */
-.door-opt.locked, .door-opt.locked:disabled {
-  opacity: 1; background: #cfc6ab; box-shadow: 1px 2px 0 rgba(0, 0, 0, .4);
-  background-image: repeating-linear-gradient(135deg, transparent 0 7px, rgba(35, 32, 26, .06) 7px 9px);
-}
-.door-opt.locked .door-opt-name { color: #6a6352; }
-.door-opt.locked .door-opt-need { color: var(--red-text); }
-.door-slot.locked { background: rgba(35, 32, 26, .12); border-radius: 50%; }
-.door-lock { width: 54%; height: 54%; fill: none; stroke: #4a4436; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
-.door-lock .shackle { transform-box: fill-box; transform-origin: 50% 100%; }
-.door-opt.locked:hover .door-lock .shackle { animation: door-rattle .35s; }
-@keyframes door-rattle { 25% { rotate: -10deg; } 75% { rotate: 10deg; } }
-.door-text { min-width: 0; }
-/* Voltar: a última ficha, em vermelho vivo com a seta empurrando, chamando a atenção de tempos em tempos */
-.door-opt.door-opt-back {
-  display: flex; align-items: center; gap: 6px; padding: 10px 16px 10px 10px;
-  background: var(--red); color: var(--paper-light);
-  border: 3px solid var(--red-dark) !important;
-  box-shadow: 3px 4px 0 rgba(0, 0, 0, .45);
-  animation: slap .25s calc(var(--i, 0) * .06s) ease-out both, door-call 2.4s 1s ease-in-out infinite;
-}
-.door-opt.door-opt-back:active:not(:disabled) { box-shadow: 1px 1px 0 rgba(0, 0, 0, .45); animation: none; }
-.door-opt.door-opt-back:disabled { animation: none; }
-.door-opt-back .door-opt-name { color: var(--paper-light); letter-spacing: .06em; }
-.door-back-arrow { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--paper-light); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; animation: door-nudge 1.1s ease-in-out infinite; }
+/* fichas de ação na direita (menu da porta e do avião; o visual é de ui/action-sheet) */
+.action-sheet { position: absolute; z-index: 4; top: 0; bottom: 0; right: calc(14px + var(--safe-right)); }
 /* aviso do menu da porta: um bilhete logo abaixo das fichas (fica até sair do menu) */
 .door-notice {
   margin: 4px 0 0; padding: 8px 12px;
@@ -652,56 +574,16 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
   animation: slap .25s ease-out both;
 }
 .door-notice.alert { color: var(--red); outline: 3px solid var(--red); outline-offset: -6px; padding: 12px 14px; }
-.door-opt-name { display: block; font-family: var(--stencil); font-weight: 700; font-size: 26px; line-height: 1; text-transform: uppercase; overflow-wrap: anywhere; }
-.door-opt-need { display: block; margin-top: 3px; font-size: 12px; line-height: 1.2; }
-.door-opt-need.never { color: var(--red-text); }
-.door-opt-need.free { color: var(--green-ok); }
-.door-slot { position: relative; width: 56px; height: 56px; display: grid; place-items: center; }
-.door-slot.none::before { content: ''; width: 34px; height: 34px; border: 2px dashed rgba(35, 32, 26, .28); border-radius: 50%; }
-.door-slot .d20 { position: relative; display: grid; place-items: center; width: 56px; height: 56px; margin: 0; }
-.door-slot .d20 svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.door-slot .d20-body { fill: #fff; stroke: var(--ink-paper); stroke-width: 5; stroke-linejoin: round; }
-.door-slot .d20 path { fill: none; stroke: rgba(35, 32, 26, .35); stroke-width: 2.5; stroke-linejoin: round; }
-.door-slot .d20-value { position: relative; font-family: var(--stencil); font-weight: 700; line-height: 1; }
-.door-slot .d20-value { top: 5px; font-size: 16px; }
-.door-slot .d20.never .d20-body { fill: #f6dcd6; }
-.door-slot .d20.never .d20-value { color: var(--red-text); }
-.door-cost {
-  position: absolute; right: -8px; top: -10px;
-  padding: 0 4px; background: var(--postit);
-  font-size: 9px; line-height: 14px; text-transform: uppercase; white-space: nowrap;
-  box-shadow: 1px 1px 0 rgba(0, 0, 0, .3);
-  transform: rotate(6deg);
-}
 
 @media (max-width: 640px) {
   .game { --door-w: calc(min(205px, 54vw) + 14px); }
-  .door-sheet { width: min(205px, 54vw); gap: 10px; }
-  .door-opt { grid-template-columns: 42px minmax(0, 1fr); gap: 8px; padding: 8px 10px 8px 6px; }
-  .door-slot, .door-slot .d20 { width: 42px; height: 42px; }
-  .door-slot.none::before { width: 28px; height: 28px; }
-  .door-slot .d20-value { font-size: 13px; top: 4px; }
-  .door-opt-name { font-size: 21px; }
-  .door-opt-need { font-size: 11px; }
-  .door-name { font-size: 17px; }
-}
-@media (max-height: 520px) {
-  .door-opts { gap: 8px; }
-  .door-opt { padding-block: 5px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .door-sheet, .door-opt, .door-notice, .door-state, .door-back-arrow, .door-btn, .photo.hero, .photo.hero .photo-img, .end-turn { animation: none; }
+  .door-notice, .door-btn, .photo.hero, .photo.hero .photo-img, .end-turn { animation: none; }
 }
 
 /* ---------- avião trancado, quadro de chaves e fala embaixo da tela ---------- */
 .key-btn { width: 84px; }
-.plane-note {
-  margin: 0; padding: 8px 10px;
-  background: var(--paper-light); box-shadow: var(--drop);
-  font-family: var(--marker); font-size: 14px; line-height: 1.25; color: var(--red-text);
-  transform: rotate(-1deg);
-  animation: slap .25s ease-out both;
-}
 .speech {
   position: absolute; z-index: 5;
   left: calc(14px + var(--safe-left)); bottom: calc(14px + var(--safe-bottom));
@@ -717,6 +599,6 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
 .speech-text { font-family: var(--marker); font-size: 15px; line-height: 1.25; }
 .speech-text strong { display: block; font-family: var(--stencil); font-size: 12px; text-transform: uppercase; color: var(--red-text); font-weight: 700; }
 @media (max-width: 640px) { .speech { max-width: calc(100% - 28px); bottom: calc(168px + var(--safe-bottom)); } }
-@media (prefers-reduced-motion: reduce) { .plane-note, .speech { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .speech { animation: none; } }
 
 

@@ -212,101 +212,40 @@
   </div>
 
   <!-- Menu da porta: a câmera gira e aproxima; as ações ficam em fichas na direita (saem na
-       cena de quem reage ao arrombamento e voltam depois do Confirmar) -->
+       cena de quem reage ao arrombamento e voltam depois do Confirmar). Visual: ui/action-sheet -->
   @if (phase() === 'door' && !breakInCine() ? openDoor() : null; as door) {
-    <aside class="door-sheet" aria-label="Ações da porta" data-testid="door-sheet">
-      <div class="door-head">
-        <span class="door-kicker">Porta · {{ active().name }}</span>
-        <h2 class="door-name">Porta de madeira</h2>
-      </div>
-      <span class="door-state" [class]="'door-state st-' + (door.broken ? 'aberta' : door.state)" data-testid="door-state">
-        {{ door.broken ? 'Arrombada' : doorStateLabel[door.state] }}
-      </span>
-      <ul class="door-opts">
-        @for (o of doorOptions(); track o.action; let i = $index) {
-          <li>
-            <button type="button" class="door-opt" [class.locked]="o.locked" [style.--i]="i" [style.--tilt]="['-1deg', '.8deg', '-.6deg'][i]" [disabled]="o.disabled" [attr.aria-label]="o.label" [attr.data-testid]="'door-' + o.action" (click)="doorAction(o.action)">
-              <span class="door-slot" [class.none]="!o.rolls && !o.locked" [class.locked]="o.locked" aria-hidden="true">
-                @if (o.locked) {
-                  <svg class="door-lock" viewBox="0 0 24 24"><path class="shackle" d="M8 11V8a4 4 0 0 1 8 0v3" /><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M12 15v2.5" /></svg>
-                } @else if (o.rolls) {
-                  <span class="d20" [class.never]="o.tone === 'never'">
-                    <svg viewBox="0 0 100 100">
-                      <polygon class="d20-body" points="50,3 91,26 91,74 50,97 9,74 9,26" />
-                      <path d="M50 30L76 70H24Z M50 30L50 3 M50 30L9 26 M50 30L91 26 M24 70L9 26 M24 70L9 74 M24 70L50 97 M76 70L91 26 M76 70L91 74 M76 70L50 97" />
-                    </svg>
-                    <span class="d20-value">{{ o.tone === 'never' ? '✕' : o.need }}</span>
-                  </span>
-                }
-                @if (o.cost) { <span class="door-cost">{{ o.cost }}</span> }
-              </span>
-              <span class="door-text">
-                <span class="door-opt-name">{{ o.name }}</span>
-                <span class="door-opt-need" [class]="'door-opt-need ' + o.tone">{{ o.note }}</span>
-              </span>
-              @if (pad()) {
-                <span class="pad-glyph" aria-hidden="true">{{ glyph(o.action === 'arrombar' ? 'confirm' : o.action === 'pick' ? 'approach' : 'endTurn') }}</span>
-              }
-            </button>
-          </li>
-        }
-        <li>
-          <button type="button" class="door-opt door-opt-back" [style.--i]="3" [style.--tilt]="'.5deg'" [disabled]="doorBusy()" aria-label="Voltar ao tabuleiro" data-testid="door-back" (click)="closeDoorMenu()">
-            <svg class="door-back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-            <span class="door-opt-name">Voltar</span>
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span> }
-          </button>
-        </li>
-      </ul>
+    <app-action-sheet
+      class="action-sheet"
+      testId="door"
+      ariaLabel="Ações da porta"
+      [kicker]="'Porta · ' + active().name"
+      title="Porta de madeira"
+      [state]="doorSheetState()"
+      [options]="doorSheetOptions()"
+      [backDisabled]="doorBusy()"
+      [backGlyph]="glyph('cancel')"
+      (pick)="doorSheetPick($event)"
+      (back)="closeDoorMenu()">
       @if (notice(); as n) {
         <p class="door-notice" [class.alert]="n.tone === 'alert'" role="status" aria-live="assertive" data-testid="notice">{{ n.text }}</p>
       }
-    </aside>
+    </app-action-sheet>
   }
 
   <!-- Menu do avião (inspecionar): a câmera aproxima; olhar dentro e queimar ficam em fichas na direita -->
   @if (phase() === 'plane') {
-    <aside class="door-sheet" aria-label="Ações do avião" data-testid="plane-sheet">
-      <div class="door-head">
-        <span class="door-kicker">Inspecionar · {{ active().name }}</span>
-        <h2 class="door-name">Avião</h2>
-      </div>
-      <span class="door-state" [class]="'door-state st-' + (hasKey() ? 'aberta' : 'trancada')" data-testid="plane-state">
-        {{ hasKey() ? 'Chave na mão' : 'Trancado' }}
-      </span>
-      @if (planeNote(); as note) {
-        <p class="plane-note" role="status" aria-live="polite" data-testid="plane-note">{{ note }}</p>
-      }
-      <ul class="door-opts">
-        <li>
-          <button type="button" class="door-opt" style="--i: 0; --tilt: -1deg" data-testid="plane-look" aria-label="Olhar dentro do avião: sem rolagem" (click)="planeLook()">
-            <span class="door-slot none" aria-hidden="true"></span>
-            <span class="door-text">
-              <span class="door-opt-name">Olhar dentro</span>
-              <span class="door-opt-need free">{{ hasKey() ? 'tem a chave, entra' : 'sem a chave, está trancado' }}</span>
-            </span>
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
-          </button>
-        </li>
-        <li>
-          <button type="button" class="door-opt" style="--i: 1; --tilt: .8deg" data-testid="plane-burn" aria-label="Queimar o avião: encerra a vez" (click)="planeBurnPick()">
-            <span class="door-slot none" aria-hidden="true"></span>
-            <span class="door-text">
-              <span class="door-opt-name">Queimar</span>
-              <span class="door-opt-need free">encerra a vez</span>
-            </span>
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('approach') }}</span> }
-          </button>
-        </li>
-        <li>
-          <button type="button" class="door-opt door-opt-back" style="--i: 2; --tilt: -.6deg" aria-label="Voltar ao tabuleiro" data-testid="plane-back" (click)="closePlaneMenu()">
-            <svg class="door-back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-            <span class="door-opt-name">Voltar</span>
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span> }
-          </button>
-        </li>
-      </ul>
-    </aside>
+    <app-action-sheet
+      class="action-sheet"
+      testId="plane"
+      ariaLabel="Ações do avião"
+      [kicker]="'Inspecionar · ' + active().name"
+      title="Avião"
+      [state]="planeSheetState()"
+      [memo]="planeNote()"
+      [options]="planeSheetOptions()"
+      [backGlyph]="glyph('cancel')"
+      (pick)="planeSheetPick($event)"
+      (back)="closePlaneMenu()" />
   }
 
   <!-- Perseguição: o carimbo "Perseguir?" nas fichas da direita -->
