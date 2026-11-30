@@ -722,71 +722,24 @@
       </div>
     </div>
   }
-  <!-- Relatório da operação: confirma o encerramento e depois mostra o resultado -->
+  <!-- Relatório da operação (ver ui/debrief): confirma o encerramento e depois mostra o resultado -->
   @if (debrief(); as stage) {
-    <div class="debrief-stage" role="dialog" aria-modal="true" aria-labelledby="debrief-title" data-testid="debrief">
-      <article [class]="'debrief ' + verdict()">
-        <span class="debrief-kicker">Ibama · Op. {{ map?.name }}</span>
-        <h2 class="debrief-title" id="debrief-title">
-          {{ stage === 'confirm' ? 'Encerrar a operação?' : 'Relatório da operação' }}
-        </h2>
-        <ul class="debrief-objectives">
-          @for (o of objectives(); track o.id) {
-            <li [class]="'objective ' + o.state" [class.primary]="o.primary">
-              <span class="tick" aria-hidden="true">{{ o.state === 'done' ? '✓' : o.state === 'failed' ? '✗' : '–' }}</span>
-              <span>{{ o.text }}@if (o.primary) {<span class="primary-tag">principal</span>}</span>
-              <span class="sr-only">{{ o.state === 'done' ? '(cumprido)' : o.state === 'failed' ? '(perdido)' : '(não cumprido)' }}</span>
-            </li>
-          }
-        </ul>
-        <p class="debrief-line">
-          Suspeitos: {{ enemyCounts().surrendered }} {{ enemyCounts().surrendered === 1 ? 'rendido' : 'rendidos' }},
-          {{ enemyCounts().fled }} {{ enemyCounts().fled === 1 ? 'fugiu' : 'fugiram' }},
-          {{ enemyCounts().patrol + enemyCounts().alert }} à solta
-        </p>
-        <p class="debrief-line" [class.late]="late()">
-          Turno {{ round() }} de {{ deadline }}@if (late()) { · atrasado}
-        </p>
-        @if (fieldNotes().length) {
-          <!-- caderneta de campo: o que cada suspeito disse no interrogatório -->
-          <p class="debrief-line"><strong>Caderneta de campo</strong></p>
-          <ul class="debrief-objectives" data-testid="field-notes">
-            @for (n of fieldNotes(); track n.id) {
-              <li class="objective">
-                <span class="tick" aria-hidden="true">{{ n.depth ? '↳' : '·' }}</span>
-                <span><b>{{ n.suspect }}:</b> {{ n.text }}<span class="primary-tag">{{ noteLabel[n.kind] }}</span></span>
-              </li>
-            }
-          </ul>
-        }
-        @if (stage === 'confirm') {
-          @if (verdict() !== 'success') {
-            <p class="debrief-warn">Ainda falta objetivo principal: encerrar agora deixa a missão incompleta.</p>
-          }
-          <div class="debrief-actions">
-            <button type="button" class="paper debrief-btn" (click)="closeDebrief()" data-testid="debrief-cancel">
-              <span class="stencil">Continuar</span>
-              @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span> }
-            </button>
-            <button type="button" class="paper debrief-btn primary" (click)="confirmEnd()" data-testid="debrief-confirm">
-              <span class="stencil">Encerrar</span>
-              @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
-            </button>
-          </div>
-        } @else {
-          <div class="debrief-verdict" data-testid="verdict">{{ verdictLabel[verdict()] }}</div>
-          <div class="debrief-actions">
-            <button type="button" class="paper debrief-btn" (click)="exit()">
-              <span class="stencil">Início</span>
-            </button>
-            <button type="button" class="paper debrief-btn primary" (click)="restart()" data-testid="debrief-restart">
-              <span class="stencil">Jogar de novo</span>
-              @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
-            </button>
-          </div>
-        }
-      </article>
-    </div>
+    <app-debrief
+      [stage]="stage"
+      [opName]="map?.name ?? ''"
+      [verdict]="verdict()"
+      [objectives]="objectives()"
+      [suspects]="debriefSuspects()"
+      [round]="round()"
+      [deadline]="deadline"
+      [late]="late()"
+      [notes]="fieldNotes()"
+      [cancelGlyph]="glyph('cancel')"
+      [confirmGlyph]="glyph('confirm')"
+      (cancel)="closeDebrief()"
+      (confirm)="confirmEnd()"
+      (home)="exit()"
+      (restart)="restart()" />
   }
 
   <!-- Fósforo em tela cheia depois do "Queimar!": três riscadas no tempo do som (ver `playMatch`) -->

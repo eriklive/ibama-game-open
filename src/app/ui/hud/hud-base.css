@@ -23,3 +23,40 @@ button:disabled { cursor: not-allowed; }
 .pad-glyph.left { right: auto; left: -8px; }
 
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* papel da HUD (fichas, carimbos, botões de papel) */
+.paper {
+  position: absolute;
+  background: var(--paper);
+  box-shadow: 2px 4px 0 rgba(0, 0, 0, 0.4);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.paper:active:not(:disabled) { transform: translateY(2px) !important; box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.4); }
+.paper:disabled { opacity: .6; }
+.stencil { font-family: var(--stencil); font-weight: 700; font-size: 14px; line-height: 1.1; text-transform: uppercase; }
+
+/* objetivo com caixinha (bilhete do topo e relatório) */
+.objective { display: flex; gap: 5px; align-items: baseline; font-size: 12px; line-height: 1.2; }
+.objective .tick {
+  flex: none; width: 13px; height: 13px; margin-top: 1px;
+  border: 2px solid var(--ink-paper);
+  font-family: var(--marker); font-size: 13px; line-height: 9px; text-align: center;
+}
+.objective.done .tick { color: var(--green-ok); }
+.objective.done > span:nth-child(2) { color: var(--green-ok); }
+.objective.failed .tick { color: var(--red); }
+.objective.failed > span:nth-child(2) { text-decoration: line-through; text-decoration-color: var(--red); opacity: .75; }
+.objective.primary { font-weight: 700; }
+.primary-tag {
+  display: inline-block; margin-left: 4px; padding: 0 3px;
+  border: 1.5px solid var(--red); color: var(--red-text);
+  font-family: var(--stencil); font-weight: 700; font-size: 8px; line-height: 11px;
+  text-transform: uppercase; vertical-align: 1px;
+}
+.objective.done .primary-tag { border-color: var(--green-ok); color: var(--green-ok); }
+
+/* carimbo batendo no papel */
+@keyframes slap {
+  0%   { opacity: 0; scale: 1.5; }
+  100% { opacity: 1; scale: 1; }
+}

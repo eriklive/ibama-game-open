@@ -12,6 +12,7 @@ import {
 import { ActivatedRoute, Router } from '@angular/router';
 import { Rng, rollDice, rollDie, sum } from '../../game/dice';
 import {
+  FieldNoteData,
   GameAction,
   GameState,
   Sighting,
@@ -141,6 +142,7 @@ import { LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../gam
 import { HintView, RunnerCoach, markHint, readCurveArrow, readHints } from '../../game/runner-coach';
 import { TacticalBoard } from '../../ui/tactical-board/tactical-board';
 import { PauseMenu, RenderStats } from '../../ui/pause-menu/pause-menu';
+import { Debrief, DebriefSuspects } from '../../ui/debrief/debrief';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
   GROUP_RULES,
@@ -162,7 +164,6 @@ import {
   DialogueMemory,
   EMPTY_MEMORY,
   INTERROGATION_RULES,
-  NoteKind,
   PoolUsage,
   dialogueOptions,
   hasDialogue,
@@ -192,16 +193,6 @@ const SLOW_GRACE_MS = 300;
  * `over`: a operação foi encerrada (fica o relatório na tela).
  */
 type Phase = 'rolling' | 'moving-choice' | 'walking' | 'checking' | 'door' | 'plane' | 'cabin' | 'interrogating' | 'ending' | 'chase' | 'enemy' | 'over';
-
-/** Anotação da caderneta de campo (vai para o relatório da operação). */
-export interface FieldNote {
-  id: number;
-  suspect: string;
-  text: string;
-  kind: NoteKind;
-  /** 0 pergunta, 1 réplica, 2 tréplica. */
-  depth: number;
-}
 
 /**
  * Zoom num móvel já percebido (o quadro de chaves, o armário de um esconderijo): a câmera fica
@@ -275,9 +266,6 @@ interface DoorOption {
   label: string;
 }
 
-/** Carimbo de cada tipo de anotação na caderneta. */
-const NOTE_LABEL: Record<NoteKind, string> = { declarou: 'declarou', sinal: 'sinal', confessou: 'confessou' };
-
 const DOOR_STATE_LABEL: Record<Door['state'], string> = {
   aberta: 'Aberta',
   encostada: 'Encostada',
@@ -328,7 +316,7 @@ interface TapTarget {
 
 @Component({
   selector: 'app-game-screen',
-  imports: [PauseMenu, MainButton, D4, D20, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
+  imports: [PauseMenu, Debrief, MainButton, D4, D20, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
   templateUrl: './game-screen.html',
   styleUrls: ['../../ui/hud/hud-base.css', './game-screen.css'],
   host: { '(document:keydown)': 'onKey($event)', '(window:resize)': 'onViewResize()' },
@@ -721,7 +709,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   // ---------- interrogatório ----------
 
   protected readonly interrogationRules = INTERROGATION_RULES;
-  protected readonly noteLabel = NOTE_LABEL;
   /** Interrogatório aberto (close-up no agente e no suspeito). */
   protected readonly interrogation = signal<InterrogationView | null>(null);
   /** Cartão destacado pelo controle (índice entre as perguntas abertas). */
@@ -741,7 +728,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Pistas da missão: o que a inspeção achou (`item:<id>`) e o que as respostas registraram. */
   protected readonly clues = computed<Clues>(() => new Set([...[...this.found()].map(itemClue), ...this.clueLog()]));
   /** Caderneta de campo: o que cada suspeito disse (sai no relatório da operação). */
-  protected readonly fieldNotes = computed<readonly FieldNote[]>(() => this.core().fieldNotes);
+  protected readonly fieldNotes = computed<readonly FieldNoteData[]>(() => this.core().fieldNotes);
 
   /** Todo rendido ganha a aura (a dos que não têm diálogo fica apagada). */
   private readonly surrenderedEnemies = computed(() => this.enemies().filter((e) => e.status === 'surrendered'));
@@ -1053,11 +1040,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Objetivos que liberam o fim cumpridos (queimar o avião): a equipe pode encerrar. */
   protected readonly canEnd = computed(() => canEndMission(this.map?.objectives ?? [], this.progress()));
   protected readonly verdict = computed<Verdict>(() => missionVerdict(this.map?.objectives ?? [], this.progress()));
-  protected readonly verdictLabel: Record<Verdict, string> = {
-    success: 'Missão cumprida',
-    partial: 'Missão parcial',
-    failure: 'Missão fracassada',
-  };
+  /** Suspeitos no relatório: rendidos, fugidos e à solta. */
+  protected readonly debriefSuspects = computed((): DebriefSuspects => {
+    const c = this.enemyCounts();
+    return { surrendered: c.surrendered, fled: c.fled, loose: c.patrol + c.alert };
+  });
   /** Relatório da operação: `confirm` pergunta antes de encerrar; `over` é o resultado final. */
   protected readonly debrief = signal<'confirm' | 'over' | null>(null);
   /** Dá para abrir o relatório agora (na vez de um agente, sem outra ação aberta). */
@@ -4336,7 +4323,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       dialogues: Object.fromEntries(s.dialogues),
       linePools: Object.fromEntries(s.linePools),
       clueLog: s.clueLog,
-      fieldNotes: s.fieldNotes as FieldNote[],
+      fieldNotes: s.fieldNotes as FieldNoteData[],
       burned: s.burned,
     });
     this.board?.placeUnits(this.positions());

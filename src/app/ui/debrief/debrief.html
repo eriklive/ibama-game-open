@@ -1,0 +1,63 @@
+<div class="debrief-stage" role="dialog" aria-modal="true" aria-labelledby="debrief-title" data-testid="debrief">
+  <article [class]="'debrief ' + verdict()">
+    <span class="debrief-kicker">Ibama · Op. {{ opName() }}</span>
+    <h2 class="debrief-title" id="debrief-title">
+      {{ stage() === 'confirm' ? 'Encerrar a operação?' : 'Relatório da operação' }}
+    </h2>
+    <ul class="debrief-objectives">
+      @for (o of objectives(); track o.id) {
+        <li [class]="'objective ' + o.state" [class.primary]="o.primary">
+          <span class="tick" aria-hidden="true">{{ o.state === 'done' ? '✓' : o.state === 'failed' ? '✗' : '–' }}</span>
+          <span>{{ o.text }}@if (o.primary) {<span class="primary-tag">principal</span>}</span>
+          <span class="sr-only">{{ o.state === 'done' ? '(cumprido)' : o.state === 'failed' ? '(perdido)' : '(não cumprido)' }}</span>
+        </li>
+      }
+    </ul>
+    <p class="debrief-line">
+      Suspeitos: {{ suspects().surrendered }} {{ suspects().surrendered === 1 ? 'rendido' : 'rendidos' }},
+      {{ suspects().fled }} {{ suspects().fled === 1 ? 'fugiu' : 'fugiram' }},
+      {{ suspects().loose }} à solta
+    </p>
+    <p class="debrief-line" [class.late]="late()">
+      Turno {{ round() }} de {{ deadline() }}@if (late()) { · atrasado}
+    </p>
+    @if (notes().length) {
+      <!-- caderneta de campo: o que cada suspeito disse no interrogatório -->
+      <p class="debrief-line"><strong>Caderneta de campo</strong></p>
+      <ul class="debrief-objectives" data-testid="field-notes">
+        @for (n of notes(); track n.id) {
+          <li class="objective">
+            <span class="tick" aria-hidden="true">{{ n.depth ? '↳' : '·' }}</span>
+            <span><b>{{ n.suspect }}:</b> {{ n.text }}<span class="primary-tag">{{ noteLabel[n.kind] }}</span></span>
+          </li>
+        }
+      </ul>
+    }
+    @if (stage() === 'confirm') {
+      @if (verdict() !== 'success') {
+        <p class="debrief-warn">Ainda falta objetivo principal: encerrar agora deixa a missão incompleta.</p>
+      }
+      <div class="debrief-actions">
+        <button type="button" class="paper debrief-btn" (click)="cancel.emit()" data-testid="debrief-cancel">
+          <span class="stencil">Continuar</span>
+          @if (cancelGlyph()) { <span class="pad-glyph" aria-hidden="true">{{ cancelGlyph() }}</span> }
+        </button>
+        <button type="button" class="paper debrief-btn primary" (click)="confirm.emit()" data-testid="debrief-confirm">
+          <span class="stencil">Encerrar</span>
+          @if (confirmGlyph()) { <span class="pad-glyph" aria-hidden="true">{{ confirmGlyph() }}</span> }
+        </button>
+      </div>
+    } @else {
+      <div class="debrief-verdict" data-testid="verdict">{{ verdictLabel[verdict()] }}</div>
+      <div class="debrief-actions">
+        <button type="button" class="paper debrief-btn" (click)="home.emit()">
+          <span class="stencil">Início</span>
+        </button>
+        <button type="button" class="paper debrief-btn primary" (click)="restart.emit()" data-testid="debrief-restart">
+          <span class="stencil">Jogar de novo</span>
+          @if (confirmGlyph()) { <span class="pad-glyph" aria-hidden="true">{{ confirmGlyph() }}</span> }
+        </button>
+      </div>
+    }
+  </article>
+</div>
