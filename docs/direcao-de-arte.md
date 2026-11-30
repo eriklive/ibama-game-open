@@ -1,11 +1,14 @@
 # Direção de arte dos personagens
 
-> Status: **em uso**. A primeira rodada (equipamento com volume) está em `tools/assets/lib/kit.mjs`
+> Status: **em uso**. Revisada em 30/11/2026: o elenco passa a ser do GEF, com visual militar. A primeira rodada (equipamento com volume) está em `tools/assets/lib/kit.mjs`
 > e nos personagens de `public/assets/characters/`. As próximas rodadas estão no fim.
 
 ## A ideia em uma frase
 
-**Uma versão cartoon de agentes de campo realistas, que não pareça barata.** As referências de
+**Uma versão cartoon de operadores táticos realistas, que não pareça barata.** A equipe jogável é
+do **GEF** (Grupo Especializado de Fiscalização do Ibama); no futuro vêm unidades do **BOPE** e da
+**PRF**. Visual militar é permitido: arma à mostra, balaclava, capacete balístico, postura de
+combate. As referências de
 agentes servem para saber *o que* o personagem veste e carrega. As referências estilizadas servem
 para saber *como* desenhar isso. Nunca copiamos uma nem outra: traduzimos.
 
@@ -32,11 +35,18 @@ O que tiramos dele:
 - **Valor antes de cor.** Os renders são quase monocromáticos e ainda assim legíveis, porque
   peças vizinhas têm tons diferentes (placa, bolsos e fitas em três cinzas).
 
+O que tiramos **também** (mudou: antes o visual militar era proibido):
+
+- **Armamento e postura.** Fuzil, carabina e pistola aparecem; a pose pode ser de combate
+  (falta a animação com arma, ver [Forças](#forças-e-unidades)). Balaclava e capacete balístico
+  entram no figurino. **Visão noturna** fica para depois, como peça de capacete.
+- **Identidade por unidade, não por desmilitarização.** O GEF se lê pelo camuflado de mata escuro,
+  pelo colete grafite com "IBAMA" amarelo e pela bandeira do Brasil. Cada unidade futura terá a
+  sua leitura (ver abaixo). Continua fora: caveiras, símbolos de violência e qualquer coisa que
+  glorifique matar.
+
 O que **não** tiramos:
 
-- **Militarização.** O Ibama é fiscalização ambiental, não tropa de assalto. Nada de balaclava
-  de caveira, visão noturna, fuzil na mão nem pose de combate. Arma, quando aparece, é a pistola
-  no coldre. A identidade vem do "IBAMA" amarelo, do verde-oliva e da bandeira do Brasil.
 - **Realismo de material.** Sem tecido com dobras finas, desgaste fotográfico nem mapas de
   normal: na escala do tabuleiro isso vira ruído.
 - **Proporções reais.** O corpo de 8 cabeças fica pequeno e magro visto de cima.
@@ -76,13 +86,34 @@ O que tiramos delas:
    realce somado nas quinas, que aparece até em peça preta).
 5. **Exagero de miniatura.** Pés, mãos e equipamento um pouco maiores que o real; detalhes
    finos (antena, cabo do PTT, cadarço) só se forem grossos o bastante para sobreviver de cima.
-6. **Cada personagem com uma marca.** Ana: coque e coldre. Bruno: boné com distintivo. Clara:
-   chapéu, colete cáqui e mochila. Kauã: urucum e colar. Inimigos com cor de ofício e uma cor de cabeça
+6. **Cada personagem com uma marca.** Helena: chapéu de selva e rosto à mostra (balaclava
+   abaixada). Davi: capacete cinza com óculos âmbar e balaclava inteira. Iara: boné preto com
+   distintivo amarelo, balaclava até o nariz e cabelo solto. (Ana, Bruno, Clara e Kauã saem do
+   elenco na troca para o GEF.) Inimigos com cor de ofício e uma cor de cabeça
    própria, para distinguir de cima: garimpeiro da bateia (chapéu de palha, regata, galocha
    preta), garimpeiro da pá (boné laranja, manga longa azul, lenço, galocha amarela) e piloto
    (boné azul-marinho, camisa clara com dragonas, óculos de aviador, headset).
 7. **Orçamento.** Até ~35 mil triângulos por personagem e um draw call para todo o equipamento
    (`KIT_DEBUG=1 node refit.mjs` mostra o custo de cada peça).
+
+## Forças e unidades
+
+| Unidade | Status | Leitura de cima | Figurino |
+|---|---|---|---|
+| **GEF** (Ibama) | elenco jogável: Helena, Davi e Iara | camuflado de mata escuro, colete grafite com IBAMA amarelo | `GEF_CAMO`, balaclava, capacete ou boné/chapéu, fuzil na bandoleira |
+| **BOPE** | futuro | a definir (preto) | — |
+| **PRF** | futuro | a definir | — |
+
+Decisões do GEF:
+
+- **Uniforme:** camuflado de mata quase preto, em quatro tons (`GEF_CAMO`, em `characters.mjs`),
+  com manchas grandes para não virar ruído de cima.
+- **Arma:** por ora só **postura** (+1 de intimidação). Ações com arma (ex.: "Cobrir" um colega na
+  porta) ficam para o futuro.
+- **Arma na mão:** hoje o fuzil fica na bandoleira, atravessado no peito (`rifle`, em
+  `lib/gear.mjs`), porque as animações são de mãos livres. A pose militar pede animações de parado
+  e corrida segurando a arma.
+- **Elenco:** os três compõem o grupo inicial e substituem Ana, Bruno e Clara.
 
 ## Onde isso está no código
 
@@ -99,6 +130,9 @@ O que tiramos delas:
 | Bolsos cargo | `cargoPockets` | idem |
 | Distintivo de bandeira no braço | `flagPatch` (Brasil) | idem |
 | Mochila | `backpack` | idem |
+| Balaclava (inteira, até o nariz ou abaixada) | `balaclava` no figurino | `tools/assets/lib/bake.mjs` |
+| Capacete balístico com óculos | `helmet` | `tools/assets/lib/gear.mjs` |
+| Fuzil/carabina na bandoleira (com ou sem luneta) | `rifle` | idem |
 | Luz pintada à mão | `Kit.paint` | idem |
 | Calça sem músculo aparente | `relaxLegs` | idem |
 

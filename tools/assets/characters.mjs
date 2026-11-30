@@ -159,6 +159,25 @@ export const CHARACTERS = [
     ],
   },
 
+  {
+    // comandante da equipe: chapéu de selva, rosto à mostra (balaclava abaixada), fone de rádio
+    id: 'helena',
+    from: 'ana',
+    body: 'Female',
+    skin: '#c58c66',
+    hair: { styles: ['Hair_Buns'], color: '#2a1a10' },
+    outfit: {
+      pants: { color: GEF_CAMO[0], pattern: 'camo', camo: GEF_CAMO, cargo: true },
+      boots: BOOTS,
+      shirt: { color: GEF_CAMO[0], pattern: 'camo', camo: GEF_CAMO, sleeve: 0.95 },
+      belt: '#141414',
+      vest: BLACK_VEST,
+      balaclava: { color: '#121314', cover: 'neck' },
+    },
+    gear: [['hat', { color: '#2a3322', band: '#141a10', brim: 0.07, drop: 0.024, crown: 0.012, flat: 0.84 }], ['rifle', { length: 0.54 }]],
+    kit: AGENT_KIT({ gloves: '#151618' }).concat([['headset', { color: '#1a1c1e', cup: '#26292c' }]]),
+  },
+
   // ------------------------------- inimigos -------------------------------
   {
     id: 'garimpeiro',
@@ -270,5 +289,5 @@ export const TEMPLATES = Object.fromEntries([
     ],
   },
   // agentes que também servem de molde (o GEF sai deles)
-  ...['bruno', 'clara'].map((id) => CHARACTERS.find((c) => c.id === id)),
+  ...['ana', 'bruno', 'clara'].map((id) => CHARACTERS.find((c) => c.id === id)),
 ].map((t) => [t.id, t]));

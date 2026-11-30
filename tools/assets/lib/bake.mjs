@@ -283,7 +283,7 @@ function layersOf(outfit) {
 
   if (o.balaclava) {
     // balaclava: cobre cabeça e pescoço. `cover: 'full'` deixa só a janela dos olhos;
-    // `cover: 'nose'` é o modelo puxado até o nariz (testa e olhos à mostra).
+    // `cover: 'nose'` é puxada até o nariz (testa e olhos à mostra); `cover: 'neck'`, abaixada no pescoço.
     const col = hex(o.balaclava.color);
     const full = (o.balaclava.cover ?? 'full') === 'full';
     L.push((c) => {
@@ -294,6 +294,9 @@ function layersOf(outfit) {
       if (full) {
         const win = band(ey - 0.013, ey + 0.015, c.y, 0.002) * (1 - smooth(0.058, 0.064, c.ax)) * face;
         m *= 1 - win;
+      } else if (o.balaclava.cover === 'neck') {
+        // abaixada: vira gola no pescoço
+        m *= 1 - smooth(ey - 0.108, ey - 0.1, c.y);
       } else {
         m *= 1 - smooth(ey - 0.04, ey - 0.032, c.y) * face;
       }
