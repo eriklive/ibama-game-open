@@ -717,8 +717,9 @@ estilo do Temple Run: o agente corre sempre no meio da pista.
      virar) a cena desacelera e uma **seta desenhada** mostra o arrasto, com o dedo deslizando e a
      tecla; pertinho do obstáculo (ou da curva) o **tempo para** até o gesto certo (o errado é
      ignorado nessa hora). Aprendido, fica guardado no navegador (`ibama.corrida.dicas`); o menu
-     **Tutoriais › Gestos da corrida** mostra as setas de novo. Em **toda curva** aparece também
-     uma seta na borda da tela, do lado dela, até virar.
+     **Tutoriais › Gestos da corrida** mostra as setas de novo.
+   - **Seta nas curvas** (Configurações › Acessibilidade, desligada por padrão): em toda curva, uma
+     seta piscando na borda da tela, do lado dela, até virar (`ibama.corrida.setaCurva`).
    - **O garimpeiro** também corre no meio e vira sempre. Em cada obstáculo ele rola **d20 + agilidade ≥ 8**; se falhar, tropeça e o agente ganha 1 hexágono.
    - **Correr!** (C, □) continua igual. A animação de corrida toca 1,575× a velocidade do clipe.
    - **Distância 0: agarrou.** Ele se rende, abalado.

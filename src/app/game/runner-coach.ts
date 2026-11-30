@@ -6,7 +6,8 @@
  *   dele, o tempo **para** até o jogador fazer o gesto certo (o errado é ignorado nessa hora).
  *   Feito o gesto, a dica some, a cena volta e aquele gesto fica marcado como aprendido (no
  *   navegador, `HINTS_KEY`).
- * - **Toda curva**, aprendida ou não: uma seta na borda da tela, do lado da curva, até virar.
+ * - **Toda curva** (opção de acessibilidade, `CURVE_ARROW_KEY`, desligada por padrão): uma seta
+ *   piscando na borda da tela, do lado da curva, até virar.
  */
 import type { Side } from './runner-path';
 import type { RunnerEvent } from './runner';
@@ -55,6 +56,28 @@ export function markHint(
   }
 }
 
+/** Chave no `localStorage` da seta nas curvas (acessibilidade): `'1'` ligada. */
+export const CURVE_ARROW_KEY = 'ibama.corrida.setaCurva';
+
+export function readCurveArrow(storage: Pick<Storage, 'getItem'> | null = safeStorage()): boolean {
+  try {
+    return storage?.getItem(CURVE_ARROW_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeCurveArrow(
+  on: boolean,
+  storage: Pick<Storage, 'setItem'> | null = safeStorage(),
+): void {
+  try {
+    storage?.setItem(CURVE_ARROW_KEY, on ? '1' : '0');
+  } catch {
+    // armazenamento bloqueado: vale só nesta sessão
+  }
+}
+
 /** Esquece os gestos aprendidos (o menu Tutoriais mostra as dicas de novo). */
 export function resetHints(storage: Pick<Storage, 'removeItem'> | null = safeStorage()): void {
   try {
@@ -92,6 +115,8 @@ export class RunnerCoach {
   constructor(
     private readonly seen: Set<HintKind>,
     private readonly learned: (kind: HintKind) => void = () => {},
+    /** Seta piscando na borda em toda curva (acessibilidade). */
+    private readonly curveArrow = false,
   ) {}
 
   /** Ensinando agora (a cena desacelera). */
@@ -101,7 +126,7 @@ export class RunnerCoach {
 
   view(): HintView | null {
     if (this.lesson) return { kind: this.lesson.kind, dir: this.lesson.dir, teach: true };
-    if (this.curve) return { kind: 'curva', dir: this.curve, teach: false };
+    if (this.curve && this.curveArrow) return { kind: 'curva', dir: this.curve, teach: false };
     return null;
   }
 

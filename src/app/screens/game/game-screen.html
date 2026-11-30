@@ -205,6 +205,12 @@
                 <span class="menu-item-arrow" aria-hidden="true">›</span>
               </button>
             </li>
+            <li>
+              <button type="button" class="menu-item" (click)="openMenuPage('accessibility')" data-testid="accessibility-toggle">
+                <span class="menu-item-label">Acessibilidade</span>
+                <span class="menu-item-arrow" aria-hidden="true">›</span>
+              </button>
+            </li>
           </ul>
         }
 
@@ -253,6 +259,18 @@
                 <span class="menu-item-hint">
                   @if (vibrationSupported) { Vibra ao rolar os dados } @else { Este aparelho ou navegador não vibra }
                 </span>
+              </span>
+            </label>
+          </div>
+        }
+
+        @case ('accessibility') {
+          <div class="menu-list">
+            <label class="menu-option" [class.checked]="curveArrow()" data-testid="curve-arrow">
+              <input type="checkbox" [checked]="curveArrow()" (change)="setCurveArrow($any($event.target).checked)" />
+              <span class="menu-item-text">
+                <span class="menu-item-label">Seta nas curvas</span>
+                <span class="menu-item-hint">Na perseguição, uma seta piscando na borda da tela mostra o lado de cada curva</span>
               </span>
             </label>
           </div>
