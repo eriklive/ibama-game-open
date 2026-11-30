@@ -1316,7 +1316,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     clearTimeout(this.noticeTimer);
     clearTimeout(this.speechTimer);
     clearInterval(this.lessonTicker);
-    removeEventListener('resize', this.onDoorResize);
     removeEventListener('resize', this.onInterrogationResize);
     removeEventListener('resize', this.onIntroResize);
     clearTimeout(this.doorCheckTimer);
@@ -2983,13 +2982,16 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- portas: menu e ações ----------
 
-  /** Largura das fichas da direita no menu da porta (igual ao CSS de `.door-sheet`). */
-  private doorPanelWidth(): number {
-    const w = this.canvasRef().nativeElement.clientWidth || innerWidth;
-    return (w <= 640 ? Math.min(205, w * 0.54) : Math.min(300, w * 0.4)) + 14;
-  }
+  /**
+   * Quanto as fichas da direita (porta, avião) tampam da tela, medido pela própria ficha
+   * (`ActionSheet.space`). A câmera se afasta metade disso; o aviso usa como `--door-w`.
+   */
+  protected readonly sheetSpace = signal(0);
 
-  private readonly onDoorResize = (): void => this.board?.setDoorFocusOffset(this.doorPanelWidth() / 2);
+  protected onSheetSpace(px: number): void {
+    this.sheetSpace.set(px);
+    this.board?.setDoorFocusOffset(px / 2);
+  }
 
   /** Abre o menu da porta: a câmera gira e aproxima, a HUD some e as fichas entram na direita. */
   protected openDoorMenu(door: Door | null = this.nearDoor()): void {
@@ -3003,8 +3005,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.board.setReachable([]);
     this.phase.set('door');
     this.doorKey.set(hexKey(door.hex));
-    this.board.focusDoor(door.hex, this.active().id, this.doorPanelWidth() / 2);
-    addEventListener('resize', this.onDoorResize);
+    this.board.focusDoor(door.hex, this.active().id, this.sheetSpace() / 2);
   }
 
   /** Fecha o menu da porta e volta ao movimento (ou passa a vez, sem movimento). */
@@ -3019,7 +3020,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.doorKey.set(null);
     this.notice.set(null);
     this.board?.releaseDoorFocus();
-    removeEventListener('resize', this.onDoorResize);
     this.afterMove();
   }
 
@@ -3271,7 +3271,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     } finally {
       if (rolls.length && !stale()) {
         board.focusBreakIn(null);
-        board.setDoorFocusOffset(this.doorPanelWidth() / 2);
+        // as fichas voltam e se medem de novo (`onSheetSpace`): a câmera volta a abrir espaço
         this.notice.set(null);
         this.breakInCine.set(false);
       }
@@ -3910,14 +3910,12 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.phase.set('plane');
     // o carimbo "Trancado" já está à vista: as perguntas sobre a chave passam a existir
     this.noteClue(lockedClue(this.planeState()));
-    this.board.focusSpot(plane.hexes, this.active().id, this.doorPanelWidth() / 2, 1.2);
-    addEventListener('resize', this.onDoorResize);
+    this.board.focusSpot(plane.hexes, this.active().id, this.sheetSpace() / 2, 1.2);
   }
 
   protected closePlaneMenu(): void {
     if (this.phase() !== 'plane') return;
     this.board?.releaseDoorFocus();
-    removeEventListener('resize', this.onDoorResize);
     this.planeNote.set(null);
     this.afterMove();
   }
@@ -3980,7 +3978,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (this.phase() !== 'plane') return;
     this.planeBurn.set(true);
     this.board?.releaseDoorFocus();
-    removeEventListener('resize', this.onDoorResize);
     this.planeNote.set(null);
     this.phase.set('moving-choice');
     this.startBurn();
@@ -4017,7 +4014,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (!canEnterPlane(this.planeState(), this.burned().has(plane.id))) return;
     const epoch = this.epoch;
     board.releaseDoorFocus();
-    removeEventListener('resize', this.onDoorResize);
     this.planeNote.set(null);
     this.cabinEvent({ type: 'enter', agent: id });
     this.phase.set('cabin');

@@ -1,4 +1,4 @@
-import { Component, input, output } from '@angular/core';
+import { Component, DestroyRef, ElementRef, afterNextRender, inject, input, output } from '@angular/core';
 import { PadAction } from '../../game/gamepad';
 
 /** Uma ficha de ação (uma linha do menu). */
@@ -38,7 +38,8 @@ const TILTS = ['-1deg', '.8deg', '-.6deg', '.5deg', '-.8deg'];
 /**
  * Fichas de ação na direita da tela (menu da porta, menu do avião): o título na fita, um carimbo
  * de estado, as fichas (com d20, cadeado e custo) e o **Voltar** vermelho. Onde fica na tela é da
- * tela do jogo; o aviso, quando há, entra por `<ng-content>` embaixo das fichas.
+ * tela do jogo (que lê o espaço ocupado em `(space)`); o aviso, quando há, entra por
+ * `<ng-content>` embaixo das fichas.
  */
 @Component({
   selector: 'app-action-sheet',
@@ -62,6 +63,25 @@ export class ActionSheet {
 
   readonly pick = output<string>();
   readonly back = output<void>();
+  /**
+   * Quanto a ficha tampa da direita da tela, em px (largura + margem): sai ao aparecer e a cada
+   * mudança de tamanho. A tela usa para afastar a câmera e o aviso, sem repetir o CSS.
+   */
+  readonly space = output<number>();
 
   protected readonly tilts = TILTS;
+
+  constructor() {
+    const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+    const destroyRef = inject(DestroyRef);
+    const measure = () => {
+      const parent = host.offsetParent as HTMLElement | null;
+      if (parent) this.space.emit(Math.max(0, parent.clientWidth - host.offsetLeft));
+    };
+    afterNextRender(() => {
+      const observer = new ResizeObserver(measure);
+      observer.observe(host);
+      destroyRef.onDestroy(() => observer.disconnect());
+    });
+  }
 }

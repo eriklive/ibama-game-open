@@ -529,7 +529,8 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
 .door-btn .stencil { font-size: 13px; }
 .door-btn .typed { font-size: 9px; }
 
-/* menu da porta: a papelada da HUD sai de cena; as ações entram como fichas na direita */
+/* menu da porta: a papelada da HUD sai de cena; as ações entram como fichas na direita
+   (`--door-w`: o espaço que as fichas ocupam, medido por elas mesmas; ver `onSheetSpace`) */
 .game.rolling .goal { visibility: hidden; }
 .game:is(.door-focus, .chase-mode) :is(.corner, .goal, .left, .actions, .end-op) { opacity: 0; pointer-events: none; }
 .game.door-focus .telegram {
@@ -562,7 +563,6 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
   .game.break-in-cine .checks { transform: translateX(-50%) scale(1.05); }
 }
 
-.game { --door-w: calc(min(300px, 40vw) + 14px); }
 /* fichas de ação na direita (menu da porta e do avião; o visual é de ui/action-sheet) */
 .action-sheet { position: absolute; z-index: 4; top: 0; bottom: 0; right: calc(14px + var(--safe-right)); }
 /* aviso do menu da porta: um bilhete logo abaixo das fichas (fica até sair do menu) */
@@ -575,9 +575,6 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
 }
 .door-notice.alert { color: var(--red); outline: 3px solid var(--red); outline-offset: -6px; padding: 12px 14px; }
 
-@media (max-width: 640px) {
-  .game { --door-w: calc(min(205px, 54vw) + 14px); }
-}
 @media (prefers-reduced-motion: reduce) {
   .door-notice, .door-btn, .photo.hero, .photo.hero .photo-img, .end-turn { animation: none; }
 }
