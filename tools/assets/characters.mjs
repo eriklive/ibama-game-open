@@ -18,6 +18,8 @@ const OLIVE = '#7d8856';
 const OLIVE_DARK = '#525c3c';
 const BLACK_VEST = { color: '#1a1c1e', text: 'IBAMA', textColor: '#f5c400' };
 const BOOTS = { color: '#2a2422' };
+// camuflado do GEF: mata escura, manchas grandes e poucos tons
+const GEF_CAMO = ['#2a3322', '#171e12', '#38331f', '#0f130c'];
 
 // kit tático dos agentes de campo: colete de placas preto com IBAMA amarelo nas costas
 const AGENT_KIT = ({ holster = true, gloves = '#1f2124' } = {}) => [
@@ -107,6 +109,54 @@ export const CHARACTERS = [
     },
     gear: [['necklace', { colors: ['#c8281e', '#f4efe2', '#1a1a1a', '#f4efe2', '#e0a81c', '#f4efe2'] }]],
     kit: AGENT_KIT({ gloves: '#2a2620' }),
+  },
+
+  // --------------------------------- GEF ---------------------------------
+  // Grupo Especializado de Fiscalização: camuflado escuro, balaclava e fuzil na bandoleira.
+  {
+    // especialista em entrada: capacete com óculos, balaclava inteira, carabina
+    id: 'davi',
+    from: 'bruno',
+    body: 'Male',
+    skin: '#7a4e36',
+    dropHair: ['Hair_Beard'],
+    outfit: {
+      pants: { color: GEF_CAMO[0], pattern: 'camo', camo: GEF_CAMO, cargo: true },
+      boots: BOOTS,
+      shirt: { color: GEF_CAMO[0], pattern: 'camo', camo: GEF_CAMO, sleeve: 0.95 },
+      belt: '#141414',
+      vest: BLACK_VEST,
+      balaclava: { color: '#121314', cover: 'full' },
+    },
+    gear: [['helmet', { color: '#3f454a' }], ['rifle', { length: 0.56 }]],
+    kit: AGENT_KIT({ gloves: '#151618' }).concat([['backpack', { color: '#1d2218', roll: '#2b3122' }]]),
+  },
+  {
+    // batedora: boné, balaclava até o nariz, fuzil com luneta, kit leve
+    id: 'iara',
+    from: 'clara',
+    body: 'Female',
+    skin: '#9a6646',
+    hair: { styles: ['Hair_Long'], color: '#120e0c' },
+    outfit: {
+      pants: { color: GEF_CAMO[0], pattern: 'camo', camo: GEF_CAMO, cargo: true },
+      boots: { color: '#3a2a1e' },
+      shirt: { color: GEF_CAMO[0], pattern: 'camo', camo: GEF_CAMO, sleeve: 0.95 },
+      belt: '#141414',
+      vest: BLACK_VEST,
+      balaclava: { color: '#1c2216', cover: 'nose' },
+    },
+    gear: [['cap', { color: '#16190f', patch: '#f5c400' }], ['rifle', { scope: true, length: 0.7, side: -1 }]],
+    kit: [
+      ['plateCarrier', { style: 'vest', color: '#2a2e33', textColor: '#f5c400', pouchColor: '#3d434a', pouches: 2 }],
+      ['radio', { side: 'r' }],
+      ['belt', { pouchCount: 1 }],
+      ['holster'],
+      ['gloves', { color: '#1f2124' }],
+      ['boots', { color: '#3a2a1e', sole: '#17110c', cuff: '#4a3628' }],
+      ['cargoPockets', { color: GEF_CAMO[1] }],
+      ['flagPatch'],
+    ],
   },
 
   // ------------------------------- inimigos -------------------------------
@@ -219,4 +269,6 @@ export const TEMPLATES = Object.fromEntries([
       ['cargoPockets', { color: '#4d5a36' }],
     ],
   },
+  // agentes que também servem de molde (o GEF sai deles)
+  ...['bruno', 'clara'].map((id) => CHARACTERS.find((c) => c.id === id)),
 ].map((t) => [t.id, t]));
