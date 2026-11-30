@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LANE_WIDTH, S3, SIGN_OFFSET, TRACK_HALF, buildPath, cornerSigns, nearestOnPath, pathLength, pathPose, pathTurns, straightPose, turnSide } from './runner-path';
+import { LANE_WIDTH, S3, buildPath, nearestOnPath, pathLength, pathPose, pathTurns, straightPose, turnSide } from './runner-path';
 
 // norte é −z: sobe 10√3, vira à esquerda (oeste) 12, vira à direita (norte) 6√3
 const path = buildPath([
@@ -48,18 +48,5 @@ describe('runner-path', () => {
     expect(p.x).toBeCloseTo(0);
     expect(p.z).toBeCloseTo(-10.5 * S3);
     expect(p.yaw).toBeCloseTo(pathPose(path, 2).yaw);
-  });
-});
-
-describe('cornerSigns: as placas das curvas', () => {
-  it('uma por esquina, em frente dela (fora da pista), com a seta do lado da curva', () => {
-    // norte (−z) e depois oeste (−x): curva à esquerda
-    const path = buildPath([{ x: 0, z: 0 }, { x: 0, z: -20 }, { x: -20, z: -20 }]);
-    const [sign, ...rest] = cornerSigns(path);
-    expect(rest).toEqual([]);
-    expect(sign.side).toBe('esquerda');
-    expect(sign.x).toBeCloseTo(0);
-    expect(sign.z).toBeCloseTo(-20 - SIGN_OFFSET);
-    expect(SIGN_OFFSET).toBeGreaterThan(TRACK_HALF);
   });
 });

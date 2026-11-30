@@ -161,24 +161,3 @@ export function nearestOnPath(segs: readonly Segment[], x: number, z: number): {
   });
   return best;
 }
-
-/** Placa de curva: onde fica (mundo), para onde olha (yaw de quem chega) e o lado da seta. */
-export interface CornerSign extends Point {
-  /** Direção de quem chega (yaw: `atan2(dx, dz)`). */
-  yaw: number;
-  side: Side;
-}
-
-/** Quanto (mundo) depois da esquina, em frente, fica a placa: fora da pista, onde bate quem não vira. */
-export const SIGN_OFFSET = TRACK_HALF + 1.4;
-
-/** As placas das esquinas: uma por curva, do outro lado dela, de frente para quem chega. */
-export function cornerSigns(segs: readonly Segment[]): CornerSign[] {
-  const out: CornerSign[] = [];
-  for (let i = 0; i + 1 < segs.length; i++) {
-    const a = segs[i];
-    const b = segs[i + 1];
-    out.push({ x: b.x + a.dx * SIGN_OFFSET, z: b.z + a.dz * SIGN_OFFSET, yaw: Math.atan2(a.dx, a.dz), side: turnSide(a, b) });
-  }
-  return out;
-}

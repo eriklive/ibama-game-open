@@ -23,7 +23,7 @@ import { CoverKind } from './scenery';
 import { HexCoord, hexDistance, hexKey, hexToWorld } from './hex';
 import { MODELS } from './character-model';
 import { RUNNER_RULES, type RunnerMove, type TrackObstacle } from './runner';
-import { Point, S3, Segment, TRACK_HALF, buildPath, cornerSigns, nearestOnPath, pathLength, pathPose, pathTurns } from './runner-path';
+import { Point, S3, Segment, TRACK_HALF, buildPath, nearestOnPath, pathLength, pathPose, pathTurns } from './runner-path';
 
 /**
  * Fileiras a mais no norte do mapa (a mata ganhou um segundo zigue-zague, com mais 4 curvas, para
@@ -134,9 +134,6 @@ function buildRaceMap(spec: MapSpec): RaceMap {
   // as esquinas ganham uma clareira: a câmera gira por fora delas e não pode passar dentro de copa
   const corners = pathTurns(path);
   const nearCorner = (x: number, z: number) => corners.some((t) => Math.hypot(x - t.x, z - t.z) <= CORNER_CLEARING);
-  // a placa da curva (`runner-props`) fica à vista: nada de caixa na frente dela
-  const signs = cornerSigns(path);
-  const nearSign = (x: number, z: number) => signs.some((g) => Math.hypot(x - g.x, z - g.z) <= 2.2);
   const rows: string[][] = [];
   const planeHexes: HexCoord[] = [];
   const corridor: (HexCoord & { kind: CoverKind })[] = [];
@@ -159,7 +156,7 @@ function buildRaceMap(spec: MapSpec): RaceMap {
         } else if (plane && Math.abs(p.x - plane.x) <= 1.6 && p.z >= plane.z - 7.5 && p.z <= plane.z + 4.4) {
           ch = 'A';
           planeHexes.push({ col: c, row: r });
-        } else if (hg.corridor && !onTrack && near.dist <= TRACK_HALF + 1.9 && !nearPlane(p.x, p.z) && !nearSign(p.x, p.z) && r < hg.rows[1] - 1) {
+        } else if (hg.corridor && !onTrack && near.dist <= TRACK_HALF + 1.9 && !nearPlane(p.x, p.z) && r < hg.rows[1] - 1) {
           // corredor: uma parede de caixas colada nas três faixas
           corridor.push({ col: c, row: r, kind: hash(c, r, 3) < 0.5 ? 'boxes' : 'crates' });
         }

@@ -687,8 +687,6 @@ estilo do Temple Run: o agente corre sempre no meio da pista.
    tora ou a carga vai para o lado.
    - A trilha é de **terra do começo ao fim**: na mata, o gramado em volta e a clareira das esquinas
      são outro chão, e dá para ver para que lado ela segue. Dentro do hangar, ela é o **piso cinza**.
-   - Em cada esquina há uma **placa amarela com a seta** do lado da curva, do outro lado dela, de
-     frente para quem chega (`cornerSigns`; o corredor de caixas abre espaço para ela).
    - Dentro do hangar, a pista é um corredor entre duas paredes de caixas.
    - O avião, pousado de barriga, fica colado na pista e a asa (a 1,57 m) passa por cima do meio
      dela: é preciso deslizar.
