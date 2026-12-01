@@ -12,6 +12,7 @@ import {
 import { ActivatedRoute, Router } from '@angular/router';
 import { Rng, rollDice, rollDie, sum } from '../../game/dice';
 import {
+  FieldNoteData,
   GameAction,
   GameState,
   Sighting,
@@ -74,14 +75,15 @@ import { zoneAt } from '../../game/audio/ambience';
 import { surfaceAt } from '../../game/audio/footsteps';
 import { STRIKE_BEATS, STRIKE_SECONDS } from '../../game/audio/sounds';
 import { MatchFx, MatchStage } from '../../ui/match-fx/match-fx';
-import { PadAction, PadButton, PadState, Stick, deadzone, glyphFor, neighborToward } from '../../game/gamepad';
+import { PadAction, PadState, Stick, deadzone, glyphFor, neighborToward } from '../../game/gamepad';
 import { GamepadService } from '../../game/gamepad.service';
+import { InputAction, InputCmd, nativeConfirm, pressed, sideways, upDown } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import { MainButton } from '../../ui/main-button';
 import { D4 } from '../../ui/dice/d4';
-import { D20 } from '../../ui/dice/d20';
 import { TalkButton } from '../../ui/interrogation/talk-button';
 import { InterrogationPanel, InterrogationView } from '../../ui/interrogation/interrogation-panel';
-import { RENDER_PROFILES, RenderMode, RenderSettings } from '../../game/render-settings';
+import { RENDER_PROFILES, RenderSettings } from '../../game/render-settings';
 import {
   APPROACH_RULES,
   ENEMY_RULES,
@@ -101,13 +103,14 @@ import {
   BreakInRoll,
   DOOR_REACTIONS,
   DOOR_RULES,
+  DOOR_STATE_LABEL,
   Door,
   DoorAction,
-  doorChance,
+  DoorOption,
+  doorMenuOptions,
   doorNeed,
   isOpen,
   nextToDoor,
-  rollsDie,
   spawnDoors,
 } from '../../game/door';
 import { BREAK_IN_SCENE, breakInVerdict } from '../../game/break-in-scene';
@@ -137,9 +140,13 @@ import {
 import { MissionProgress, Verdict, canEndMission, missionVerdict, objectiveState, visibleObjectives } from '../../game/mission';
 import { IntroTarget, STRUCTURE_TOP, introTargets } from '../../game/mission-intro';
 import { IntroMark, MissionIntro } from '../../ui/mission-intro/mission-intro';
-import { LESSONS, LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../game/tactical-board';
-import { HintView, RunnerCoach, markHint, readCurveArrow, readHints, resetHints, writeCurveArrow } from '../../game/runner-coach';
+import { LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../game/tactical-board';
+import { HintView, RunnerCoach, markHint, readCurveArrow, readHints } from '../../game/runner-coach';
 import { TacticalBoard } from '../../ui/tactical-board/tactical-board';
+import { PauseMenu, RenderStats } from '../../ui/pause-menu/pause-menu';
+import { Debrief, DebriefSuspects } from '../../ui/debrief/debrief';
+import { CheckCards, CheckSide, CheckView } from '../../ui/check-cards/check-cards';
+import { ActionSheet, SheetNotice, SheetOption, SheetState } from '../../ui/action-sheet/action-sheet';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
   GROUP_RULES,
@@ -154,14 +161,13 @@ import { ApproachTablet, TabletReport } from '../../ui/approach-tablet/approach-
 import { HexCoord, hexDistance, hexKey, hexToWorld, hexesInRange, pathTo, reachableHexes, rectArea, sameHex } from '../../game/hex';
 import { CHARACTERS, Character, GameMap, HexRect, MOVE_DICE, blockedHexes, findMap, lowCoverHexes, playArea } from '../../game/maps';
 import { RosterService } from '../../game/roster.service';
-import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState, savedAtLabel } from '../../game/save-game';
-import { TEST_CASES, TestCase, findTestCase } from '../../game/test-cases';
+import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState, restoreCore } from '../../game/save-game';
+import { TestCase, findTestCase } from '../../game/test-cases';
 import {
   Clues,
   DialogueMemory,
   EMPTY_MEMORY,
   INTERROGATION_RULES,
-  NoteKind,
   PoolUsage,
   dialogueOptions,
   hasDialogue,
@@ -192,16 +198,6 @@ const SLOW_GRACE_MS = 300;
  */
 type Phase = 'rolling' | 'moving-choice' | 'walking' | 'checking' | 'door' | 'plane' | 'cabin' | 'interrogating' | 'ending' | 'chase' | 'enemy' | 'over';
 
-/** Anotação da caderneta de campo (vai para o relatório da operação). */
-export interface FieldNote {
-  id: number;
-  suspect: string;
-  text: string;
-  kind: NoteKind;
-  /** 0 pergunta, 1 réplica, 2 tréplica. */
-  depth: number;
-}
-
 /**
  * Zoom num móvel já percebido (o quadro de chaves, o armário de um esconderijo): a câmera fica
  * de frente para ele, a peça (a chave do avião, a arma) aparece destacada e se pega tocando nela.
@@ -225,92 +221,8 @@ interface PropView {
   note: string | null;
 }
 
-/** Teste de d20 mostrado na ficha da lateral. */
-interface CheckView {
-  /** Um por teste: um teste novo recria a ficha (e relança o dado). */
-  id: number;
-  /** Título da ficha ("Percepção", "Arrombar"…). */
-  kicker: string;
-  who: string;
-  /** O que precisa tirar ("precisa de mais que 6", "precisa de 12 ou mais"). */
-  need: string;
-  /** Carimbo de quando passa e de quando não passa. */
-  passText: string;
-  failText: string;
-  /** Face já sorteada (portas): o dado cai nela, em `duration` ms (a hora do impacto do chute). */
-  value?: number;
-  duration?: number;
-  /** Resultado final; `null` enquanto rola. */
-  result: number | null;
-  pass: boolean | null;
-  /** O resultado já foi visto e o jogo espera o **Continuar**. */
-  waiting?: boolean;
-  /** Texto do botão que fecha a ficha (padrão: "Continuar"). */
-  confirmText?: string;
-  /** De quem é o dado: o do garimpeiro é vermelho e fica à direita das fichas da equipe. */
-  side: CheckSide;
-}
-
-/** Páginas do menu de pausa (cada uma é uma lista nova). */
-type MenuPage = 'root' | 'saves' | 'settings' | 'performance' | 'sound' | 'vibration' | 'accessibility' | 'tutorials' | 'debug' | 'test-cases';
-/** "Voltar" de cada página; a raiz não tem pai (fecha o menu). */
-const MENU_PARENT: Record<MenuPage, MenuPage | null> = {
-  root: null,
-  saves: 'root',
-  settings: 'root',
-  performance: 'settings',
-  sound: 'settings',
-  vibration: 'settings',
-  accessibility: 'settings',
-  tutorials: 'root',
-  debug: 'root',
-  'test-cases': 'debug',
-};
-const MENU_TITLES: Record<MenuPage, string> = {
-  root: 'Pausa',
-  saves: 'Saves',
-  settings: 'Configurações',
-  performance: 'Performance',
-  sound: 'Sons',
-  vibration: 'Vibração',
-  accessibility: 'Acessibilidade',
-  tutorials: 'Tutoriais',
-  debug: 'Debug',
-  'test-cases': 'Casos de teste',
-};
-
-type CheckSide = 'team' | 'enemy';
-
 /** O que quem rola informa (o resto da ficha é montado por `rollD20`). */
 type CheckAsk = Pick<CheckView, 'kicker' | 'who' | 'need' | 'passText' | 'failText' | 'value' | 'duration'> & { side?: CheckSide };
-
-/** Uma linha do menu da porta (as fichas da direita). */
-interface DoorOption {
-  action: DoorAction;
-  name: string;
-  /** Valor no d20 (`Infinity` = rola e nunca passa); `0` sem rolagem; `null` não dá. */
-  need: number | null;
-  rolls: boolean;
-  /** Linha de baixo: o que precisa e o porquê. */
-  note: string;
-  tone: 'need' | 'free' | 'never';
-  /** Movimento gasto ("1 mov."). */
-  cost?: string;
-  disabled: boolean;
-  /** Bloqueada por ora (porta trancada): continua tocável para dar o aviso, mas aparece com cadeado. */
-  locked?: boolean;
-  label: string;
-}
-
-/** Carimbo de cada tipo de anotação na caderneta. */
-const NOTE_LABEL: Record<NoteKind, string> = { declarou: 'declarou', sinal: 'sinal', confessou: 'confessou' };
-
-const DOOR_STATE_LABEL: Record<Door['state'], string> = {
-  aberta: 'Aberta',
-  encostada: 'Encostada',
-  trancada: 'Trancada',
-  bloqueada: 'Bloqueada',
-};
 
 /** "Fulano", "Fulano e Beltrano", "Fulano, Beltrano e Sicrano". */
 const namesOf = (es: readonly EnemyState[]): string => {
@@ -320,16 +232,32 @@ const namesOf = (es: readonly EnemyState[]): string => {
 
 /** A equipe inteira, junta (como a partida começa). */
 
-/** Teclas do Modo Corrida. */
-const RUNNER_KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
-  ArrowLeft: 'left', a: 'left', A: 'left',
-  ArrowRight: 'right', d: 'right', D: 'right',
-  ArrowUp: 'up', w: 'up', W: 'up', ' ': 'up',
-  ArrowDown: 'down', s: 'down', S: 'down',
-};
-
 /** Quanto a câmera fecha no agente e no alvo enquanto o fósforo cobre a tela (1 = o quadro normal). */
 const MATCH_CLOSE = 0.5;
+
+/** Botão do controle de cada ação da porta (✕ arromba, □ destranca, △ abre). */
+const DOOR_BUTTON: Record<DoorAction, PadAction> = { arrombar: 'confirm', pick: 'approach', abrir: 'endTurn' };
+
+/** Cor do carimbo de cada estado da porta. */
+const DOOR_STATE_TONE: Record<Door['state'], SheetState['tone']> = {
+  aberta: 'ok',
+  encostada: 'neutral',
+  trancada: 'alert',
+  bloqueada: 'blocked',
+};
+
+/** Uma camada da entrada (ver `GameScreen.inputLayers`). */
+interface InputLayer {
+  /** Para quem lê (e para depurar). */
+  name: string;
+  active(): boolean;
+  /** Usou o comando? */
+  handle(cmd: InputCmd): boolean;
+  /** Segura tudo enquanto ativa (o que ela não usa não passa para as camadas de baixo). */
+  modal?: boolean;
+  /** Responde ao Enter/Espaço mesmo com um botão em foco. */
+  ownsEnter?: boolean;
+}
 
 const reducedMotion = (): boolean =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -355,10 +283,10 @@ interface TapTarget {
 
 @Component({
   selector: 'app-game-screen',
-  imports: [MainButton, D4, D20, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
+  imports: [PauseMenu, Debrief, CheckCards, ActionSheet, MainButton, D4, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
   templateUrl: './game-screen.html',
-  styleUrl: './game-screen.css',
-  host: { '(document:keydown)': 'onKey($event)', '(window:resize)': 'onViewResize()' },
+  styleUrls: ['../../ui/hud/hud-base.css', './game-screen.css'],
+  host: { '(window:resize)': 'onViewResize()' },
 })
 export class GameScreen implements AfterViewInit, OnDestroy {
   private readonly router = inject(Router);
@@ -370,9 +298,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private readonly sound = inject(Sound);
   /** Saves da sessão: o automático (começo de cada vez) e os slots do menu. */
   private readonly saves = inject(SaveGames);
-  private stopPad?: () => void;
   private readonly canvasRef = viewChild.required<ElementRef<HTMLCanvasElement>>('board');
-  private readonly tacticalBoard = viewChild(TacticalBoard);
   private board?: HexBoard;
   private timers: ReturnType<typeof setTimeout>[] = [];
   /** Quantos seguram o slow da perseguição agora (decisões e rolagens); > 0: tudo desacelera. */
@@ -451,7 +377,17 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    */
   private enemyView: Pick<EnemyState, 'id' | 'hex' | 'facing' | 'status'> | null = null;
   /** Último acontecimento com inimigos (avistou, correu, fugiu…), mostrado num aviso. */
-  protected readonly notice = signal<{ text: string; tone: 'alert' | 'info' } | null>(null);
+  protected readonly notice = signal<SheetNotice | null>(null);
+  /**
+   * Onde o aviso aparece: no menu da porta, embaixo das fichas; fora dele (e na cena de quem
+   * reage ao arrombamento, quando as fichas saem), no telegrama do topo.
+   */
+  protected readonly noticeSlot = computed(() => (this.phase() === 'door' && !this.breakInCine() ? 'sheet' : 'telegram'));
+  /**
+   * No menu da porta (fichas ou cena do arrombamento) o aviso fica até sair dele ou até o
+   * Confirmar da cena (quem limpa é `closeDoorMenu` e o fim da cena); fora, some sozinho.
+   */
+  private readonly noticeHolds = computed(() => this.phase() === 'door');
   private noticeTimer?: ReturnType<typeof setTimeout>;
 
   /** Controle conectado (DualShock 4 ou outro): troca os textos de toque pelos botões. */
@@ -461,133 +397,42 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Legenda dos botões do controle (Options mostra/esconde). */
   protected readonly padHelp = signal(false);
 
-  /** Menu (modo de renderização e números do carregamento). */
+  /** Menu de pausa (ver `ui/pause-menu`). */
   protected readonly menuOpen = signal(false);
   protected readonly renderMode = this.renderSettings.mode;
-  protected readonly renderProfiles = Object.values(RENDER_PROFILES);
-  protected readonly renderStats = signal<ReturnType<HexBoard['renderStats']> | null>(null);
-  private statsTicker?: ReturnType<typeof setInterval>;
-
-  /** Casos de teste (situações prontas, ver `test-cases.ts`), em Debug › Casos de teste. */
-  protected readonly testCases = TEST_CASES;
-  /**
-   * Página aberta no menu de pausa: cada item abre uma lista nova (como no menu de um jogo) e
-   * "Voltar" sobe um nível (ver `MENU_PARENT`); na raiz, fecha o menu.
-   */
-  protected readonly menuPage = signal<MenuPage>('root');
-  protected readonly menuTitle = computed(() => MENU_TITLES[this.menuPage()]);
-  /** Acima do título: a página de onde se veio (na raiz, a operação). */
-  protected readonly menuKicker = computed(() => {
-    const parent = MENU_PARENT[this.menuPage()];
-    return parent ? MENU_TITLES[parent] : `Op. ${this.map?.name ?? ''}`;
-  });
-  protected readonly savesSupported = this.saves.supported;
-  protected readonly saveList = computed(() => this.saves.summaries());
-  protected readonly savedAtLabel = savedAtLabel;
-  /** Slot cheio tocado uma vez em "Salvar": o segundo toque sobrescreve. */
-  protected readonly overwriteArmed = signal<number | null>(null);
-  /** "Novo jogo" tocado uma vez: o segundo toque apaga o automático e volta ao início. */
-  protected readonly newGameArmed = signal(false);
-  /** "Voltar ao menu principal" tocado uma vez: o segundo toque sai da partida. */
-  protected readonly quitArmed = signal(false);
+  /** Números do carregamento, para a página Performance do menu. */
+  protected readonly renderStatsSource = (): RenderStats | null => this.board?.renderStats() ?? null;
 
   protected toggleMenu(): void {
     this.menuOpen.update((v) => !v);
-    this.menuPage.set('root');
-    this.disarmMenu();
-    clearInterval(this.statsTicker);
-    if (this.menuOpen()) {
-      const tick = () => this.renderStats.set(this.board?.renderStats() ?? null);
-      tick();
-      this.statsTicker = setInterval(tick, 250);
-    }
   }
 
-  private closeMenu(): void {
-    if (this.menuOpen()) this.toggleMenu();
+  protected closeMenu(): void {
+    this.menuOpen.set(false);
   }
 
-  private disarmMenu(): void {
-    this.overwriteArmed.set(null);
-    this.newGameArmed.set(false);
-    this.quitArmed.set(false);
-  }
-
-  /** Abre uma página do menu (um item com ›). */
-  protected openMenuPage(page: MenuPage): void {
-    this.disarmMenu();
-    if (page === 'tutorials') this.hintsReset.set(false);
-    this.menuPage.set(page);
-    this.sound.play('ui.hex');
-    this.focusMenu();
-  }
-
-  /** "Voltar" do menu: sobe um nível; na raiz, volta ao jogo. */
-  protected menuBack(): void {
-    const parent = MENU_PARENT[this.menuPage()];
-    if (!parent) {
-      this.closeMenu();
-      return;
-    }
-    this.disarmMenu();
-    this.menuPage.set(parent);
-    this.focusMenu();
-  }
-
-  /** Põe o foco no primeiro item da página nova (teclado e leitor de tela seguem a lista). */
-  private focusMenu(): void {
-    setTimeout(() => document.querySelector<HTMLElement>('#game-menu .menu-list button, #game-menu .menu-list input')?.focus());
-  }
-
-  /** Controle: passa o foco para o item de cima/baixo do menu (dá a volta nas pontas). */
-  private stepMenuFocus(step: 1 | -1): void {
-    const items = [...document.querySelectorAll<HTMLElement>('#game-menu button:not(:disabled), #game-menu input:not(:disabled)')];
-    if (!items.length) return;
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    items[i < 0 ? (step > 0 ? 0 : items.length - 1) : (i + step + items.length) % items.length].focus();
-  }
-
-  /** Sai da partida para a tela inicial (o automático fica: "Continuar" volta aqui). */
+  /** Menu: sai da partida para a tela inicial (o automático fica: "Continuar" volta aqui). */
   protected quitToMainMenu(): void {
-    if (!this.quitArmed()) {
-      this.quitArmed.set(true);
-      return;
-    }
     this.closeMenu();
     this.router.navigate(['/']);
   }
 
-  protected setRenderMode(mode: RenderMode): void {
-    this.renderSettings.set(mode);
-  }
-
-  /** Vibração na rolagem dos dados (celular); liga/desliga no menu. */
-  protected readonly vibrationSupported = this.haptics.supported;
-  protected readonly vibration = this.haptics.enabled;
-  protected readonly soundSupported = this.sound.supported;
-  protected readonly soundOn = this.sound.enabled;
-  protected setSound(on: boolean): void {
-    this.sound.setEnabled(on);
-    if (on) this.sound.play('ui.confirmar');
-  }
   /** Acessibilidade: seta piscando na borda da tela em toda curva do Modo Corrida. */
   protected readonly curveArrow = signal(readCurveArrow());
-  protected setCurveArrow(on: boolean): void {
-    this.curveArrow.set(on);
-    writeCurveArrow(on);
-  }
-  protected setVibration(on: boolean): void {
-    this.haptics.setEnabled(on);
-    if (on) this.haptics.vibrate(SETTLE_PATTERN);
-  }
 
   constructor() {
+    // a partida ouve a entrada pelo `InputService` enquanto está na tela (ver `inputLayers`)
+    inputScope({
+      name: 'partida',
+      level: 'screen',
+      ownsEnter: true,
+      handle: (cmd) => this.handleInput(cmd),
+      frame: (dt, state) => this.padFrame(dt, state),
+    });
     // resultado na tela: o foco vai para "Confirmar" (Enter/Espaço fecham)
     effect(() => this.rollConfirmBtn()?.nativeElement.focus({ preventScroll: true }));
     // zoom num móvel: o foco vai para "Fechar" (Esc também fecha)
     effect(() => this.propCloseBtn()?.nativeElement.focus({ preventScroll: true }));
-    // ficha do d20: o foco vai para "Continuar" (o tablet do auto de abordagem foca a própria tecla)
-    effect(() => this.checkCloseBtn()?.nativeElement.focus({ preventScroll: true }));
     // troca de modo no menu: o tabuleiro remonta o mundo em segundo plano
     effect(() => {
       const mode = this.renderMode();
@@ -763,10 +608,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Fuga da voz de prisão que roda quando o auto de abordagem fecha (ver `approachFlight`). */
   /** Voz de prisão pendente: quem abordou, o alcance do grito dele (só quem está nele vai de reforço) e quem foge. */
   private flight: { agentId: string; escort: ArrestEscort; enemies: string[] } | null = null;
-  /** Já correram nesta rodada (fugiram na hora da abordagem): no turno inimigo, não correm de novo. */
-  private readonly ranThisRound = new Set<string>();
-  /** Agarrados na fuga da abordagem: ficam abalados até o fim do turno inimigo seguinte. */
-  private readonly caughtThisRound = new Set<string>();
   /** Placar da perseguição em curso: distância e quanto da rota dele já foi. */
   protected readonly chaseHud = signal<ChaseHud | null>(null);
   /** Modo Corrida: o mapa de corrida está na tela (por cima do tabuleiro). */
@@ -776,8 +617,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private runner?: RunnerSession;
   /** Modo Corrida: a seta do gesto na tela (dica da primeira vez e a de cada curva). */
   protected readonly runnerHint = signal<HintView | null>(null);
-  /** Menu Tutoriais: as dicas de gesto da corrida voltam (aviso curto no item). */
-  protected readonly hintsReset = signal(false);
   /** Corrida da perseguição em curso (ver `sprint`): `null` fora da perseguição. */
   protected readonly chaseSprint = signal<SprintView | null>(null);
   /** Dá o gás na perseguição em curso, sem parar a corrida (ver `chaseSteps`). */
@@ -818,7 +657,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    */
   protected readonly prop = signal<PropView | null>(null);
   private readonly propCloseBtn = viewChild('propClose', { read: ElementRef<HTMLButtonElement> });
-  private readonly checkCloseBtn = viewChild('checkClose', { read: ElementRef<HTMLButtonElement> });
   private readonly tablet = viewChild(ApproachTablet);
   /**
    * Móveis em que alguém reparou (percepção ou um suspeito que contou): os esconderijos e o
@@ -846,7 +684,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   // ---------- interrogatório ----------
 
   protected readonly interrogationRules = INTERROGATION_RULES;
-  protected readonly noteLabel = NOTE_LABEL;
   /** Interrogatório aberto (close-up no agente e no suspeito). */
   protected readonly interrogation = signal<InterrogationView | null>(null);
   /** Cartão destacado pelo controle (índice entre as perguntas abertas). */
@@ -866,7 +703,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Pistas da missão: o que a inspeção achou (`item:<id>`) e o que as respostas registraram. */
   protected readonly clues = computed<Clues>(() => new Set([...[...this.found()].map(itemClue), ...this.clueLog()]));
   /** Caderneta de campo: o que cada suspeito disse (sai no relatório da operação). */
-  protected readonly fieldNotes = computed<readonly FieldNote[]>(() => this.core().fieldNotes);
+  protected readonly fieldNotes = computed<readonly FieldNoteData[]>(() => this.core().fieldNotes);
 
   /** Todo rendido ganha a aura (a dos que não têm diálogo fica apagada). */
   private readonly surrenderedEnemies = computed(() => this.enemies().filter((e) => e.status === 'surrendered'));
@@ -917,6 +754,13 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    */
   protected readonly breakInCine = signal(false);
   protected readonly doorStateLabel = DOOR_STATE_LABEL;
+  /** Carimbo de estado no menu da porta. */
+  protected readonly doorSheetState = computed((): SheetState | null => {
+    const door = this.openDoor();
+    if (!door) return null;
+    if (door.broken) return { text: 'Arrombada', tone: 'ok' };
+    return { text: DOOR_STATE_LABEL[door.state], tone: DOOR_STATE_TONE[door.state] };
+  });
 
   /** Portas coladas no agente da vez (dá para interagir). */
   protected readonly nearDoors = computed<Door[]>(() => {
@@ -937,43 +781,21 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected readonly doorOptions = computed<DoorOption[]>(() => {
     const door = this.openDoor();
     if (!door) return [];
-    const busy = this.doorBusy();
-    const open = isOpen(door);
-    const st = door.state;
-    const gazua = this.pickBonus();
-    const option = (action: DoorAction, name: string, note: string, extra: Partial<DoorOption> = {}): DoorOption => {
-      const need = doorNeed(action, door, action === 'pick' ? gazua : 0);
-      const rolls = rollsDie(need);
-      const tone = need === null || need === Infinity ? 'never' : rolls ? 'need' : 'free';
-      const line = rolls && need !== Infinity ? `precisa de ${need}+ · ${note}` : note;
-      const chance = rolls && need !== Infinity ? ` (${Math.round(doorChance(need) * 100)}% de chance)` : '';
-      return {
-        action, name, need, rolls, tone, note: line, disabled: busy, ...extra,
-        label: `${name}: ${rolls ? (need === Infinity ? 'rola o d20, mas nunca passa' : `rola o d20, precisa de ${need} ou mais${chance}`) : 'sem rolagem'}, ${note}${extra.cost ? `, gasta ${extra.cost} de movimento` : ''}`,
-      };
-    };
-    const noMoves = this.movesLeft() < DOOR_RULES.pickCost;
-    return [
-      option(
-        'arrombar',
-        'Arrombar',
-        st === 'bloqueada' && !door.broken ? 'nunca passa' : open ? 'já está aberta' : (st === 'encostada' ? 'sem tranca, chama atenção' : 'porta trancada') + (door.damage ? `, já cedeu ${door.damage}` : ''),
-        { disabled: busy || open, locked: open },
-      ),
-      option(
-        'pick',
-        'Destrancar',
-        open ? 'já está aberta' : noMoves ? 'sem movimento' : st === 'bloqueada' ? 'nunca passa' : st === 'trancada' ? `fechadura ${door.lock}${gazua ? `, ${SKILLS.gazua.name} +${gazua}` : ''}` : 'precisa de 0, abre sozinha',
-        { cost: `${DOOR_RULES.pickCost} mov.`, disabled: busy || open || noMoves, locked: open || noMoves },
-      ),
-      option(
-        'abrir',
-        'Abrir',
-        open ? 'já dá para passar' : st === 'encostada' ? 'só empurrar' : st === 'trancada' ? 'está trancada' : 'está bloqueada',
-        { disabled: busy || open, locked: open || st !== 'encostada' },
-      ),
-    ];
+    return doorMenuOptions(door, {
+      movesLeft: this.movesLeft(),
+      pick: { bonus: this.pickBonus(), skill: SKILLS.gazua.name },
+      busy: this.doorBusy(),
+    });
   });
+  /** As fichas da porta como a interface mostra, cada uma com o seu botão do controle. */
+  protected readonly doorSheetOptions = computed((): SheetOption[] =>
+    this.doorOptions().map((o) => ({
+      ...o,
+      id: o.action,
+      button: DOOR_BUTTON[o.action],
+      glyph: this.glyph(DOOR_BUTTON[o.action]),
+    })),
+  );
 
   /** O que já aconteceu e decide os objetivos (rendidos, achados, queimados). */
   private readonly progress = computed<MissionProgress>(() => ({
@@ -1092,7 +914,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- lousa tática (tutorial, passo 2) ----------
 
-  protected readonly lessons = LESSONS;
   /** Lição aberta na lousa (ver `game/tactical-board.ts`). */
   protected readonly lesson = signal<LessonId | null>(null);
   private readonly lessonsSeen = readSeen();
@@ -1134,12 +955,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected reviewLesson(id: LessonId): void {
     this.closeMenu();
     this.lesson.set(id);
-  }
-
-  /** Menu: as dicas de gesto do Modo Corrida aparecem de novo na próxima perseguição. */
-  protected replayRunnerHints(): void {
-    resetHints();
-    this.hintsReset.set(true);
   }
 
   /** Menu: rever a abertura no meio da partida (volta para quem está na vez). */
@@ -1185,11 +1000,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Objetivos que liberam o fim cumpridos (queimar o avião): a equipe pode encerrar. */
   protected readonly canEnd = computed(() => canEndMission(this.map?.objectives ?? [], this.progress()));
   protected readonly verdict = computed<Verdict>(() => missionVerdict(this.map?.objectives ?? [], this.progress()));
-  protected readonly verdictLabel: Record<Verdict, string> = {
-    success: 'Missão cumprida',
-    partial: 'Missão parcial',
-    failure: 'Missão fracassada',
-  };
+  /** Suspeitos no relatório: rendidos, fugidos e à solta. */
+  protected readonly debriefSuspects = computed((): DebriefSuspects => {
+    const c = this.enemyCounts();
+    return { surrendered: c.surrendered, fled: c.fled, loose: c.patrol + c.alert };
+  });
   /** Relatório da operação: `confirm` pergunta antes de encerrar; `over` é o resultado final. */
   protected readonly debrief = signal<'confirm' | 'over' | null>(null);
   /** Dá para abrir o relatório agora (na vez de um agente, sem outra ação aberta). */
@@ -1504,23 +1319,15 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       void this.router.navigate([], { relativeTo: this.route, queryParams: { save: null }, queryParamsHandling: 'merge', replaceUrl: true });
     }
     this.lessonTicker = setInterval(() => this.checkLessons(), 400);
-    this.stopPad = this.gamepad.listen({
-      button: (b) => this.padButton(b),
-      move: (dir) => this.moveCursor(dir),
-      frame: (dt, state) => this.padFrame(dt, state),
-    });
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
-    this.stopPad?.();
     this.clearTimers();
     clearTimeout(this.slowResume);
     clearTimeout(this.noticeTimer);
     clearTimeout(this.speechTimer);
-    clearInterval(this.statsTicker);
     clearInterval(this.lessonTicker);
-    removeEventListener('resize', this.onDoorResize);
     removeEventListener('resize', this.onInterrogationResize);
     removeEventListener('resize', this.onIntroResize);
     clearTimeout(this.doorCheckTimer);
@@ -1663,13 +1470,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
     // perseguição: quem já correu nesta rodada não vai de novo; quem foi agarrado agora fica abalado
     const chased = new Set<string>();
-    const caught = new Set<string>(this.caughtThisRound);
-    this.caughtThisRound.clear();
     // um agente no raio de dois que vão correr escolhe antes qual perseguir; quem já fugiu na
     // hora da abordagem não corre de novo nesta rodada
-    const handled = new Set<string>(this.ranThisRound);
-    this.ranThisRound.clear();
-    await this.resolveTargetChoices(epoch, chased, caught, handled);
+    const handled = new Set<string>(this.core().ranThisRound);
+    await this.resolveTargetChoices(epoch, chased, handled);
     for (const { id } of this.enemies()) {
       if (stale()) return;
       const enemy = this.enemy(id);
@@ -1677,7 +1481,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       // parado no lugar (o Jô comendo): não anda nem gira, então nem chama a câmera
       if (enemy.status === 'patrol' && stationary(enemy)) continue;
       // em alerta: antes de correr, quem está perto pode ir atrás dele
-      if (enemy.status === 'alert' && (await this.tryChase(enemy, epoch, chased, caught))) {
+      if (enemy.status === 'alert' && (await this.tryChase(enemy, epoch, chased))) {
         if (stale()) return;
         await this.wait(300);
         continue;
@@ -1689,7 +1493,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     }
     if (stale()) return;
     // o abalado de uma rodada atrás passa
-    this.dispatch({ type: 'clearShaken', except: [...caught] });
+    this.dispatch({ type: 'endEnemyTurn' });
     this.announceIfOver();
     this.nextCharacter();
   }
@@ -1741,71 +1545,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- perseguição (ver `chase.ts`) ----------
 
-  /** Teclado: Modo Corrida, lousa tática, abertura, escolha de alvo e perseguição (C dá o gás; Esc deixa fugir). */
-  protected onKey(ev: KeyboardEvent): void {
-    // menu de pausa por cima de tudo: Esc volta um nível (na raiz, fecha)
-    if (this.menuOpen()) {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        this.menuBack();
-      }
-      return;
-    }
-    // Modo Corrida: setas (ou WASD) trocam de faixa, pulam e deslizam
-    if (this.runner && this.runnerOn()) {
-      const cmd = RUNNER_KEYS[ev.key];
-      if (cmd) {
-        ev.preventDefault();
-        this.runner.input(cmd);
-        return;
-      }
-    }
-    if (this.lesson()) {
-      if (ev.key === 'Enter' || ev.key === 'ArrowRight') this.tacticalBoard()?.next();
-      else if (ev.key === 'ArrowLeft') this.tacticalBoard()?.prev();
-      else if (ev.key === 'Escape') this.tacticalBoard()?.close();
-      else return;
-      ev.preventDefault();
-      return;
-    }
-    if (this.intro()) {
-      if (ev.key === 'Enter') this.beginMission();
-      else if (ev.key === 'Escape') this.skipMissionIntro();
-      else return;
-      ev.preventDefault();
-      return;
-    }
-    // zoom num móvel: Esc fecha (o foco já fica no "Fechar"; "Pegar" aparece com o Tab)
-    if (this.prop()) {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      this.closeProp();
-      return;
-    }
-    // dentro do avião: Esc sai; as setas deslizam a vista entre o painel e o fundo
-    if (this.cabinInside()) {
-      if (ev.key === 'Escape') this.leavePlane();
-      else if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') this.board?.panCabinSide(1);
-      else if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') this.board?.panCabinSide(-1);
-      else return;
-      ev.preventDefault();
-      return;
-    }
-    if (this.targetPrompt()) {
-      if (ev.key === 'ArrowLeft' || ev.key === 'a') this.targetSide('esquerda');
-      else if (ev.key === 'ArrowRight' || ev.key === 'd') this.targetSide('direita');
-      else if (ev.key === 'Enter' || ev.key === ' ') this.targetConfirm();
-      else if (ev.key === 'Escape') this.targetCancel();
-      else return;
-      ev.preventDefault();
-      return;
-    }
-    if (this.chaseOffer() && ev.key === 'Escape') this.pickChase(null);
-    else if (this.chaseSprint()?.state === 'ready' && (ev.key === 'c' || ev.key === 'C')) {
-      ev.preventDefault();
-      this.sprint();
-    }
-  }
 
   /** Atributos de perseguição do agente: os da ficha (o grupo não soma). */
   private chaseStats(id: string): ChaseStats {
@@ -1819,7 +1558,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * O jogador escolhe quem (ou deixa fugir), o agente rola a iniciativa e, se arrancar, a
    * perseguição roda inteira. Devolve se houve perseguição (`false`: ele foge como sempre).
    */
-  private async tryChase(enemy: EnemyState, epoch: number, chased: Set<string>, caught: Set<string>): Promise<boolean> {
+  private async tryChase(enemy: EnemyState, epoch: number, chased: Set<string>): Promise<boolean> {
     const board = this.board!;
     // debaixo de um telhado que o jogador não enxerga, ninguém vê ele arrancar
     if (!this.hasChase || board.isCovered(enemy.hex)) return false;
@@ -1831,7 +1570,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const agentId = await this.offerChase(enemy, offers);
     if (this.destroyed || this.epoch !== epoch) return true;
     if (!agentId) return false;
-    return this.startChase(enemy, agentId, offers.find((o) => o.id === agentId)!.path, epoch, chased, caught);
+    return this.startChase(enemy, agentId, offers.find((o) => o.id === agentId)!.path, epoch, chased);
   }
 
   /** Agentes no tabuleiro, com os atributos de perseguição. */
@@ -1859,7 +1598,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       for (const id of flight.enemies) {
         const enemy = this.enemy(id);
         if (!enemy || enemy.status !== 'alert') continue;
-        this.ranThisRound.add(id);
+        this.dispatch({ type: 'enemyRan', enemy: id });
         const went = await this.runArrestQueue(enemy, flight.agentId, flight.escort, epoch, ran);
         if (!alive()) return;
         if (!went) await this.flee(this.enemy(id)!, epoch);
@@ -1900,7 +1639,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       const agentId = await this.offerChase(now, [next], next.id === leaderId ? 'Voz de prisão' : 'Reforço');
       if (this.destroyed || this.epoch !== epoch) return true;
       if (!agentId) return false;
-      if (await this.startChase(now, next.id, next.path, epoch, tried, this.caughtThisRound, queue.length > 1)) {
+      if (await this.startChase(now, next.id, next.path, epoch, tried, queue.length > 1)) {
         ran.add(next.id);
         return true;
       }
@@ -1917,7 +1656,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     path: HexCoord[],
     epoch: number,
     chased: Set<string>,
-    caught: Set<string>,
     /** Ainda tem gente na fila da voz de prisão depois dele. */
     backup = false,
   ): Promise<boolean> {
@@ -1941,7 +1679,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const { crit, permanent } = initiativeCheck(ini.roll, stats);
     if (crit === 'critico') this.say(`Acerto crítico! ${this.nameOf(agentId)} arranca ${permanent}% mais rápido nesta corrida.`, 'alert');
     else if (crit === 'falha') this.say(`Falha crítica! ${this.nameOf(agentId)} arranca ${-permanent}% mais lento nesta corrida.`, 'alert');
-    await this.runChase(enemy.id, agentId, path, epoch, caught, permanent);
+    await this.runChase(enemy.id, agentId, path, epoch, permanent);
     return true;
   }
 
@@ -1951,7 +1689,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * perseguido) entra em `handled` e não age de novo no turno. O outro segue a fila normal:
    * é oferecido aos agentes que ainda não correram.
    */
-  private async resolveTargetChoices(epoch: number, chased: Set<string>, caught: Set<string>, handled: Set<string>): Promise<void> {
+  private async resolveTargetChoices(epoch: number, chased: Set<string>, handled: Set<string>): Promise<void> {
     const board = this.board!;
     if (!this.hasChase) return;
     const alive = () => !this.destroyed && this.epoch === epoch;
@@ -1971,7 +1709,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       if (!enemyId) continue;
       const enemy = this.enemy(enemyId)!;
       const path = offers.get(enemyId)!.find((o) => o.id === agentId)!.path;
-      if (await this.startChase(enemy, agentId, path, epoch, chased, caught)) handled.add(enemyId);
+      if (await this.startChase(enemy, agentId, path, epoch, chased)) handled.add(enemyId);
       if (!alive()) return;
       await this.wait(300);
     }
@@ -2113,11 +1851,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     agentId: string,
     agentPath: HexCoord[],
     epoch: number,
-    caught: Set<string>,
     startPct = 0,
   ): Promise<void> {
     try {
-      await this.chaseSteps(enemyId, agentId, agentPath, epoch, caught, startPct);
+      await this.chaseSteps(enemyId, agentId, agentPath, epoch, startPct);
     } finally {
       // terminou, ou a partida recomeçou no meio: a câmera sobe, a faixa some e o placar sai
       this.resetSlow();
@@ -2134,7 +1871,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     agentId: string,
     agentPath: HexCoord[],
     epoch: number,
-    caught: Set<string>,
     startPct: number,
   ): Promise<void> {
     const alive = () => !this.destroyed && this.epoch === epoch;
@@ -2153,7 +1889,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const track = [agentFrom, ...agentPath, ...route.flee];
     const n = agentPath.length;
     // a perseguição troca o tabuleiro pelo mapa de corrida (ver game/runner-session.ts)
-    return this.runnerSteps(enemyId, agentId, route, track, n, alive, caught, startPct);
+    return this.runnerSteps(enemyId, agentId, route, track, n, alive, startPct);
   }
 
   /**
@@ -2168,7 +1904,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     track: HexCoord[],
     n: number,
     alive: () => boolean,
-    caught: Set<string>,
     startPct: number,
   ): Promise<void> {
     const board = this.board!;
@@ -2290,7 +2025,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       this.runnerOn.set(false);
       session.dispose();
       if (!alive()) return;
-      await this.chaseOutcome(over, route.escapes, enemyId, agentId, caught, alive);
+      await this.chaseOutcome(over, route.escapes, enemyId, agentId, alive);
     } finally {
       this.runnerOn.set(false);
       this.runnerHint.set(null);
@@ -2331,17 +2066,15 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     escapes: boolean,
     enemyId: string,
     agentId: string,
-    caught: Set<string>,
     alive: () => boolean,
   ): Promise<void> {
     if (over === 'agarrou') {
       const e = this.enemy(enemyId)!;
       const facing = facingBetween(e.hex, this.positions().get(agentId)!);
-      this.updateEnemy(enemyId, { status: 'surrendered', shaken: true, facing });
+      this.dispatch({ type: 'enemyCaught', enemy: enemyId, facing });
       this.board?.setEnemyFacing(enemyId, facing);
       this.board?.setEnemyAlert(enemyId, false);
       this.board?.setEnemySurrendered(enemyId, true);
-      caught.add(enemyId);
       this.sound.play('ini.rende', { at: e.hex });
       this.gamepad.rumble(0.8, 0.5, 300);
       this.say(`${this.nameOf(agentId)} agarrou ${e.name}! Rendido e abalado: +${CHASE_RULES.shakenBonus} no interrogatório.`, 'alert');
@@ -2504,8 +2237,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const enemy = this.enemy(enemyId);
     if (!enemy) return;
     // quem foi visto não se abaixa mais na cobertura
-    this.seenAgents.add(who);
-    this.board?.setSeenAgents(this.seenAgents);
+    this.board?.setSeenAgents(this.core().spottedAgents);
     // vira para quem viu
     this.board?.setEnemyFacing(enemyId, enemy.facing);
     this.board?.setEnemyAlert(enemyId, true);
@@ -2514,9 +2246,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.sound.spotted();
     this.say(`${enemy.name} avistou ${this.nameOf(who)}! Vai correr para a borda.`, 'alert');
   }
-
-  /** Agentes já avistados por algum inimigo na partida (não se abaixam na cobertura). */
-  private readonly seenAgents = new Set<string>();
 
   /** Confere todos os inimigos (usado a cada passo de um agente). */
   private checkAllSpotted(agents: ReadonlyMap<string, HexCoord>): void {
@@ -3187,13 +2916,16 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- portas: menu e ações ----------
 
-  /** Largura das fichas da direita no menu da porta (igual ao CSS de `.door-sheet`). */
-  private doorPanelWidth(): number {
-    const w = this.canvasRef().nativeElement.clientWidth || innerWidth;
-    return (w <= 640 ? Math.min(205, w * 0.54) : Math.min(300, w * 0.4)) + 14;
-  }
+  /**
+   * Quanto as fichas da direita (porta, avião) tampam da tela, medido pela própria ficha
+   * (`ActionSheet.space`). A câmera se afasta metade disso; o aviso usa como `--door-w`.
+   */
+  protected readonly sheetSpace = signal(0);
 
-  private readonly onDoorResize = (): void => this.board?.setDoorFocusOffset(this.doorPanelWidth() / 2);
+  protected onSheetSpace(px: number): void {
+    this.sheetSpace.set(px);
+    this.board?.setDoorFocusOffset(px / 2);
+  }
 
   /** Abre o menu da porta: a câmera gira e aproxima, a HUD some e as fichas entram na direita. */
   protected openDoorMenu(door: Door | null = this.nearDoor()): void {
@@ -3207,17 +2939,21 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.board.setReachable([]);
     this.phase.set('door');
     this.doorKey.set(hexKey(door.hex));
-    this.board.focusDoor(door.hex, this.active().id, this.doorPanelWidth() / 2);
-    addEventListener('resize', this.onDoorResize);
+    this.board.focusDoor(door.hex, this.active().id, this.sheetSpace() / 2);
   }
 
   /** Fecha o menu da porta e volta ao movimento (ou passa a vez, sem movimento). */
+  /** Uma ficha do menu da porta foi tocada (ou apertada no controle). */
+  protected doorSheetPick(id: string): void {
+    const option = this.doorOptions().find((o) => o.action === id);
+    if (option) void this.doorAction(option.action);
+  }
+
   protected closeDoorMenu(): void {
     if (this.phase() !== 'door' || this.doorBusy()) return;
     this.doorKey.set(null);
     this.notice.set(null);
     this.board?.releaseDoorFocus();
-    removeEventListener('resize', this.onDoorResize);
     this.afterMove();
   }
 
@@ -3469,7 +3205,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     } finally {
       if (rolls.length && !stale()) {
         board.focusBreakIn(null);
-        board.setDoorFocusOffset(this.doorPanelWidth() / 2);
+        // as fichas voltam e se medem de novo (`onSheetSpace`): a câmera volta a abrir espaço
         this.notice.set(null);
         this.breakInCine.set(false);
       }
@@ -4108,14 +3844,12 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.phase.set('plane');
     // o carimbo "Trancado" já está à vista: as perguntas sobre a chave passam a existir
     this.noteClue(lockedClue(this.planeState()));
-    this.board.focusSpot(plane.hexes, this.active().id, this.doorPanelWidth() / 2, 1.2);
-    addEventListener('resize', this.onDoorResize);
+    this.board.focusSpot(plane.hexes, this.active().id, this.sheetSpace() / 2, 1.2);
   }
 
   protected closePlaneMenu(): void {
     if (this.phase() !== 'plane') return;
     this.board?.releaseDoorFocus();
-    removeEventListener('resize', this.onDoorResize);
     this.planeNote.set(null);
     this.afterMove();
   }
@@ -4125,6 +3859,39 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * perguntas sobre a chave passam a existir nos interrogatórios. Quem já viu a chave e deixou
    * lá comenta embaixo da tela. Com a chave, o avião abre.
    */
+  /** Carimbo de estado no menu do avião. */
+  protected readonly planeSheetState = computed((): SheetState =>
+    this.hasKey() ? { text: 'Chave na mão', tone: 'ok' } : { text: 'Trancado', tone: 'alert' },
+  );
+  /** Fichas do menu do avião: olhar dentro (✕) e queimar (□). */
+  protected readonly planeSheetOptions = computed((): SheetOption[] => [
+    {
+      id: 'look',
+      name: 'Olhar dentro',
+      note: this.hasKey() ? 'tem a chave, entra' : 'sem a chave, está trancado',
+      tone: 'free',
+      rolls: false,
+      label: 'Olhar dentro do avião: sem rolagem',
+      button: 'confirm',
+      glyph: this.glyph('confirm'),
+    },
+    {
+      id: 'burn',
+      name: 'Queimar',
+      note: 'encerra a vez',
+      tone: 'free',
+      rolls: false,
+      label: 'Queimar o avião: encerra a vez',
+      button: 'approach',
+      glyph: this.glyph('approach'),
+    },
+  ]);
+
+  protected planeSheetPick(id: string): void {
+    if (id === 'look') this.planeLook();
+    else if (id === 'burn') this.planeBurnPick();
+  }
+
   protected planeLook(): void {
     if (this.phase() !== 'plane') return;
     if (lookInside(this.planeState()) === 'open') {
@@ -4145,7 +3912,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (this.phase() !== 'plane') return;
     this.planeBurn.set(true);
     this.board?.releaseDoorFocus();
-    removeEventListener('resize', this.onDoorResize);
     this.planeNote.set(null);
     this.phase.set('moving-choice');
     this.startBurn();
@@ -4182,7 +3948,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (!canEnterPlane(this.planeState(), this.burned().has(plane.id))) return;
     const epoch = this.epoch;
     board.releaseDoorFocus();
-    removeEventListener('resize', this.onDoorResize);
     this.planeNote.set(null);
     this.cabinEvent({ type: 'enter', agent: id });
     this.phase.set('cabin');
@@ -4360,10 +4125,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.closeGrouping();
     this.board?.placeUnits(this.positions());
     this.flight = null;
-    this.ranThisRound.clear();
-    this.caughtThisRound.clear();
-    this.seenAgents.clear();
-    this.board?.setSeenAgents(this.seenAgents);
+    this.board?.setSeenAgents(this.core().spottedAgents);
     this.clearChecks();
     this.dropProp();
     this.board?.resetProps();
@@ -4407,28 +4169,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         points: Object.fromEntries(CHARACTERS.map((c) => [c.id, this.roster.spent(c.id)])),
         captain: this.captainId(),
       },
-      turn: this.turn(),
-      activeIndex: this.activeIndex(),
-      positions: [...this.positions()].map(([id, h]) => [id, { ...h }]),
-      group: [...this.group()],
-      groupLine: [...this.groupLine()],
-      enemies: this.enemies().map((e) => ({ ...e })),
-      doors: [...this.doors()],
-      burned: [...this.burned()],
-      noticed: [...this.noticed()],
-      found: [...this.found()],
-      noticeRolled: [...this.noticeRolledIds()],
-      seenAgents: [...this.seenAgents],
-      ranThisRound: [...this.ranThisRound],
-      caughtThisRound: [...this.caughtThisRound],
-      dialogues: [...this.dialogues()],
-      linePools: [...this.linePools()].map(([k, v]) => [k, [...v]]),
-      clueLog: [...this.clueLog()],
-      fieldNotes: this.fieldNotes().map((n) => ({ ...n })),
-      hasKey: this.hasKey(),
-      keySeenBy: [...this.keySeenBy()],
-      planeNote: this.planeNote(),
-      breakInUntil: this.breakInUntil(),
+      core: this.core(),
     };
   }
 
@@ -4449,29 +4190,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private applySave(s: SaveState): void {
     this.resetMatch();
     this.roster.confirm(s.roster.points, s.roster.captain);
-    // o que é do motor (vez, posições, inimigos) volta de uma vez
-    const fresh = this.initialCore();
-    this.core.set({
-      ...fresh,
-      turn: s.turn,
-      activeIndex: Math.min(Math.max(0, s.activeIndex), CHARACTERS.length - 1),
-      positions: { ...fresh.positions, ...Object.fromEntries(s.positions) },
-      enemies: s.enemies,
-      group: s.group,
-      groupLine: s.groupLine,
-      doors: Object.fromEntries(s.doors),
-      breakInUntil: s.breakInUntil,
-      noticed: s.noticed,
-      noticeRolled: s.noticeRolled,
-      found: s.found,
-      hasKey: s.hasKey,
-      keySeenBy: s.keySeenBy,
-      dialogues: Object.fromEntries(s.dialogues),
-      linePools: Object.fromEntries(s.linePools),
-      clueLog: s.clueLog,
-      fieldNotes: s.fieldNotes as FieldNote[],
-      burned: s.burned,
-    });
+    // o motor volta inteiro (a escalação acima já vale para a partida nova de referência)
+    this.core.set(restoreCore(s.core, this.initialCore()));
     this.board?.placeUnits(this.positions());
     this.board?.placeEnemies(
       this.enemies().map((e) => ({
@@ -4482,15 +4202,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       })),
     );
     this.board?.setDoors(this.doors(), true);
-    for (const id of s.seenAgents) this.seenAgents.add(id);
-    this.board?.setSeenAgents(this.seenAgents);
-    for (const id of s.ranThisRound) this.ranThisRound.add(id);
-    for (const id of s.caughtThisRound) this.caughtThisRound.add(id);
-    this.planeNote.set(s.planeNote);
+    this.board?.setSeenAgents(this.core().spottedAgents);
     // o que já foi pego some dos móveis; o que já queimou volta a arder
     for (const h of this.map?.hidden ?? []) if (this.found().has(h.id)) this.board?.hidePropItem(h.spot);
     const panel = this.map?.keyPanel;
-    if (panel && s.hasKey) this.board?.hidePropItem(panel.spot);
+    if (panel && this.core().hasKey) this.board?.hidePropItem(panel.spot);
     for (const t of this.map?.burnables ?? []) {
       if (!this.burned().has(t.id)) continue;
       this.board?.ignite(t.id, t.hexes);
@@ -4504,14 +4220,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.startTurn();
   }
 
-  /** Copia o estado do começo do turno atual (o automático) para um slot. */
+  /** Menu: copia o estado do começo do turno atual (o automático) para um slot (já confirmado). */
   protected saveToSlot(slot: number): void {
-    const filled = !!this.saveList().slots.find((x) => x.slot === slot)?.save;
-    if (filled && this.overwriteArmed() !== slot) {
-      this.overwriteArmed.set(slot);
-      return;
-    }
-    this.overwriteArmed.set(null);
     const state = this.saves.read('auto') ?? this.snapshot();
     const ok = !!state && state.mapId === this.map?.id && this.saves.write(slot, { ...state, savedAt: Date.now() });
     this.sound.play(ok ? 'ui.confirmar' : 'ui.hex');
@@ -4532,12 +4242,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       .then(() => this.router.navigate(['/jogo', state.mapId], { queryParams: { save: id } }));
   }
 
-  /** Novo jogo: apaga o automático (os slots ficam) e volta para a escolha da missão. */
+  /** Menu, Novo jogo (já confirmado): apaga o automático (os slots ficam) e volta para a escolha da missão. */
   protected newGame(): void {
-    if (!this.newGameArmed()) {
-      this.newGameArmed.set(true);
-      return;
-    }
     this.saves.clear('auto');
     this.router.navigate(['/']);
   }
@@ -4617,8 +4323,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       return;
     }
     this.phase.set('chase');
-    this.ranThisRound.add(enemyId);
-    await this.runChase(enemyId, agent, path, epoch, this.caughtThisRound);
+    this.dispatch({ type: 'enemyRan', enemy: enemyId });
+    await this.runChase(enemyId, agent, path, epoch);
     if (this.destroyed || this.epoch !== epoch) return;
     this.phase.set('ending');
     if (!this.actingEnemies().length) this.announceIfOver();
@@ -4639,104 +4345,165 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- controle (DualShock 4) ----------
 
+  // ---------- entrada: teclado e controle (ver `game/input.ts`) ----------
+
   /**
+   * Os modos da partida que respondem à entrada, de cima para baixo: a primeira camada ativa
+   * decide. Uma camada `modal` segura tudo (o que ela não usa não passa para as de baixo); as
+   * outras deixam passar o que não usam. `ownsEnter`: responde ao Enter/Espaço mesmo com um botão
+   * em foco.
+   *
+   * A lista inteira é **um** escopo do `InputService` (nível `screen`). Os painéis que são
+   * componentes (menu de pausa, lousa, abertura, relatório, fichas da porta e do avião) têm o
+   * próprio escopo, acima deste, e tratam a própria entrada.
+   *
    * ✕ confirma · ○ cancela · □ aborda · △ passa a vez · L1/R1 trocam o personagem em foco ·
    * touchpad/R3 voltam para quem está na vez · Options mostra os comandos.
    */
-  private padButton(b: PadButton): void {
-    // menu de pausa: ○ volta um nível (na raiz, fecha); ✕ aperta o item em foco
-    if (this.menuOpen()) {
-      if (b === 'circle') this.menuBack();
-      else if (b === 'cross') {
-        const el = document.activeElement as HTMLElement | null;
-        if (el?.closest('#game-menu')) el.click();
-        else this.stepMenuFocus(1);
-      }
-      return;
+  private readonly inputLayers: readonly InputLayer[] = [
+    {
+      // Modo Corrida: direções trocam de faixa, pulam e deslizam; ✕/Enter pula, ○/Esc desliza
+      // (o resto, como o □ da corrida, passa adiante)
+      name: 'runner',
+      ownsEnter: true,
+      active: () => !!this.runner && this.runnerOn(),
+      handle: (cmd) => {
+        const runner = this.runner!;
+        const side = sideways(cmd);
+        const vert = upDown(cmd);
+        if (side) runner.input(side < 0 ? 'left' : 'right');
+        else if (vert) runner.input(vert < 0 ? 'up' : 'down');
+        else if (pressed(cmd, 'confirm')) runner.input('up');
+        else if (pressed(cmd, 'cancel')) runner.input('down');
+        else return false;
+        return true;
+      },
+    },
+    {
+      // carimbo "Perseguir?": ✕ manda o primeiro da lista, ○/Esc deixa fugir
+      name: 'chase-offer',
+      modal: true,
+      active: () => !!this.chaseOffer(),
+      handle: (cmd) => {
+        if (pressed(cmd, 'confirm')) this.pickChase(this.chaseOffer()!.options[0].id);
+        else if (pressed(cmd, 'cancel')) this.pickChase(null);
+        else return false;
+        return true;
+      },
+    },
+    {
+      // escolha de alvo: esquerda/direita olham (no teclado, de novo confirmam); ✕ confirma, ○ cancela
+      name: 'target',
+      modal: true,
+      ownsEnter: true,
+      active: () => !!this.targetPrompt(),
+      handle: (cmd) => {
+        const side = sideways(cmd);
+        if (side) this.targetSide(side < 0 ? 'esquerda' : 'direita', cmd.from === 'key');
+        else if (pressed(cmd, 'confirm')) this.targetConfirm();
+        else if (pressed(cmd, 'cancel')) this.targetCancel();
+        else return false;
+        return true;
+      },
+    },
+    {
+      // perseguição correndo: □ (ou C) dá o gás
+      name: 'chase',
+      modal: true,
+      active: () => !!this.chaseHud() || !!this.chaseSprint(),
+      handle: (cmd) => {
+        if (!pressed(cmd, 'approach')) return false;
+        this.sprint();
+        return true;
+      },
+    },
+    {
+      // interrogatório: cima/baixo escolhem o cartão, ✕ pergunta e ○ encerra
+      name: 'interrogation',
+      modal: true,
+      active: () => !!this.interrogation(),
+      handle: (cmd) => {
+        const open = this.openQuestions();
+        const vert = upDown(cmd);
+        if (vert && open.length) this.questionPick.update((i) => (i + (vert > 0 ? 1 : open.length - 1)) % open.length);
+        else if (pressed(cmd, 'confirm') && open.length) void this.ask(open[Math.min(this.questionPick(), open.length - 1)].key);
+        else if (pressed(cmd, 'cancel')) this.endInterrogation();
+        else if (pressed(cmd, 'help')) this.padHelp.update((v) => !v);
+        else return false;
+        return true;
+      },
+    },
+    {
+      // cena do arrombamento (as fichas da porta saíram): só o Confirmar da ficha do d20. Com as
+      // fichas na tela, quem responde é o escopo delas (ui/action-sheet)
+      name: 'door',
+      modal: true,
+      active: () => this.phase() === 'door',
+      handle: (cmd) => {
+        if (!this.breakInCine() || !pressed(cmd, 'confirm') || !this.waitingCheck()) return false;
+        this.closeCheck();
+        return true;
+      },
+    },
+    {
+      // dentro do avião: ✕ pega a peça que está na vista, ○ sai; os lados deslizam a vista
+      name: 'cabin',
+      modal: true,
+      active: () => this.phase() === 'cabin',
+      handle: (cmd) => {
+        if (cmd.type === 'dir') {
+          if (!cmd.x || !this.cabinInside()) return false;
+          this.board?.panCabinSide(cmd.x > 0 ? 1 : -1);
+        } else if (pressed(cmd, 'cancel')) this.leavePlane();
+        else if (pressed(cmd, 'confirm')) {
+          const inView = this.board?.cabinItemInView();
+          if (inView) this.takeCabin(inView);
+          else this.tapCabin('other');
+        } else return false;
+        return true;
+      },
+    },
+    {
+      // zoom num móvel: ✕ pega a peça (pega, fecha), ○/Esc fecha; Options mostra os comandos
+      name: 'prop',
+      modal: true,
+      active: () => !!this.prop(),
+      handle: (cmd) => {
+        if (pressed(cmd, 'cancel')) this.closeProp();
+        else if (pressed(cmd, 'confirm')) {
+          if (this.prop()!.taken) this.closeProp();
+          else this.takeProp();
+        } else if (pressed(cmd, 'help')) this.padHelp.update((v) => !v);
+        else return false;
+        return true;
+      },
+    },
+    {
+      // o tabuleiro: só o controle por enquanto (o cursor só aparece com controle conectado)
+      name: 'board',
+      active: () => true,
+      handle: (cmd) => (cmd.from === 'pad' ? (cmd.type === 'dir' ? this.boardDir(cmd) : this.boardPress(cmd.action)) : false),
+    },
+  ];
+
+  /** Passa o comando pelas camadas. Devolve se alguém usou. */
+  private handleInput(cmd: InputCmd): boolean {
+    const native = nativeConfirm(cmd);
+    for (const layer of this.inputLayers) {
+      if (!layer.active()) continue;
+      if (native && !layer.ownsEnter) return false;
+      if (layer.handle(cmd)) return true;
+      if (layer.modal) return false;
     }
-    // Modo Corrida: ✕ pula, ○ desliza (□ continua sendo a corrida)
-    if (this.runner && this.runnerOn() && (b === 'cross' || b === 'circle')) {
-      this.runner.input(b === 'cross' ? 'up' : 'down');
-      return;
-    }
-    // lousa tática: ✕ avança (ou fecha na última página), ○ fecha
-    if (this.lesson()) {
-      if (b === 'cross') this.tacticalBoard()?.next();
-      else if (b === 'circle') this.tacticalBoard()?.close();
-      return;
-    }
-    // abertura da missão: ✕ inicia, ○ pula
-    if (this.intro()) {
-      if (b === 'cross') this.beginMission();
-      else if (b === 'circle') this.skipMissionIntro();
-      return;
-    }
-    // carimbo "Perseguir?": ✕ manda o primeiro da lista, ○ deixa fugir
-    const offer = this.chaseOffer();
-    if (offer) {
-      if (b === 'cross') this.pickChase(offer.options[0].id);
-      else if (b === 'circle') this.pickChase(null);
-      return;
-    }
-    if (this.targetPrompt()) {
-      if (b === 'cross') this.targetConfirm();
-      else if (b === 'circle') this.targetCancel();
-      return;
-    }
-    // perseguição correndo: □ dá o gás
-    if (this.chaseHud()) {
-      if (b === 'square') this.sprint();
-      return;
-    }
+    return false;
+  }
+
+  /** Ações do controle no tabuleiro (sem nenhuma camada por cima). */
+  private boardPress(action: InputAction): boolean {
     const choosing = this.phase() === 'moving-choice';
-    // relatório na tela: ✕ encerra (ou recomeça, no fim) e ○ volta ao jogo
-    if (this.debrief()) {
-      if (b === 'cross' && this.debrief() === 'confirm') this.confirmEnd();
-      else if (b === 'cross') this.restart();
-      else if (b === 'circle') this.closeDebrief();
-      else if (b === 'options') this.padHelp.update((v) => !v);
-      return;
-    }
-    // interrogatório: direcional escolhe o cartão, ✕ pergunta e ○ encerra
-    if (this.interrogation()) {
-      const open = this.openQuestions();
-      if (b === 'cross' && open.length) void this.ask(open[Math.min(this.questionPick(), open.length - 1)].key);
-      else if (b === 'circle') this.endInterrogation();
-      else if (b === 'options') this.padHelp.update((v) => !v);
-      return;
-    }
-    // menu da porta: ○ volta; ✕ arromba, □ destranca, △ abre
-    if (this.phase() === 'door') {
-      // cena do arrombamento: só o Confirmar da ficha
-      if (this.breakInCine()) {
-        if (b === 'cross' && this.waitingCheck()) this.closeCheck();
-        return;
-      }
-      const act: Partial<Record<PadButton, DoorAction>> = { cross: 'arrombar', square: 'pick', triangle: 'abrir' };
-      const option = this.doorOptions().find((o) => o.action === act[b]);
-      if (b === 'circle') this.closeDoorMenu();
-      else if (option && !option.disabled) void this.doorAction(option.action);
-      return;
-    }
-    // dentro do avião: ✕ pega a peça que está na vista, ○ sai; o direcional desliza a vista
-    if (this.phase() === 'cabin') {
-      const inView = this.board?.cabinItemInView();
-      if (b === 'circle') this.leavePlane();
-      else if (b === 'cross' && inView) this.takeCabin(inView);
-      else if (b === 'cross') this.tapCabin('other');
-      return;
-    }
-    // menu do avião: ○ volta; ✕ olha dentro, □ queima
-    if (this.phase() === 'plane') {
-      if (b === 'circle') this.closePlaneMenu();
-      else if (b === 'cross') this.planeLook();
-      else if (b === 'square') this.planeBurnPick();
-      return;
-    }
-    switch (b) {
-      case 'cross':
-        if (this.prop()) { if (this.prop()!.taken) this.closeProp(); else this.takeProp(); }
-        else if (this.waitingCheck()) this.closeCheck();
+    switch (action) {
+      case 'confirm':
+        if (this.waitingCheck()) this.closeCheck();
         else if (this.phase() === 'rolling') this.confirmRoll();
         else if (this.approaching()) { const t = this.tablet(); if (t) t.press(); else this.confirmApproach(); }
         else if (this.burning()) this.confirmBurn();
@@ -4744,10 +4511,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         else if (this.viewingOther()) this.focusCharacter(this.active().id);
         else if (choosing && this.selected()) void this.confirm();
         else this.focusUnitUnderCursor();
-        break;
-      case 'circle':
-        if (this.prop()) this.closeProp();
-        else if (this.approaching()) { const t = this.tablet(); if (t) t.cancel(); else this.cancelApproach(); }
+        return true;
+      case 'cancel':
+        if (this.approaching()) { const t = this.tablet(); if (t) t.cancel(); else this.cancelApproach(); }
         else if (this.burning()) this.cancelBurn();
         else if (this.grouping()) this.cancelGrouping();
         else if (this.viewingOther()) this.focusCharacter(this.active().id);
@@ -4755,14 +4521,13 @@ export class GameScreen implements AfterViewInit, OnDestroy {
           this.cancel();
           this.placeCursor(this.positions().get(this.active().id));
         }
-        break;
-      case 'square':
+        return true;
+      case 'approach':
         // □ abre o modo de abordagem (de novo, cancela);
         // sem ninguém no raio, queima o alvo ou inspeciona o móvel percebido ao lado
-        if (this.prop()) break;
-        else if (this.approaching()) { const t = this.tablet(); if (t) t.cancel(); else this.cancelApproach(); }
+        if (this.approaching()) { const t = this.tablet(); if (t) t.cancel(); else this.cancelApproach(); }
         else if (this.burning()) this.cancelBurn();
-        else if (this.grouping()) break;
+        else if (this.grouping()) return true;
         else if (this.canApproach()) this.startApproach();
         else if (this.burnable()) this.startBurn();
         else if (this.nearPlane()) this.openPlaneMenu();
@@ -4770,86 +4535,58 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         else if (this.inspectable()) void this.openProp(this.inspectable()!);
         else if (this.canTalk()) void this.startInterrogation();
         else if (this.nearDoor()) this.openDoorMenu();
-        break;
-      case 'l3':
+        return true;
+      case 'endMission':
         this.openDebrief();
-        break;
-      case 'share':
-        if (this.prop()) break;
+        return true;
+      case 'group':
         // Share: agrupa (ou desagrupa) a equipe
         if (this.grouping()) this.cancelGrouping();
         else if (this.group().size) this.ungroup();
         else this.startGrouping();
-        break;
-      case 'triangle':
-        if (choosing && !this.approaching() && !this.burning() && !this.prop()) this.endTurn();
-        break;
-      case 'l1':
-      case 'r1': {
-        if (this.phase() === 'enemy' || this.phase() === 'chase' || this.prop()) break;
+        return true;
+      case 'endTurn':
+        if (choosing && !this.approaching() && !this.burning()) this.endTurn();
+        return true;
+      case 'prev':
+      case 'next': {
+        if (this.phase() === 'enemy' || this.phase() === 'chase') return true;
         const ids = CHARACTERS.map((c) => c.id);
         const i = ids.indexOf(this.focusedId());
-        this.focusCharacter(ids[(i + (b === 'r1' ? 1 : ids.length - 1)) % ids.length]);
-        break;
+        this.focusCharacter(ids[(i + (action === 'next' ? 1 : ids.length - 1)) % ids.length]);
+        return true;
       }
-      case 'touchpad':
-      case 'r3':
+      case 'recenter':
         if (this.phase() !== 'enemy') this.focusCharacter(this.active().id);
-        break;
-      case 'options':
+        return true;
+      case 'help':
         this.padHelp.update((v) => !v);
-        break;
+        return true;
     }
   }
 
   /** Anda o cursor um hexágono; sobre um destino alcançável, já mostra o caminho (como o 1º toque). */
-  private moveCursor(dir: Stick): void {
-    // menu de pausa: o direcional anda pelos itens da lista
-    if (this.menuOpen()) {
-      if (dir.y) this.stepMenuFocus(dir.y < 0 ? -1 : 1);
-      return;
-    }
-    // Modo Corrida: direcional e analógico trocam de faixa, pulam e deslizam
-    if (this.runner && this.runnerOn()) {
-      if (Math.abs(dir.x) > Math.abs(dir.y)) this.runner.input(dir.x < 0 ? 'left' : 'right');
-      else if (dir.y) this.runner.input(dir.y < 0 ? 'up' : 'down');
-      return;
-    }
-    // escolha de alvo: esquerda/direita olham (e, de novo, confirmam)
-    if (this.targetPrompt()) {
-      if (Math.abs(dir.x) > Math.abs(dir.y)) this.targetSide(dir.x < 0 ? 'esquerda' : 'direita', false);
-      return;
-    }
-    if (this.chaseOffer()) return;
-    // no interrogatório, cima/baixo escolhem o cartão de pergunta
-    if (this.interrogation()) {
-      const n = this.openQuestions().length;
-      if (n && Math.abs(dir.y) >= Math.abs(dir.x)) this.questionPick.update((i) => (i + (dir.y > 0 ? 1 : n - 1)) % n);
-      return;
-    }
+  private boardDir(dir: Stick): boolean {
     const map = this.map;
-    if (this.phase() === 'cabin' && this.cabinInside()) {
-      if (dir.x) this.board?.panCabinSide(dir.x > 0 ? 1 : -1);
-      return;
-    }
-    if (!map || !this.board || this.phase() === 'enemy' || this.phase() === 'chase' || this.phase() === 'door' || this.phase() === 'plane' || this.phase() === 'cabin' || this.approaching() || this.burning() || this.prop() || this.debrief()) return;
+    if (!map || !this.board || this.phase() === 'enemy' || this.phase() === 'chase' || this.approaching() || this.burning()) return false;
     const from = this.cursor() ?? this.positions().get(this.active().id);
-    if (!from) return;
+    if (!from) return false;
     const next = neighborToward(from, dir);
-    if (!this.area.has(next)) return;
+    if (!this.area.has(next)) return false;
     this.cursor.set(next);
     this.board.keepInView(next);
-    if (this.phase() !== 'moving-choice') return;
+    if (this.phase() !== 'moving-choice') return true;
     if (this.viewingOther()) {
       this.focusedId.set(this.active().id);
       this.board.focus(this.active().id, false);
     }
     if (this.grouping()) {
       this.pickRally(next, false);
-      return;
+      return true;
     }
     this.selected.set(this.destinations().has(hexKey(next)) ? next : null);
     this.board.setSelected(this.selected(), this.selectedPath());
+    return true;
   }
 
   /** Analógico direito move a câmera; R2 aproxima e L2 afasta. */
@@ -4978,8 +4715,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private say(text: string, tone: 'alert' | 'info'): void {
     this.notice.set({ text, tone });
     clearTimeout(this.noticeTimer);
-    // no menu da porta o aviso fica nas fichas até sair do menu (ver `closeDoorMenu`)
-    if (this.phase() !== 'door') this.noticeTimer = setTimeout(() => this.notice.set(null), 2600);
+    if (!this.noticeHolds()) this.noticeTimer = setTimeout(() => this.notice.set(null), 2600);
   }
 
   private wait(ms: number): Promise<void> {

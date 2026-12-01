@@ -1,4 +1,4 @@
-<div class="game" [class.intro]="!!intro()" [class.approach-mode]="approaching()" [class.focus-mode]="prop() || interrogation() || cabinInside()" [class.door-focus]="phase() === 'door' || phase() === 'plane'" [class.chase-mode]="!!chaseHud() || !!chaseOffer() || !!targetPrompt()" [class.rolling]="phase() === 'rolling'" [class.break-in-cine]="breakInCine()">
+<div class="game" [style.--door-w.px]="sheetSpace()" [class.intro]="!!intro()" [class.approach-mode]="approaching()" [class.focus-mode]="prop() || interrogation() || cabinInside()" [class.door-focus]="phase() === 'door' || phase() === 'plane'" [class.chase-mode]="!!chaseHud() || !!chaseOffer() || !!targetPrompt()" [class.rolling]="phase() === 'rolling'" [class.break-in-cine]="breakInCine()">
   <canvas #board class="board" aria-label="Tabuleiro hexagonal em 3D. Toque num hexágono claro para escolher o destino e toque de novo para confirmar. Toque numa peça para ver o personagem."></canvas>
   <!-- Modo Corrida: o mapa de corrida, por cima do tabuleiro (ver game/runner-session.ts) -->
   <canvas #runner class="board runner" [class.on]="runnerOn()" aria-label="Corrida: arraste para os lados para virar nas curvas, para cima para pular e para baixo para deslizar."></canvas>
@@ -88,250 +88,27 @@
     </button>
   }
 
-  <!-- Menu de pausa: tela cheia, fundo sólido; cada item com › abre uma lista nova e "Voltar"
-       sobe um nível (Esc e ○ também). Raiz: Saves, Configurações (Performance, Sons, Vibração),
-       Tutoriais, Debug (Casos de teste) e a saída para o menu principal. -->
+  <!-- Menu de pausa (ver ui/pause-menu) -->
   @if (menuOpen()) {
-    <section id="game-menu" class="menu" role="dialog" aria-modal="true" [attr.aria-label]="'Menu · ' + menuTitle()" [attr.data-page]="menuPage()" data-testid="menu">
-      <header class="menu-head">
-        <button type="button" class="menu-back" (click)="menuBack()" [attr.aria-label]="menuPage() === 'root' ? 'Voltar ao jogo' : 'Voltar'" data-testid="menu-back">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
-          <span class="menu-back-label">Voltar</span>
-          @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span> }
-        </button>
-        <div class="menu-head-title">
-          <span class="menu-kicker">{{ menuKicker() }}</span>
-          <h2 class="menu-title">{{ menuTitle() }}</h2>
-        </div>
-      </header>
-
-      @switch (menuPage()) {
-        @case ('root') {
-          <ul class="menu-list" role="list">
-            <li><button type="button" class="menu-item primary" (click)="toggleMenu()" data-testid="menu-resume"><span class="menu-item-label">Continuar</span></button></li>
-            <li><button type="button" class="menu-item" (click)="openMenuPage('saves')" data-testid="saves-toggle"><span class="menu-item-label">Saves</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
-            <li><button type="button" class="menu-item" (click)="openMenuPage('settings')" data-testid="settings-toggle"><span class="menu-item-label">Configurações</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
-            @if (hasIntro()) {
-              <li><button type="button" class="menu-item" (click)="replayIntro()" data-testid="menu-intro"><span class="menu-item-label">Rever objetivos da missão</span></button></li>
-            }
-            <li><button type="button" class="menu-item" (click)="openMenuPage('tutorials')" data-testid="tutorials-toggle"><span class="menu-item-label">Tutoriais</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
-            <li><button type="button" class="menu-item" (click)="toggleMenu(); restart()" data-testid="menu-restart"><span class="menu-item-label">Recomeçar a partida</span></button></li>
-            <li><button type="button" class="menu-item" (click)="openMenuPage('debug')" data-testid="debug-toggle"><span class="menu-item-label">Debug</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
-            <li>
-              <button type="button" class="menu-item danger" [class.armed]="quitArmed()" (click)="quitToMainMenu()" data-testid="menu-quit">
-                <span class="menu-item-text">
-                  <span class="menu-item-label">{{ quitArmed() ? 'Toque de novo para sair' : 'Voltar ao menu principal' }}</span>
-                  <span class="menu-item-hint">O automático fica guardado: dá para continuar depois</span>
-                </span>
-              </button>
-            </li>
-          </ul>
-        }
-
-        @case ('saves') {
-          <div class="menu-list saves" data-testid="saves">
-            @if (!savesSupported) {
-              <p class="menu-note">Este navegador não guarda saves (modo privado?).</p>
-            } @else {
-              <p class="menu-note">Ficam nesta aba do navegador. Salvar guarda o começo do turno atual.</p>
-              @if (saveList().auto; as a) {
-                <div class="save-card auto" data-testid="save-auto">
-                  <span class="save-tag">Automático</span>
-                  <span class="menu-item-label">{{ a.mapName }} · Turno {{ a.round }}</span>
-                  <span class="menu-item-hint">Vez de {{ a.activeName }} · {{ savedAtLabel(a.savedAt) }}</span>
-                  <div class="save-actions">
-                    <button type="button" class="save-btn" (click)="loadSave('auto')" data-testid="load-auto">Carregar</button>
-                  </div>
-                </div>
-              }
-              <ul class="save-list" role="list">
-                @for (row of saveList().slots; track row.slot) {
-                  <li class="save-card" [class.empty]="!row.save" [attr.data-testid]="'save-slot-' + row.slot">
-                    <span class="save-tag">Slot {{ row.slot }}</span>
-                    @if (row.save; as sv) {
-                      <span class="menu-item-label">{{ sv.mapName }} · Turno {{ sv.round }}</span>
-                      <span class="menu-item-hint">Vez de {{ sv.activeName }} · {{ savedAtLabel(sv.savedAt) }}</span>
-                    } @else {
-                      <span class="menu-item-label save-empty">— vazio —</span>
-                    }
-                    <div class="save-actions">
-                      <button
-                        type="button"
-                        class="save-btn"
-                        [class.armed]="overwriteArmed() === row.slot"
-                        (click)="saveToSlot(row.slot)"
-                        [attr.data-testid]="'save-to-' + row.slot">
-                        {{ overwriteArmed() === row.slot ? 'Sobrescrever?' : 'Salvar aqui' }}
-                      </button>
-                      @if (row.save) {
-                        <button type="button" class="save-btn" (click)="loadSave(row.slot)" [attr.data-testid]="'load-' + row.slot">Carregar</button>
-                      }
-                    </div>
-                  </li>
-                }
-              </ul>
-            }
-            <button
-              type="button"
-              class="menu-item danger"
-              [class.armed]="newGameArmed()"
-              (click)="newGame()"
-              data-testid="new-game">
-              <span class="menu-item-label">{{ newGameArmed() ? 'Toque de novo: descartar e começar' : 'Novo jogo' }}</span>
-            </button>
-          </div>
-        }
-
-        @case ('settings') {
-          <ul class="menu-list" role="list">
-            <li>
-              <button type="button" class="menu-item" (click)="openMenuPage('performance')" data-testid="performance-toggle">
-                <span class="menu-item-label">Performance</span>
-                <span class="menu-item-value">{{ renderProfiles.find((p) => p.mode === renderMode())?.label }}</span>
-                <span class="menu-item-arrow" aria-hidden="true">›</span>
-              </button>
-            </li>
-            <li>
-              <button type="button" class="menu-item" (click)="openMenuPage('sound')" data-testid="sound-toggle">
-                <span class="menu-item-label">Sons</span>
-                <span class="menu-item-value">{{ soundSupported ? (soundOn() ? 'Ligado' : 'Desligado') : 'Sem suporte' }}</span>
-                <span class="menu-item-arrow" aria-hidden="true">›</span>
-              </button>
-            </li>
-            <li>
-              <button type="button" class="menu-item" (click)="openMenuPage('vibration')" data-testid="vibration-toggle">
-                <span class="menu-item-label">Vibração</span>
-                <span class="menu-item-value">{{ vibrationSupported ? (vibration() ? 'Ligada' : 'Desligada') : 'Sem suporte' }}</span>
-                <span class="menu-item-arrow" aria-hidden="true">›</span>
-              </button>
-            </li>
-            <li>
-              <button type="button" class="menu-item" (click)="openMenuPage('accessibility')" data-testid="accessibility-toggle">
-                <span class="menu-item-label">Acessibilidade</span>
-                <span class="menu-item-arrow" aria-hidden="true">›</span>
-              </button>
-            </li>
-          </ul>
-        }
-
-        @case ('performance') {
-          <fieldset class="menu-list menu-group">
-            <legend class="sr-only">Renderização</legend>
-            @for (p of renderProfiles; track p.mode) {
-              <label class="menu-option" [class.checked]="renderMode() === p.mode" [attr.data-testid]="'render-' + p.mode">
-                <input type="radio" name="render-mode" [value]="p.mode" [checked]="renderMode() === p.mode" (change)="setRenderMode(p.mode)" />
-                <span class="menu-item-text">
-                  <span class="menu-item-label">{{ p.label }}</span>
-                  <span class="menu-item-hint">{{ p.hint }}</span>
-                </span>
-              </label>
-            }
-          </fieldset>
-          @if (renderStats(); as st) {
-            <p class="menu-note menu-stats" data-testid="render-stats">
-              Raio {{ st.loadRadius }} · visão {{ st.viewRadius }} · {{ st.chunks }} blocos
-              @if (st.pending) { · montando {{ st.pending }}… } @else { · pronto }
-              <br />{{ st.calls }} desenhos · {{ (st.triangles / 1000).toFixed(0) }} mil triângulos
-            </p>
-          }
-        }
-
-        @case ('sound') {
-          <div class="menu-list">
-            <label class="menu-option" [class.checked]="soundOn() && soundSupported" data-testid="sound">
-              <input type="checkbox" [checked]="soundOn()" [disabled]="!soundSupported" (change)="setSound($any($event.target).checked)" />
-              <span class="menu-item-text">
-                <span class="menu-item-label">Sons do jogo</span>
-                <span class="menu-item-hint">
-                  @if (soundSupported) { Passos, portas, fogo e o ambiente da mata } @else { Este navegador não toca som }
-                </span>
-              </span>
-            </label>
-          </div>
-        }
-
-        @case ('vibration') {
-          <div class="menu-list">
-            <label class="menu-option" [class.checked]="vibration() && vibrationSupported" data-testid="vibration">
-              <input type="checkbox" [checked]="vibration()" [disabled]="!vibrationSupported" (change)="setVibration($any($event.target).checked)" />
-              <span class="menu-item-text">
-                <span class="menu-item-label">Vibração</span>
-                <span class="menu-item-hint">
-                  @if (vibrationSupported) { Vibra ao rolar os dados } @else { Este aparelho ou navegador não vibra }
-                </span>
-              </span>
-            </label>
-          </div>
-        }
-
-        @case ('accessibility') {
-          <div class="menu-list">
-            <label class="menu-option" [class.checked]="curveArrow()" data-testid="curve-arrow">
-              <input type="checkbox" [checked]="curveArrow()" (change)="setCurveArrow($any($event.target).checked)" />
-              <span class="menu-item-text">
-                <span class="menu-item-label">Seta nas curvas</span>
-                <span class="menu-item-hint">Na perseguição, uma seta piscando na borda da tela mostra o lado de cada curva</span>
-              </span>
-            </label>
-          </div>
-        }
-
-        @case ('tutorials') {
-          <ul id="tutorials" class="menu-list" role="list" data-testid="tutorials">
-            @for (l of lessons; track l.id) {
-              <li>
-                <button type="button" class="menu-item" (click)="reviewLesson(l.id)" [attr.data-testid]="'menu-lousa-' + l.id">
-                  <span class="menu-item-text">
-                    <span class="menu-item-label">{{ l.label }}</span>
-                    <span class="menu-item-hint">Lousa tática</span>
-                  </span>
-                </button>
-              </li>
-            }
-            <li>
-              <button type="button" class="menu-item" (click)="replayRunnerHints()" data-testid="menu-dicas-corrida">
-                <span class="menu-item-text">
-                  <span class="menu-item-label">Gestos da corrida</span>
-                  <span class="menu-item-hint">{{ hintsReset() ? 'As setas voltam na próxima perseguição' : 'Mostrar de novo as setas de pular, deslizar e virar' }}</span>
-                </span>
-              </button>
-            </li>
-          </ul>
-        }
-
-        @case ('debug') {
-          <ul class="menu-list" role="list">
-            <li>
-              <button type="button" class="menu-item" (click)="openMenuPage('test-cases')" data-testid="test-cases-toggle">
-                <span class="menu-item-label">Casos de teste</span>
-                <span class="menu-item-value">{{ testCases.length }}</span>
-                <span class="menu-item-arrow" aria-hidden="true">›</span>
-              </button>
-            </li>
-          </ul>
-        }
-
-        @case ('test-cases') {
-          <ul id="test-cases" class="menu-list" role="list" data-testid="test-cases">
-            @for (c of testCases; track c.id) {
-              <li>
-                <button type="button" class="menu-item" (click)="loadTestCase(c)" [attr.data-testid]="'test-case-' + c.id">
-                  <span class="menu-item-text">
-                    <span class="menu-item-label">{{ c.name }}</span>
-                    <span class="menu-item-hint">{{ c.hint }}</span>
-                  </span>
-                </button>
-              </li>
-            }
-          </ul>
-        }
-      }
-    </section>
+    <app-pause-menu
+      [opName]="map?.name ?? ''"
+      [backGlyph]="glyph('cancel')"
+      [hasIntro]="hasIntro()"
+      [statsSource]="renderStatsSource"
+      [(curveArrow)]="curveArrow"
+      (resume)="closeMenu()"
+      (restart)="closeMenu(); restart()"
+      (replayIntro)="replayIntro()"
+      (reviewLesson)="reviewLesson($event)"
+      (saveTo)="saveToSlot($event)"
+      (load)="loadSave($event)"
+      (newGame)="newGame()"
+      (quit)="quitToMainMenu()"
+      (loadTestCase)="loadTestCase($event)" />
   }
 
-  <!-- no menu da porta o aviso vai para dentro das fichas (ver .door-notice); na cena do
-       arrombamento as fichas saem e o aviso volta para o telegrama -->
-  @if (phase() !== 'door' || breakInCine() ? notice() : null; as n) {
+  <!-- avisos: no telegrama do topo, ou embaixo das fichas do menu da porta (ver `noticeSlot`) -->
+  @if (noticeSlot() === 'telegram' ? notice() : null; as n) {
     <div class="telegram" [class.alert]="n.tone === 'alert'" role="status" aria-live="assertive" data-testid="notice">
       {{ n.text }}
     </div>
@@ -434,101 +211,39 @@
   </div>
 
   <!-- Menu da porta: a câmera gira e aproxima; as ações ficam em fichas na direita (saem na
-       cena de quem reage ao arrombamento e voltam depois do Confirmar) -->
+       cena de quem reage ao arrombamento e voltam depois do Confirmar). Visual: ui/action-sheet -->
   @if (phase() === 'door' && !breakInCine() ? openDoor() : null; as door) {
-    <aside class="door-sheet" aria-label="Ações da porta" data-testid="door-sheet">
-      <div class="door-head">
-        <span class="door-kicker">Porta · {{ active().name }}</span>
-        <h2 class="door-name">Porta de madeira</h2>
-      </div>
-      <span class="door-state" [class]="'door-state st-' + (door.broken ? 'aberta' : door.state)" data-testid="door-state">
-        {{ door.broken ? 'Arrombada' : doorStateLabel[door.state] }}
-      </span>
-      <ul class="door-opts">
-        @for (o of doorOptions(); track o.action; let i = $index) {
-          <li>
-            <button type="button" class="door-opt" [class.locked]="o.locked" [style.--i]="i" [style.--tilt]="['-1deg', '.8deg', '-.6deg'][i]" [disabled]="o.disabled" [attr.aria-label]="o.label" [attr.data-testid]="'door-' + o.action" (click)="doorAction(o.action)">
-              <span class="door-slot" [class.none]="!o.rolls && !o.locked" [class.locked]="o.locked" aria-hidden="true">
-                @if (o.locked) {
-                  <svg class="door-lock" viewBox="0 0 24 24"><path class="shackle" d="M8 11V8a4 4 0 0 1 8 0v3" /><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M12 15v2.5" /></svg>
-                } @else if (o.rolls) {
-                  <span class="d20" [class.never]="o.tone === 'never'">
-                    <svg viewBox="0 0 100 100">
-                      <polygon class="d20-body" points="50,3 91,26 91,74 50,97 9,74 9,26" />
-                      <path d="M50 30L76 70H24Z M50 30L50 3 M50 30L9 26 M50 30L91 26 M24 70L9 26 M24 70L9 74 M24 70L50 97 M76 70L91 26 M76 70L91 74 M76 70L50 97" />
-                    </svg>
-                    <span class="d20-value">{{ o.tone === 'never' ? '✕' : o.need }}</span>
-                  </span>
-                }
-                @if (o.cost) { <span class="door-cost">{{ o.cost }}</span> }
-              </span>
-              <span class="door-text">
-                <span class="door-opt-name">{{ o.name }}</span>
-                <span class="door-opt-need" [class]="'door-opt-need ' + o.tone">{{ o.note }}</span>
-              </span>
-              @if (pad()) {
-                <span class="pad-glyph" aria-hidden="true">{{ glyph(o.action === 'arrombar' ? 'confirm' : o.action === 'pick' ? 'approach' : 'endTurn') }}</span>
-              }
-            </button>
-          </li>
-        }
-        <li>
-          <button type="button" class="door-opt door-opt-back" [style.--i]="3" [style.--tilt]="'.5deg'" [disabled]="doorBusy()" aria-label="Voltar ao tabuleiro" data-testid="door-back" (click)="closeDoorMenu()">
-            <svg class="door-back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-            <span class="door-opt-name">Voltar</span>
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span> }
-          </button>
-        </li>
-      </ul>
-      @if (notice(); as n) {
-        <p class="door-notice" [class.alert]="n.tone === 'alert'" role="status" aria-live="assertive" data-testid="notice">{{ n.text }}</p>
-      }
-    </aside>
+    <app-action-sheet
+      class="action-sheet"
+      testId="door"
+      ariaLabel="Ações da porta"
+      [kicker]="'Porta · ' + active().name"
+      title="Porta de madeira"
+      [state]="doorSheetState()"
+      [options]="doorSheetOptions()"
+      [notice]="noticeSlot() === 'sheet' ? notice() : null"
+      [backDisabled]="doorBusy()"
+      [backGlyph]="glyph('cancel')"
+      (pick)="doorSheetPick($event)"
+      (space)="onSheetSpace($event)"
+      (back)="closeDoorMenu()" />
   }
 
   <!-- Menu do avião (inspecionar): a câmera aproxima; olhar dentro e queimar ficam em fichas na direita -->
   @if (phase() === 'plane') {
-    <aside class="door-sheet" aria-label="Ações do avião" data-testid="plane-sheet">
-      <div class="door-head">
-        <span class="door-kicker">Inspecionar · {{ active().name }}</span>
-        <h2 class="door-name">Avião</h2>
-      </div>
-      <span class="door-state" [class]="'door-state st-' + (hasKey() ? 'aberta' : 'trancada')" data-testid="plane-state">
-        {{ hasKey() ? 'Chave na mão' : 'Trancado' }}
-      </span>
-      @if (planeNote(); as note) {
-        <p class="plane-note" role="status" aria-live="polite" data-testid="plane-note">{{ note }}</p>
-      }
-      <ul class="door-opts">
-        <li>
-          <button type="button" class="door-opt" style="--i: 0; --tilt: -1deg" data-testid="plane-look" aria-label="Olhar dentro do avião: sem rolagem" (click)="planeLook()">
-            <span class="door-slot none" aria-hidden="true"></span>
-            <span class="door-text">
-              <span class="door-opt-name">Olhar dentro</span>
-              <span class="door-opt-need free">{{ hasKey() ? 'tem a chave, entra' : 'sem a chave, está trancado' }}</span>
-            </span>
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
-          </button>
-        </li>
-        <li>
-          <button type="button" class="door-opt" style="--i: 1; --tilt: .8deg" data-testid="plane-burn" aria-label="Queimar o avião: encerra a vez" (click)="planeBurnPick()">
-            <span class="door-slot none" aria-hidden="true"></span>
-            <span class="door-text">
-              <span class="door-opt-name">Queimar</span>
-              <span class="door-opt-need free">encerra a vez</span>
-            </span>
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('approach') }}</span> }
-          </button>
-        </li>
-        <li>
-          <button type="button" class="door-opt door-opt-back" style="--i: 2; --tilt: -.6deg" aria-label="Voltar ao tabuleiro" data-testid="plane-back" (click)="closePlaneMenu()">
-            <svg class="door-back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-            <span class="door-opt-name">Voltar</span>
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span> }
-          </button>
-        </li>
-      </ul>
-    </aside>
+    <app-action-sheet
+      class="action-sheet"
+      testId="plane"
+      ariaLabel="Ações do avião"
+      [kicker]="'Inspecionar · ' + active().name"
+      title="Avião"
+      [state]="planeSheetState()"
+      [memo]="planeNote()"
+      [options]="planeSheetOptions()"
+      [backGlyph]="glyph('cancel')"
+      (pick)="planeSheetPick($event)"
+      (space)="onSheetSpace($event)"
+      (back)="closePlaneMenu()" />
   }
 
   <!-- Perseguição: o carimbo "Perseguir?" nas fichas da direita -->
@@ -584,46 +299,16 @@
     (targetConfirm)="targetConfirm()"
     (targetCancel)="targetCancel()" />
 
-  <!-- Testes de d20 (percepção, portas, perseguição): fichas lado a lado no canto; várias rolam
+  <!-- Testes de d20 (ver ui/check-cards; percepção, portas, perseguição): fichas lado a lado no canto; várias rolam
        juntas. As do garimpeiro (dado vermelho) ficam à direita das da equipe. -->
   @if (checks().length) {
-    <div class="checks" data-testid="checks">
-      @for (ck of checks(); track ck.id) {
-        <aside
-          class="check"
-          [class.enemy]="ck.side === 'enemy'"
-          [class.pass]="ck.pass === true"
-          [class.fail]="ck.pass === false"
-          role="status"
-          aria-live="polite"
-          data-testid="check"
-          [attr.data-side]="ck.side">
-          <span class="check-kicker">{{ ck.kicker }} · d20</span>
-          <span class="check-who">{{ ck.who }}</span>
-          <app-d20
-            class="check-die"
-            aria-hidden="true"
-            [value]="ck.value"
-            [duration]="ck.duration ?? 1200"
-            [color]="ck.side === 'enemy' ? 'red' : 'green'"
-            [tone]="ck.pass === null ? 'gold' : ck.pass ? 'pass' : 'fail'"
-            (rolled)="checkDieRolled(ck.id, $event)" />
-          @if (ck.result !== null) { <span class="check-value" data-testid="check-value">{{ ck.result }}</span> }
-          <span class="check-need">{{ ck.need }}</span>
-          @if (ck.pass !== null) {
-            <span class="check-result" data-testid="check-result">{{ ck.pass ? ck.passText : ck.failText }}</span>
-          } @else {
-            <span class="sr-only">Rolando o d20…</span>
-          }
-          @if (ck.waiting) {
-            <button type="button" class="check-close" #checkClose data-testid="check-close" (click)="closeCheck(ck.id)">
-              {{ ck.confirmText ?? 'Continuar' }} &#8250;
-              @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
-            </button>
-          }
-        </aside>
-      }
-    </div>
+    <app-check-cards
+      class="checks"
+      data-testid="checks"
+      [checks]="checks()"
+      [confirmGlyph]="glyph('confirm')"
+      (rolled)="checkDieRolled($event.id, $event.value)"
+      (closed)="closeCheck($event)" />
   }
 
   <!-- Ações: um carimbo contextual, uma aba e, na abordagem, um bilhete -->
@@ -944,71 +629,24 @@
       </div>
     </div>
   }
-  <!-- Relatório da operação: confirma o encerramento e depois mostra o resultado -->
+  <!-- Relatório da operação (ver ui/debrief): confirma o encerramento e depois mostra o resultado -->
   @if (debrief(); as stage) {
-    <div class="debrief-stage" role="dialog" aria-modal="true" aria-labelledby="debrief-title" data-testid="debrief">
-      <article [class]="'debrief ' + verdict()">
-        <span class="debrief-kicker">Ibama · Op. {{ map?.name }}</span>
-        <h2 class="debrief-title" id="debrief-title">
-          {{ stage === 'confirm' ? 'Encerrar a operação?' : 'Relatório da operação' }}
-        </h2>
-        <ul class="debrief-objectives">
-          @for (o of objectives(); track o.id) {
-            <li [class]="'objective ' + o.state" [class.primary]="o.primary">
-              <span class="tick" aria-hidden="true">{{ o.state === 'done' ? '✓' : o.state === 'failed' ? '✗' : '–' }}</span>
-              <span>{{ o.text }}@if (o.primary) {<span class="primary-tag">principal</span>}</span>
-              <span class="sr-only">{{ o.state === 'done' ? '(cumprido)' : o.state === 'failed' ? '(perdido)' : '(não cumprido)' }}</span>
-            </li>
-          }
-        </ul>
-        <p class="debrief-line">
-          Suspeitos: {{ enemyCounts().surrendered }} {{ enemyCounts().surrendered === 1 ? 'rendido' : 'rendidos' }},
-          {{ enemyCounts().fled }} {{ enemyCounts().fled === 1 ? 'fugiu' : 'fugiram' }},
-          {{ enemyCounts().patrol + enemyCounts().alert }} à solta
-        </p>
-        <p class="debrief-line" [class.late]="late()">
-          Turno {{ round() }} de {{ deadline }}@if (late()) { · atrasado}
-        </p>
-        @if (fieldNotes().length) {
-          <!-- caderneta de campo: o que cada suspeito disse no interrogatório -->
-          <p class="debrief-line"><strong>Caderneta de campo</strong></p>
-          <ul class="debrief-objectives" data-testid="field-notes">
-            @for (n of fieldNotes(); track n.id) {
-              <li class="objective">
-                <span class="tick" aria-hidden="true">{{ n.depth ? '↳' : '·' }}</span>
-                <span><b>{{ n.suspect }}:</b> {{ n.text }}<span class="primary-tag">{{ noteLabel[n.kind] }}</span></span>
-              </li>
-            }
-          </ul>
-        }
-        @if (stage === 'confirm') {
-          @if (verdict() !== 'success') {
-            <p class="debrief-warn">Ainda falta objetivo principal: encerrar agora deixa a missão incompleta.</p>
-          }
-          <div class="debrief-actions">
-            <button type="button" class="paper debrief-btn" (click)="closeDebrief()" data-testid="debrief-cancel">
-              <span class="stencil">Continuar</span>
-              @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span> }
-            </button>
-            <button type="button" class="paper debrief-btn primary" (click)="confirmEnd()" data-testid="debrief-confirm">
-              <span class="stencil">Encerrar</span>
-              @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
-            </button>
-          </div>
-        } @else {
-          <div class="debrief-verdict" data-testid="verdict">{{ verdictLabel[verdict()] }}</div>
-          <div class="debrief-actions">
-            <button type="button" class="paper debrief-btn" (click)="exit()">
-              <span class="stencil">Início</span>
-            </button>
-            <button type="button" class="paper debrief-btn primary" (click)="restart()" data-testid="debrief-restart">
-              <span class="stencil">Jogar de novo</span>
-              @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
-            </button>
-          </div>
-        }
-      </article>
-    </div>
+    <app-debrief
+      [stage]="stage"
+      [opName]="map?.name ?? ''"
+      [verdict]="verdict()"
+      [objectives]="objectives()"
+      [suspects]="debriefSuspects()"
+      [round]="round()"
+      [deadline]="deadline"
+      [late]="late()"
+      [notes]="fieldNotes()"
+      [cancelGlyph]="glyph('cancel')"
+      [confirmGlyph]="glyph('confirm')"
+      (cancel)="closeDebrief()"
+      (confirm)="confirmEnd()"
+      (home)="exit()"
+      (restart)="restart()" />
   }
 
   <!-- Fósforo em tela cheia depois do "Queimar!": três riscadas no tempo do som (ver `playMatch`) -->

@@ -12,7 +12,10 @@ import {
   readPad,
 } from './gamepad';
 
-/** O que uma tela quer ouvir do controle. Só a tela mais recente (topo da pilha) recebe. */
+/**
+ * O que ouvir do controle. Só o ouvinte mais recente (topo da pilha) recebe. Telas e componentes
+ * não ouvem direto: registram um escopo no `InputService` (`input.service.ts`), que é quem ouve.
+ */
 export interface PadHandlers {
   /** Botão acabou de ser apertado. */
   button?(b: PadButton): void;

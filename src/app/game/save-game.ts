@@ -11,15 +11,13 @@
  * meio, dados na mesa ou zoom aberto. Carregar = remontar o tabuleiro e rolar de novo.
  */
 import { Injectable, signal } from '@angular/core';
-import type { Door } from './door';
-import type { EnemyState } from './enemies';
-import type { HexCoord } from './hex';
-import type { DialogueMemory } from './interrogation';
+import type { GameState } from './engine';
 import type { Stats } from './stats';
 
 /** Versão do formato: um save de outra versão é ignorado (o jogo muda rápido). */
 // 2: a equipe virou o GEF (Helena, Davi e Iara); saves com Ana, Bruno e Clara não abrem mais
-export const SAVE_VERSION = 2;
+// 3: a partida vai inteira como o estado do motor (`core`), sem copiar campo a campo
+export const SAVE_VERSION = 3;
 export const AUTOSAVE_KEY = 'ibama.save.auto';
 export const SLOT_KEY = (n: number) => `ibama.save.slot.${n}`;
 /** Quantos slots o menu oferece. */
@@ -28,16 +26,10 @@ export const SLOT_COUNT = 3;
 /** Id de um save: `auto` ou o número do slot. */
 export type SaveId = 'auto' | number;
 
-/** Uma anotação da caderneta de campo (o mesmo que `FieldNote`, da tela da partida). */
-export interface SavedNote {
-  id: number;
-  suspect: string;
-  text: string;
-  kind: string;
-  depth: number;
-}
-
-/** A partida num começo de vez. Só dados simples (`Map`/`Set` viram listas). */
+/**
+ * A partida num começo de vez: o estado do motor inteiro (`core`, só dados simples) mais o que
+ * fica fora dele (a escalação) e um resumo para a lista do menu.
+ */
 export interface SaveState {
   version: number;
   /** Quando foi salvo (`Date.now()`). */
@@ -53,28 +45,31 @@ export interface SaveState {
   /** Escalação: pontos de cada agente e o Capitão. */
   roster: { points: Record<string, Stats>; captain: string | null };
 
-  turn: number;
-  activeIndex: number;
-  positions: [string, HexCoord][];
-  group: string[];
-  groupLine: string[];
-  enemies: EnemyState[];
-  doors: [string, Door][];
-  burned: string[];
-  noticed: string[];
-  found: string[];
-  noticeRolled: string[];
-  seenAgents: string[];
-  ranThisRound: string[];
-  caughtThisRound: string[];
-  dialogues: [string, DialogueMemory][];
-  linePools: [string, string[]][];
-  clueLog: string[];
-  fieldNotes: SavedNote[];
-  hasKey: boolean;
-  keySeenBy: string[];
-  planeNote: string | null;
-  breakInUntil: number;
+  /** A partida no motor (ver `engine/state.ts`). */
+  core: GameState;
+}
+
+/**
+ * O estado do motor de um save, pronto para jogar: vem tudo do save, menos o que sai da escalação
+ * e da equipe atual (`fresh`, uma partida nova já com a escalação do save) e o que é do meio de
+ * uma vez (dados, movimento, Comando, conversa), que recomeça porque o save é sempre um começo de vez.
+ */
+export function restoreCore(saved: GameState, fresh: GameState): GameState {
+  return {
+    ...fresh,
+    ...saved,
+    order: fresh.order,
+    loadouts: fresh.loadouts,
+    captain: fresh.captain,
+    activeIndex: Math.min(Math.max(0, saved.activeIndex), fresh.order.length - 1),
+    // um agente que o save não tem fica onde a partida nova o põe
+    positions: { ...fresh.positions, ...saved.positions },
+    dice: fresh.dice,
+    movesLeft: fresh.movesLeft,
+    commandsUsed: fresh.commandsUsed,
+    talk: null,
+    over: false,
+  };
 }
 
 /** Resumo de um save para a tela do menu. */
@@ -98,7 +93,10 @@ export function parseSave(raw: string | null): SaveState | null {
       !s ||
       s.version !== SAVE_VERSION ||
       typeof s.mapId !== 'string' ||
-      !Array.isArray(s.positions)
+      typeof s.core !== 'object' ||
+      !s.core ||
+      typeof s.core.positions !== 'object' ||
+      !Array.isArray(s.core.enemies)
     )
       return null;
     return s as SaveState;

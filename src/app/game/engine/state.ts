@@ -79,6 +79,15 @@ export interface GameState {
   readonly burned: readonly string[];
   /** A operação foi encerrada: nada mais anda. */
   readonly over: boolean;
+  /** Agentes que algum inimigo já avistou na partida (não se abaixam mais na cobertura). */
+  readonly spottedAgents: readonly string[];
+  /**
+   * Perseguição na rodada: suspeitos que já correram (na abordagem, por exemplo) e não correm de
+   * novo no turno inimigo. Zera no fim do turno inimigo (`endEnemyTurn`).
+   */
+  readonly ranThisRound: readonly string[];
+  /** Agarrados na rodada: continuam abalados no fim do turno inimigo. Zera junto. */
+  readonly caughtThisRound: readonly string[];
 }
 
 export interface NewGame {
@@ -119,6 +128,9 @@ export function initialGameState(game: NewGame): GameState {
     talk: null,
     burned: [],
     over: false,
+    spottedAgents: [],
+    ranThisRound: [],
+    caughtThisRound: [],
   };
 }
 

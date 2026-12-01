@@ -11,7 +11,9 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AgentViewer, Framing } from '../../game/agent-viewer';
-import { PadButton, Stick, glyphFor } from '../../game/gamepad';
+import { Stick, glyphFor } from '../../game/gamepad';
+import { InputAction } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import { GamepadService } from '../../game/gamepad.service';
 import { CHARACTERS, Character, findMap, phaseTitle } from '../../game/maps';
 import {
@@ -206,10 +208,6 @@ export class RosterScreen implements AfterViewInit, OnDestroy {
   protected readonly viewerFailed = signal(false);
   protected readonly loadingModel = signal(false);
 
-  private readonly stopPad = this.gamepad.listen({
-    move: (dir) => this.padMove(dir),
-    button: (b) => this.padButton(b),
-  });
   private readonly media = matchMedia?.(WIDE_QUERY);
   private readonly onMedia = (e: MediaQueryListEvent): void => {
     this.wide.set(e.matches);
@@ -217,6 +215,18 @@ export class RosterScreen implements AfterViewInit, OnDestroy {
   };
 
   constructor() {
+    // controle: cima/baixo escolhem o atributo, os lados tiram e põem ponto, ✕/Options salvam, ○ volta, □ gira (ou abre) o modelo, △ marca o Capitão
+    // (só o controle: o teclado segue com o foco dos botões, como sempre)
+    inputScope({
+      name: 'ficha',
+      level: 'screen',
+      handle: (cmd) => {
+        if (cmd.from !== 'pad') return false;
+        if (cmd.type === 'dir') this.padMove(cmd);
+        else this.padButton(cmd.action);
+        return true;
+      },
+    });
     this.media?.addEventListener?.('change', this.onMedia);
     effect(() => {
       const framing = this.framing();
@@ -255,7 +265,6 @@ export class RosterScreen implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.stopPad();
     this.media?.removeEventListener?.('change', this.onMedia);
     this.viewer?.dispose();
   }
@@ -324,14 +333,14 @@ export class RosterScreen implements AfterViewInit, OnDestroy {
     }
   }
 
-  private padButton(b: PadButton): void {
-    if (b === 'cross' || b === 'options') this.save();
-    else if (b === 'circle') {
+  private padButton(action: InputAction): void {
+    if (action === 'confirm' || action === 'help') this.save();
+    else if (action === 'cancel') {
       if (this.expanded()) this.expand(false);
       else this.back();
-    } else if (b === 'square') {
+    } else if (action === 'approach') {
       if (!this.wide() && !this.expanded()) this.expand(true);
       else this.turnModel();
-    } else if (b === 'triangle') this.setClass('capitao');
+    } else if (action === 'endTurn') this.setClass('capitao');
   }
 }

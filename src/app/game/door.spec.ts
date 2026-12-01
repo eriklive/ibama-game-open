@@ -8,6 +8,7 @@ import {
   applyDoor,
   commonDoors,
   doorChance,
+  doorMenuOptions,
   doorNeed,
   resolveBreakIn,
   resolveDoor,
@@ -62,6 +63,64 @@ describe('Gazua (perícia do Agente)', () => {
   it('o mesmo 9 no d20 destranca com a Gazua e falha sem ela', () => {
     expect(resolveDoor('pick', door('trancada'), 9, 6)).toMatchObject({ pass: true, opened: true });
     expect(resolveDoor('pick', door('trancada'), 9)).toMatchObject({ pass: false, opened: false });
+  });
+});
+
+describe('doorMenuOptions (fichas do menu da porta)', () => {
+  const ctx = { movesLeft: 5, pick: { bonus: 0, skill: 'Gazua' }, busy: false };
+  const byAction = (d: Door, c = ctx) => Object.fromEntries(doorMenuOptions(d, c).map((o) => [o.action, o]));
+
+  it('vem na ordem arrombar, destrancar, abrir', () => {
+    expect(doorMenuOptions(door('trancada'), ctx).map((o) => o.action)).toEqual(['arrombar', 'pick', 'abrir']);
+  });
+
+  it('trancada: arrombar e destrancar rolam o d20; abrir fica com cadeado', () => {
+    const o = byAction(door('trancada'));
+    expect(o['arrombar']).toMatchObject({ need: 12, rolls: true, tone: 'need', disabled: false, locked: false });
+    expect(o['arrombar'].note).toBe('precisa de 12+ · porta trancada');
+    expect(o['arrombar'].label).toContain('precisa de 12 ou mais (45% de chance)');
+    expect(o['pick']).toMatchObject({ need: DOOR_RULES.lock, rolls: true, cost: `${DOOR_RULES.pickCost} mov.` });
+    expect(o['abrir']).toMatchObject({ need: null, tone: 'never', locked: true, disabled: false, note: 'está trancada' });
+  });
+
+  it('encostada: abrir é de graça; arrombar chama atenção', () => {
+    const o = byAction(door('encostada'));
+    expect(o['abrir']).toMatchObject({ need: 0, rolls: false, tone: 'free', locked: false, note: 'só empurrar' });
+    expect(o['arrombar'].note).toContain('sem tranca, chama atenção');
+    expect(o['pick'].note).toBe('precisa de 0, abre sozinha');
+  });
+
+  it('bloqueada: arrombar e destrancar rolam, mas nunca passam', () => {
+    const o = byAction(door('bloqueada'));
+    expect(o['arrombar']).toMatchObject({ need: Infinity, tone: 'never', note: 'nunca passa' });
+    expect(o['arrombar'].label).toContain('rola o d20, mas nunca passa');
+    expect(o['pick']).toMatchObject({ need: Infinity, tone: 'never' });
+  });
+
+  it('aberta (ou arrombada): tudo desabilitado e com cadeado', () => {
+    for (const d of [door('aberta'), door('trancada', { broken: true })]) {
+      for (const o of doorMenuOptions(d, ctx)) expect(o).toMatchObject({ disabled: true, locked: true });
+    }
+  });
+
+  it('a porta que já cedeu mostra o desgaste', () => {
+    expect(byAction(door('trancada', { damage: 4 }))['arrombar']).toMatchObject({ need: 8, note: 'precisa de 8+ · porta trancada, já cedeu 4' });
+  });
+
+  it('a Gazua aparece na nota e baixa o valor', () => {
+    const o = byAction(door('trancada'), { ...ctx, pick: { bonus: 3, skill: 'Gazua' } });
+    expect(o['pick'].need).toBe(DOOR_RULES.lock - 3);
+    expect(o['pick'].note).toContain(`fechadura ${DOOR_RULES.lock}, Gazua +3`);
+  });
+
+  it('sem movimento: destrancar fica com cadeado', () => {
+    const o = byAction(door('trancada'), { ...ctx, movesLeft: DOOR_RULES.pickCost - 1 });
+    expect(o['pick']).toMatchObject({ disabled: true, locked: true });
+    expect(o['pick'].note).toContain('sem movimento');
+  });
+
+  it('com uma ação em andamento, nada se aperta', () => {
+    for (const o of doorMenuOptions(door('encostada'), { ...ctx, busy: true })) expect(o.disabled).toBe(true);
   });
 });
 

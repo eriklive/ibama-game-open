@@ -10,7 +10,9 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CLASS_INFO } from '../../game/agent-class';
-import { PadAction, PadButton, Stick, glyphFor } from '../../game/gamepad';
+import { PadAction, Stick, glyphFor } from '../../game/gamepad';
+import { InputAction } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import { GamepadService } from '../../game/gamepad.service';
 import { LobbyViewer } from '../../game/lobby-viewer';
 import { CHARACTERS, Character, findMap, phaseTitle } from '../../game/maps';
@@ -77,10 +79,22 @@ export class LobbyScreen implements AfterViewInit, OnDestroy {
   private readonly xs = signal<number[] | null>(null);
   protected readonly loading = signal(false);
 
-  private readonly stopPad = this.gamepad.listen({
-    move: (dir) => this.padMove(dir),
-    button: (b) => this.padButton(b),
-  });
+
+
+  constructor() {
+    // controle: os lados escolhem o agente, cima/baixo andam pelo menu, ✕ confirma, ○ volta, Options inicia
+    // (só o controle: o teclado segue com o foco dos botões, como sempre)
+    inputScope({
+      name: 'lobby',
+      level: 'screen',
+      handle: (cmd) => {
+        if (cmd.from !== 'pad') return false;
+        if (cmd.type === 'dir') this.padMove(cmd);
+        else this.padButton(cmd.action);
+        return true;
+      },
+    });
+  }
 
   ngAfterViewInit(): void {
     const host = this.stage()?.nativeElement;
@@ -100,7 +114,6 @@ export class LobbyScreen implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.stopPad();
     this.viewer?.dispose();
   }
 
@@ -191,14 +204,14 @@ export class LobbyScreen implements AfterViewInit, OnDestroy {
     }
   }
 
-  private padButton(b: PadButton): void {
+  private padButton(action: InputAction): void {
     const sel = this.selected();
-    if (b === 'cross') {
+    if (action === 'confirm') {
       if (sel === null) this.setSelected(0);
       else this.choose(MENU[this.menuFocus()]);
-    } else if (b === 'circle') {
+    } else if (action === 'cancel') {
       if (sel === null) this.back();
       else this.setSelected(null);
-    } else if (b === 'options') this.start();
+    } else if (action === 'help') this.start();
   }
 }

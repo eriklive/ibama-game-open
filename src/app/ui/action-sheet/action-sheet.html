@@ -1,0 +1,66 @@
+<aside class="sheet" [attr.aria-label]="ariaLabel()" [attr.data-testid]="testId() + '-sheet'">
+  <div class="sheet-head">
+    <span class="sheet-kicker">{{ kicker() }}</span>
+    <h2 class="sheet-title">{{ title() }}</h2>
+  </div>
+  @if (state(); as st) {
+    <span [class]="'sheet-state ' + st.tone" [attr.data-testid]="testId() + '-state'">{{ st.text }}</span>
+  }
+  @if (memo(); as m) {
+    <p class="sheet-memo" role="status" aria-live="polite" [attr.data-testid]="testId() + '-note'">{{ m }}</p>
+  }
+  <ul class="sheet-opts">
+    @for (o of options(); track o.id; let i = $index) {
+      <li>
+        <button
+          type="button"
+          class="sheet-opt"
+          [class.locked]="o.locked"
+          [style.--i]="i"
+          [style.--tilt]="tilts[i]"
+          [disabled]="o.disabled"
+          [attr.aria-label]="o.label"
+          [attr.data-testid]="testId() + '-' + o.id"
+          (click)="pick.emit(o.id)">
+          <span class="sheet-slot" [class.none]="!o.rolls && !o.locked" [class.locked]="o.locked" aria-hidden="true">
+            @if (o.locked) {
+              <svg class="sheet-lock" viewBox="0 0 24 24"><path class="shackle" d="M8 11V8a4 4 0 0 1 8 0v3" /><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M12 15v2.5" /></svg>
+            } @else if (o.rolls) {
+              <span class="d20" [class.never]="o.tone === 'never'">
+                <svg viewBox="0 0 100 100">
+                  <polygon class="d20-body" points="50,3 91,26 91,74 50,97 9,74 9,26" />
+                  <path d="M50 30L76 70H24Z M50 30L50 3 M50 30L9 26 M50 30L91 26 M24 70L9 26 M24 70L9 74 M24 70L50 97 M76 70L91 26 M76 70L91 74 M76 70L50 97" />
+                </svg>
+                <span class="d20-value">{{ o.tone === 'never' ? '✕' : o.need }}</span>
+              </span>
+            }
+            @if (o.cost) { <span class="sheet-cost">{{ o.cost }}</span> }
+          </span>
+          <span class="sheet-text">
+            <span class="sheet-opt-name">{{ o.name }}</span>
+            <span [class]="'sheet-opt-need ' + o.tone">{{ o.note }}</span>
+          </span>
+          @if (o.glyph) { <span class="pad-glyph" aria-hidden="true">{{ o.glyph }}</span> }
+        </button>
+      </li>
+    }
+    <li>
+      <button
+        type="button"
+        class="sheet-opt sheet-back"
+        [style.--i]="options().length"
+        [style.--tilt]="tilts[options().length]"
+        [disabled]="backDisabled()"
+        aria-label="Voltar ao tabuleiro"
+        [attr.data-testid]="testId() + '-back'"
+        (click)="back.emit()">
+        <svg class="sheet-back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
+        <span class="sheet-opt-name">Voltar</span>
+        @if (backGlyph()) { <span class="pad-glyph" aria-hidden="true">{{ backGlyph() }}</span> }
+      </button>
+    </li>
+  </ul>
+  @if (notice(); as n) {
+    <p class="sheet-notice" [class.alert]="n.tone === 'alert'" role="status" aria-live="assertive" data-testid="notice">{{ n.text }}</p>
+  }
+</aside>

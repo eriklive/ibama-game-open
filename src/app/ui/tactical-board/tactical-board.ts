@@ -9,6 +9,8 @@ import {
   signal,
 } from '@angular/core';
 import { MainButton } from '../main-button';
+import { pressed, sideways } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import { APPROACH_RULES, ApproachZones, BASE_APPROACH } from '../../game/enemies';
 import {
   ApproachBand,
@@ -314,16 +316,29 @@ export class TacticalBoard {
       this.page.set(0);
       this.closing.set(false);
     });
+    // entrada: ✕/Enter/→ avança (ou fecha na última página), ← volta, ○/Esc fecha
+    inputScope({
+      name: 'lousa tática',
+      level: 'modal',
+      ownsEnter: true,
+      handle: (cmd) => {
+        if (pressed(cmd, 'confirm') || sideways(cmd) > 0) this.next();
+        else if (sideways(cmd) < 0) this.prev();
+        else if (pressed(cmd, 'cancel')) this.close();
+        else return false;
+        return true;
+      },
+    });
   }
 
   /** Avança (ou fecha, na última página). Também é o ✕ do controle. */
-  next(): void {
+  protected next(): void {
     if (this.closing()) return;
     if (this.last()) this.close();
     else this.page.update((p) => p + 1);
   }
 
-  prev(): void {
+  protected prev(): void {
     if (this.page() > 0 && !this.closing()) this.page.update((p) => p - 1);
   }
 
@@ -331,7 +346,7 @@ export class TacticalBoard {
     if (!this.closing()) this.page.set(i);
   }
 
-  close(): void {
+  protected close(): void {
     if (this.closing()) return;
     this.closing.set(true);
     const reduced =

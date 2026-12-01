@@ -73,8 +73,11 @@ describe('motor: patrulha', () => {
       probe = { ...probe, hex };
       expect(spotted(probe, new Map([['helena', { col: 1, row: 5 }]]), AREA, new Set())).toBeNull();
     });
-    const g = findEnemy(run(s0, act), 'g')!;
+    const s1 = run(s0, act);
+    const g = findEnemy(s1, 'g')!;
     expect(g.status).toBe('alert');
+    // quem foi visto fica marcado na partida (não se abaixa mais na cobertura)
+    expect(s1.spottedAgents).toEqual(['helena']);
     expect(hexDistance(g.hex, { col: 1, row: 5 })).toBeLessThanOrEqual(ENEMY_RULES.visionRange);
     expect(Math.sin(g.facing)).toBeGreaterThan(0.9);
   });
@@ -162,6 +165,7 @@ describe('motor: avistar e fim da rodada', () => {
     const s0 = game({ helena: { col: 1, row: 3 } }, guard);
     const s1 = run(s0, { type: 'spot', enemy: 'g', agent: 'helena', at: { col: 1, row: 3 } });
     expect(findEnemy(s1, 'g')!.status).toBe('alert');
+    expect(s1.spottedAgents).toEqual(['helena']);
     // já em alerta, não avista de novo
     expect(
       validateAction(s1, { type: 'spot', enemy: 'g', agent: 'helena', at: { col: 1, row: 3 } }),
@@ -175,21 +179,43 @@ describe('motor: avistar e fim da rodada', () => {
     expect(seen).toEqual({ enemy: 'g', sighting: { agent: 'helena', at: { col: 1, row: 3 } } });
   });
 
-  it('o abalado passa, menos para quem acabou de ser agarrado', () => {
+  it('agarrado: se rende abalado, virado para quem pegou, e fica marcado na rodada', () => {
+    const s0 = run(game({ helena: { col: 10, row: 10 } }, guard), { type: 'patchEnemy', enemy: 'g', patch: { status: 'alert' } });
+    const s1 = run(s0, { type: 'enemyCaught', enemy: 'g', facing: 1 });
+    expect(findEnemy(s1, 'g')).toMatchObject({ status: 'surrendered', shaken: true, facing: 1 });
+    expect(s1.caughtThisRound).toEqual(['g']);
+    // quem já fugiu do mapa não é agarrado
+    const fled = run(s0, { type: 'patchEnemy', enemy: 'g', patch: { status: 'fled' } });
+    expect(validateAction(fled, { type: 'enemyCaught', enemy: 'g', facing: 0 })).toMatch(/fugiu/);
+  });
+
+  it('quem já correu na rodada fica marcado (sem repetir)', () => {
+    const s0 = game({ helena: { col: 10, row: 10 } }, guard);
+    const s1 = run(s0, { type: 'enemyRan', enemy: 'g' }, { type: 'enemyRan', enemy: 'g' });
+    expect(s1.ranThisRound).toEqual(['g']);
+  });
+
+  it('fim do turno inimigo: o abalado passa (menos o agarrado na rodada) e a rodada zera', () => {
     const other: EnemySpawn = { ...guard, id: 'h' };
     const s0 = run(
       game({ helena: { col: 10, row: 10 } }, guard, other),
       { type: 'patchEnemy', enemy: 'g', patch: { shaken: true } },
-      { type: 'patchEnemy', enemy: 'h', patch: { shaken: true } },
+      { type: 'patchEnemy', enemy: 'h', patch: { status: 'alert' } },
+      { type: 'enemyCaught', enemy: 'h', facing: 0 },
+      { type: 'enemyRan', enemy: 'h' },
     );
-    const s1 = run(s0, { type: 'clearShaken', except: ['h'] });
+    const s1 = run(s0, { type: 'endEnemyTurn' });
     expect(findEnemy(s1, 'g')!.shaken).toBe(false);
     expect(findEnemy(s1, 'h')!.shaken).toBe(true);
+    expect(s1.ranThisRound).toEqual([]);
+    expect(s1.caughtThisRound).toEqual([]);
+    // na rodada seguinte, sem ser agarrado de novo, o abalado passa
+    expect(findEnemy(run(s1, { type: 'endEnemyTurn' }), 'h')!.shaken).toBe(false);
   });
 
   it('recusa inimigo desconhecido e caminho que pula hexágonos', () => {
     const s0 = game({ helena: { col: 10, row: 10 } }, guard);
-    expect(validateAction(s0, { type: 'clearShaken', except: [] })).toBeNull();
+    expect(validateAction(s0, { type: 'endEnemyTurn' })).toBeNull();
     expect(
       validateAction(s0, { type: 'spot', enemy: 'zé', agent: 'helena', at: { col: 0, row: 0 } }),
     ).toMatch(/desconhecido/);

@@ -208,3 +208,16 @@ const GLYPHS: Record<PadKind, Record<PadAction, string>> = {
 };
 
 export const glyphFor = (kind: PadKind, action: PadAction): string => GLYPHS[kind][action];
+
+/** O botão (no layout do DualShock) de cada ação: quem lê o controle acha a ação pelo botão. */
+export const ACTION_BUTTON: Record<PadAction, PadButton> = {
+  confirm: 'cross',
+  cancel: 'circle',
+  approach: 'square',
+  endTurn: 'triangle',
+  group: 'share',
+  prev: 'l1',
+  next: 'r1',
+  help: 'options',
+  endMission: 'l3',
+};
