@@ -36,7 +36,7 @@ numa feature, separe as partes:
      componente se mede e avisa por `output()` (ver `ActionSheet.space`); não repita a fórmula
      do CSS em TypeScript.
    - Dois menus com a mesma cara são **um** componente com dados diferentes, não marcação copiada.
-      - Teclado e controle: o componente registra o próprio escopo de entrada (ver **Entrada** abaixo).
+   - Teclado e controle: o componente registra o próprio escopo de entrada (ver **Entrada** abaixo).
    - Procure elementos com `viewChild` ou `ElementRef` do próprio componente, nunca com
      `document.querySelector` (classes de CSS mudam e o seletor quebra em silêncio).
 3. **Orquestração** (sequência de animação, câmera, som, `dispatch`): o que sobra na tela, o
