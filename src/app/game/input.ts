@@ -1,6 +1,7 @@
 /**
- * Entrada unificada: teclado e controle viram o mesmo comando, e a tela decide o que fazer com
- * ele num lugar só (as camadas de `GameScreen.inputLayers`). Aqui ficam só as traduções, puras.
+ * Entrada unificada: teclado e controle viram o mesmo comando. Quem lê as teclas e os botões e
+ * entrega o comando a quem está na tela é o `InputService` (`input.service.ts`); aqui ficam só as
+ * traduções, puras.
  *
  * - `press`: uma ação (as mesmas do controle: ✕ `confirm`, ○ `cancel`, □ `approach`…).
  * - `dir`: uma direção (setas, WASD, direcional ou analógico). `y` negativo é para cima.
@@ -15,7 +16,13 @@ export type InputSource = 'key' | 'pad';
 export type InputAction = PadAction | 'recenter';
 
 export type InputCmd =
-  | { readonly type: 'press'; readonly action: InputAction; readonly from: InputSource }
+  | {
+      readonly type: 'press';
+      readonly action: InputAction;
+      readonly from: InputSource;
+      /** Teclado: havia um botão (ou campo) em foco, que responde sozinho ao Enter/Espaço. */
+      readonly focused?: boolean;
+    }
   | { readonly type: 'dir'; readonly x: number; readonly y: number; readonly from: InputSource };
 
 /** Botão → ação (o inverso de `ACTION_BUTTON`), mais os que voltam a câmera para quem joga. */
@@ -58,6 +65,10 @@ export function keyCmd(key: string): InputCmd | null {
   const dir = KEY_DIRS[key];
   return dir ? { type: 'dir', x: dir.x, y: dir.y, from: 'key' } : null;
 }
+
+/** Enter/Espaço com um botão em foco: é do botão (o navegador clica nele), não do jogo. */
+export const nativeConfirm = (cmd: InputCmd): boolean =>
+  cmd.type === 'press' && cmd.action === 'confirm' && cmd.from === 'key' && !!cmd.focused;
 
 /** É esta ação? */
 export const pressed = (cmd: InputCmd, action: InputAction): boolean =>

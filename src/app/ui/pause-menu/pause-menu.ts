@@ -1,6 +1,8 @@
 import { Component, DestroyRef, ElementRef, computed, inject, input, model, output, signal } from '@angular/core';
 import type { HexBoard } from '../../game/hex-board';
 import { Haptics, SETTLE_PATTERN } from '../../game/haptics';
+import { pressed } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import { RENDER_PROFILES, RenderMode, RenderSettings } from '../../game/render-settings';
 import { resetHints, writeCurveArrow } from '../../game/runner-coach';
 import { SaveGames, SaveId, savedAtLabel } from '../../game/save-game';
@@ -58,6 +60,9 @@ export type RenderStats = ReturnType<HexBoard['renderStats']>;
  * As preferências (render, som, vibração, seta nas curvas) o menu grava sozinho; o que mexe na
  * partida (salvar, carregar, recomeçar, sair) sai como evento para a tela do jogo decidir.
  * Ações destrutivas pedem um segundo toque (o "armado" fica aqui dentro).
+ *
+ * Entrada: o menu é o escopo mais alto (`overlay`) enquanto está aberto. ○/Esc volta um nível
+ * (na raiz, fecha); ✕ aperta o item em foco; cima/baixo andam pela lista.
  */
 @Component({
   selector: 'app-pause-menu',
@@ -131,10 +136,21 @@ export class PauseMenu {
     queueMicrotask(tick);
     const ticker = setInterval(tick, 250);
     inject(DestroyRef).onDestroy(() => clearInterval(ticker));
+    inputScope({
+      name: 'menu de pausa',
+      level: 'overlay',
+      handle: (cmd) => {
+        if (pressed(cmd, 'cancel')) this.back();
+        else if (pressed(cmd, 'confirm')) this.press();
+        else if (cmd.type === 'dir' && cmd.y) this.stepFocus(cmd.y < 0 ? -1 : 1);
+        else return false;
+        return true;
+      },
+    });
   }
 
   /** "Voltar": sobe um nível; na raiz, volta ao jogo. */
-  back(): void {
+  protected back(): void {
     const parent = MENU_PARENT[this.page()];
     if (!parent) {
       this.resume.emit();
@@ -145,16 +161,16 @@ export class PauseMenu {
     this.focusFirst();
   }
 
-  /** Controle: passa o foco para o item de cima/baixo (dá a volta nas pontas). */
-  stepFocus(step: 1 | -1): void {
+  /** Passa o foco para o item de cima/baixo (dá a volta nas pontas). */
+  private stepFocus(step: 1 | -1): void {
     const items = this.items('button:not(:disabled), input:not(:disabled)');
     if (!items.length) return;
     const i = items.indexOf(document.activeElement as HTMLElement);
     items[i < 0 ? (step > 0 ? 0 : items.length - 1) : (i + step + items.length) % items.length].focus();
   }
 
-  /** Controle (✕): aperta o item em foco; sem foco no menu, foca o primeiro. */
-  press(): void {
+  /** ✕: aperta o item em foco; sem foco no menu, foca o primeiro. */
+  private press(): void {
     const el = document.activeElement as HTMLElement | null;
     if (el && this.host.nativeElement.contains(el)) el.click();
     else this.stepFocus(1);

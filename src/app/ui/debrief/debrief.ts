@@ -1,4 +1,6 @@
 import { Component, input, output } from '@angular/core';
+import { pressed } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import type { FieldNoteData } from '../../game/engine';
 import { NoteKind } from '../../game/interrogation';
 import { ObjectiveState, Verdict } from '../../game/mission';
@@ -63,4 +65,19 @@ export class Debrief {
 
   protected readonly verdictLabel = VERDICT_LABEL;
   protected readonly noteLabel = NOTE_LABEL;
+
+  constructor() {
+    // entrada: ✕ encerra (no fim, joga de novo); ○ volta ao jogo (só antes de encerrar)
+    inputScope({
+      name: 'relatório',
+      level: 'modal',
+      handle: (cmd) => {
+        const confirming = this.stage() === 'confirm';
+        if (pressed(cmd, 'confirm')) (confirming ? this.confirm : this.restart).emit();
+        else if (pressed(cmd, 'cancel') && confirming) this.cancel.emit();
+        else return false;
+        return true;
+      },
+    });
+  }
 }

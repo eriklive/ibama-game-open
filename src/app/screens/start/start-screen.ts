@@ -1,6 +1,8 @@
-import { Component, OnDestroy, inject, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { PadButton, Stick, glyphFor } from '../../game/gamepad';
+import { Stick, glyphFor } from '../../game/gamepad';
+import { InputAction } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import { GamepadService } from '../../game/gamepad.service';
 import { GameMap, PHASES, phaseTitle } from '../../game/maps';
 
@@ -9,7 +11,7 @@ import { GameMap, PHASES, phaseTitle } from '../../game/maps';
   templateUrl: './start-screen.html',
   styleUrl: './start-screen.css',
 })
-export class StartScreen implements OnDestroy {
+export class StartScreen {
   private readonly router = inject(Router);
   private readonly gamepad = inject(GamepadService);
   protected readonly maps = PHASES;
@@ -18,11 +20,21 @@ export class StartScreen implements OnDestroy {
   protected readonly selectedId = signal<string | null>(PHASES.find((m) => m.available)?.id ?? null);
   protected readonly pad = this.gamepad.pad;
 
-  // Controle: direcional/analógico escolhe a fase, ✕ (ou Options) escolhe e inicia.
-  private readonly stopPad = this.gamepad.listen({
-    move: (dir) => this.cycle(dir),
-    button: (b) => this.padButton(b),
-  });
+  constructor() {
+    // controle: direcional/analógico escolhe a fase, ✕ (ou Options) escolhe e inicia
+    // (só o controle: o teclado segue com o foco dos botões, como sempre)
+    inputScope({
+      name: 'início',
+      level: 'screen',
+      handle: (cmd) => {
+        if (cmd.from !== 'pad') return false;
+        if (cmd.type === 'dir') this.padMove(cmd);
+        else this.padButton(cmd.action);
+        return true;
+      },
+    });
+  }
+
 
   protected choose(map: GameMap): void {
     if (map.available) this.selectedId.set(map.id);
@@ -39,11 +51,7 @@ export class StartScreen implements OnDestroy {
     return p ? glyphFor(p.kind, 'confirm') : '';
   }
 
-  ngOnDestroy(): void {
-    this.stopPad();
-  }
-
-  private cycle(dir: Stick): void {
+  private padMove(dir: Stick): void {
     const step = dir.y || dir.x;
     if (!step) return;
     const available = PHASES.filter((m) => m.available);
@@ -52,8 +60,8 @@ export class StartScreen implements OnDestroy {
     this.selectedId.set(available[next]?.id ?? null);
   }
 
-  private padButton(b: PadButton): void {
-    if (b !== 'cross' && b !== 'options') return;
+  private padButton(action: InputAction): void {
+    if (action !== 'confirm' && action !== 'help') return;
     if (this.selectedId()) this.start();
     else this.selectedId.set(PHASES.find((m) => m.available)?.id ?? null);
   }

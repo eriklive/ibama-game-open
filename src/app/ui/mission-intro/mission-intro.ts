@@ -11,6 +11,8 @@ import {
   viewChild,
 } from '@angular/core';
 import { MainButton } from '../main-button';
+import { pressed } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import { Box, ScreenEllipse, ellipseCore, penLoop, placeNote } from '../../game/mission-intro';
 
 /** Uma estrutura circulada: a elipse na tela (px) e o que escrever do lado. */
@@ -230,6 +232,18 @@ export class MissionIntro {
   protected readonly buttonDelay = computed(() => 0.3 + this.marks().length * LOOP_GAP + 0.4);
 
   constructor() {
+    // entrada: ✕/Enter inicia, ○/Esc pula
+    inputScope({
+      name: 'abertura da missão',
+      level: 'modal',
+      ownsEnter: true,
+      handle: (cmd) => {
+        if (pressed(cmd, 'confirm')) this.begin.emit();
+        else if (pressed(cmd, 'cancel')) this.skip.emit();
+        else return false;
+        return true;
+      },
+    });
     const measure = () => {
       const go = this.goRef()?.nativeElement;
       if (!go) return this.buttonBox.set(null);

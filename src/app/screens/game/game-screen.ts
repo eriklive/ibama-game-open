@@ -75,9 +75,10 @@ import { zoneAt } from '../../game/audio/ambience';
 import { surfaceAt } from '../../game/audio/footsteps';
 import { STRIKE_BEATS, STRIKE_SECONDS } from '../../game/audio/sounds';
 import { MatchFx, MatchStage } from '../../ui/match-fx/match-fx';
-import { PadAction, PadButton, PadState, Stick, deadzone, glyphFor, neighborToward } from '../../game/gamepad';
+import { PadAction, PadState, Stick, deadzone, glyphFor, neighborToward } from '../../game/gamepad';
 import { GamepadService } from '../../game/gamepad.service';
-import { InputAction, InputCmd, keyCmd, padCmd, padDirCmd, pressed, sideways, upDown } from '../../game/input';
+import { InputAction, InputCmd, nativeConfirm, pressed, sideways, upDown } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 import { MainButton } from '../../ui/main-button';
 import { D4 } from '../../ui/dice/d4';
 import { TalkButton } from '../../ui/interrogation/talk-button';
@@ -258,10 +259,6 @@ interface InputLayer {
   ownsEnter?: boolean;
 }
 
-/** Há um botão (ou campo) em foco: Enter/Espaço são dele. */
-const focusedControl = (): boolean =>
-  typeof document !== 'undefined' && !!document.activeElement?.closest('button, input, select, textarea, a[href]');
-
 const reducedMotion = (): boolean =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -289,7 +286,7 @@ interface TapTarget {
   imports: [PauseMenu, Debrief, CheckCards, ActionSheet, MainButton, D4, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
   templateUrl: './game-screen.html',
   styleUrls: ['../../ui/hud/hud-base.css', './game-screen.css'],
-  host: { '(document:keydown)': 'onKey($event)', '(window:resize)': 'onViewResize()' },
+  host: { '(window:resize)': 'onViewResize()' },
 })
 export class GameScreen implements AfterViewInit, OnDestroy {
   private readonly router = inject(Router);
@@ -301,9 +298,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private readonly sound = inject(Sound);
   /** Saves da sessão: o automático (começo de cada vez) e os slots do menu. */
   private readonly saves = inject(SaveGames);
-  private stopPad?: () => void;
   private readonly canvasRef = viewChild.required<ElementRef<HTMLCanvasElement>>('board');
-  private readonly tacticalBoard = viewChild(TacticalBoard);
   private board?: HexBoard;
   private timers: ReturnType<typeof setTimeout>[] = [];
   /** Quantos seguram o slow da perseguição agora (decisões e rolagens); > 0: tudo desacelera. */
@@ -404,7 +399,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   /** Menu de pausa (ver `ui/pause-menu`). */
   protected readonly menuOpen = signal(false);
-  private readonly pauseMenu = viewChild(PauseMenu);
   protected readonly renderMode = this.renderSettings.mode;
   /** Números do carregamento, para a página Performance do menu. */
   protected readonly renderStatsSource = (): RenderStats | null => this.board?.renderStats() ?? null;
@@ -427,6 +421,14 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected readonly curveArrow = signal(readCurveArrow());
 
   constructor() {
+    // a partida ouve a entrada pelo `InputService` enquanto está na tela (ver `inputLayers`)
+    inputScope({
+      name: 'partida',
+      level: 'screen',
+      ownsEnter: true,
+      handle: (cmd) => this.handleInput(cmd),
+      frame: (dt, state) => this.padFrame(dt, state),
+    });
     // resultado na tela: o foco vai para "Confirmar" (Enter/Espaço fecham)
     effect(() => this.rollConfirmBtn()?.nativeElement.focus({ preventScroll: true }));
     // zoom num móvel: o foco vai para "Fechar" (Esc também fecha)
@@ -1317,16 +1319,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       void this.router.navigate([], { relativeTo: this.route, queryParams: { save: null }, queryParamsHandling: 'merge', replaceUrl: true });
     }
     this.lessonTicker = setInterval(() => this.checkLessons(), 400);
-    this.stopPad = this.gamepad.listen({
-      button: (b) => this.padButton(b),
-      move: (dir) => this.moveCursor(dir),
-      frame: (dt, state) => this.padFrame(dt, state),
-    });
   }
 
   ngOnDestroy(): void {
     this.destroyed = true;
-    this.stopPad?.();
     this.clearTimers();
     clearTimeout(this.slowResume);
     clearTimeout(this.noticeTimer);
@@ -1549,15 +1545,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- perseguição (ver `chase.ts`) ----------
 
-  /**
-   * Teclado: vira o mesmo comando do controle (ver `game/input.ts`) e passa pelas camadas de
-   * `inputLayers`. Enter/Espaço com um botão em foco ficam com o botão (o navegador clica nele),
-   * menos nas camadas que sempre responderam ao Enter (corrida, lousa, abertura, escolha de alvo).
-   */
-  protected onKey(ev: KeyboardEvent): void {
-    const cmd = keyCmd(ev.key);
-    if (cmd && this.handleInput(cmd, focusedControl())) ev.preventDefault();
-  }
 
   /** Atributos de perseguição do agente: os da ficha (o grupo não soma). */
   private chaseStats(id: string): ChaseStats {
@@ -4361,30 +4348,19 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   // ---------- entrada: teclado e controle (ver `game/input.ts`) ----------
 
   /**
-   * Quem responde à entrada, de cima para baixo: a primeira camada ativa decide. Uma camada
-   * `modal` segura tudo (o que ela não usa não passa para as de baixo); as outras deixam passar
-   * o que não usam. Teclado e controle passam pela mesma lista: uma camada nova entra aqui uma
-   * vez só. `ownsEnter`: responde ao Enter/Espaço mesmo com um botão em foco.
+   * Os modos da partida que respondem à entrada, de cima para baixo: a primeira camada ativa
+   * decide. Uma camada `modal` segura tudo (o que ela não usa não passa para as de baixo); as
+   * outras deixam passar o que não usam. `ownsEnter`: responde ao Enter/Espaço mesmo com um botão
+   * em foco.
+   *
+   * A lista inteira é **um** escopo do `InputService` (nível `screen`). Os painéis que são
+   * componentes (menu de pausa, lousa, abertura, relatório, fichas da porta e do avião) têm o
+   * próprio escopo, acima deste, e tratam a própria entrada.
    *
    * ✕ confirma · ○ cancela · □ aborda · △ passa a vez · L1/R1 trocam o personagem em foco ·
    * touchpad/R3 voltam para quem está na vez · Options mostra os comandos.
    */
   private readonly inputLayers: readonly InputLayer[] = [
-    {
-      // menu de pausa por cima de tudo: ○/Esc volta um nível (na raiz, fecha); ✕ aperta o item
-      // em foco; cima/baixo andam pela lista
-      name: 'menu',
-      modal: true,
-      active: () => this.menuOpen(),
-      handle: (cmd) => {
-        const menu = this.pauseMenu();
-        if (pressed(cmd, 'cancel')) menu?.back();
-        else if (pressed(cmd, 'confirm')) menu?.press();
-        else if (cmd.type === 'dir' && cmd.y) menu?.stepFocus(cmd.y < 0 ? -1 : 1);
-        else return false;
-        return true;
-      },
-    },
     {
       // Modo Corrida: direções trocam de faixa, pulam e deslizam; ✕/Enter pula, ○/Esc desliza
       // (o resto, como o □ da corrida, passa adiante)
@@ -4399,34 +4375,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         else if (vert) runner.input(vert < 0 ? 'up' : 'down');
         else if (pressed(cmd, 'confirm')) runner.input('up');
         else if (pressed(cmd, 'cancel')) runner.input('down');
-        else return false;
-        return true;
-      },
-    },
-    {
-      // lousa tática: ✕/Enter/→ avança (ou fecha na última página), ← volta, ○/Esc fecha
-      name: 'lesson',
-      modal: true,
-      ownsEnter: true,
-      active: () => !!this.lesson(),
-      handle: (cmd) => {
-        const board = this.tacticalBoard();
-        if (pressed(cmd, 'confirm') || sideways(cmd) > 0) board?.next();
-        else if (sideways(cmd) < 0) board?.prev();
-        else if (pressed(cmd, 'cancel')) board?.close();
-        else return false;
-        return true;
-      },
-    },
-    {
-      // abertura da missão: ✕/Enter inicia, ○/Esc pula
-      name: 'intro',
-      modal: true,
-      ownsEnter: true,
-      active: () => !!this.intro(),
-      handle: (cmd) => {
-        if (pressed(cmd, 'confirm')) this.beginMission();
-        else if (pressed(cmd, 'cancel')) this.skipMissionIntro();
         else return false;
         return true;
       },
@@ -4470,21 +4418,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       },
     },
     {
-      // relatório na tela: ✕ encerra (ou recomeça, no fim) e ○ volta ao jogo
-      name: 'debrief',
-      modal: true,
-      active: () => !!this.debrief(),
-      handle: (cmd) => {
-        if (pressed(cmd, 'confirm')) {
-          if (this.debrief() === 'confirm') this.confirmEnd();
-          else this.restart();
-        } else if (pressed(cmd, 'cancel')) this.closeDebrief();
-        else if (pressed(cmd, 'help')) this.padHelp.update((v) => !v);
-        else return false;
-        return true;
-      },
-    },
-    {
       // interrogatório: cima/baixo escolhem o cartão, ✕ pergunta e ○ encerra
       name: 'interrogation',
       modal: true,
@@ -4501,24 +4434,14 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       },
     },
     {
-      // menu da porta: ○ volta; no controle, cada ficha pelo seu botão (✕ arromba, □ destranca,
-      // △ abre). Na cena do arrombamento, só o Confirmar da ficha do d20
+      // cena do arrombamento (as fichas da porta saíram): só o Confirmar da ficha do d20. Com as
+      // fichas na tela, quem responde é o escopo delas (ui/action-sheet)
       name: 'door',
       modal: true,
       active: () => this.phase() === 'door',
       handle: (cmd) => {
-        if (this.breakInCine()) {
-          if (!pressed(cmd, 'confirm') || !this.waitingCheck()) return false;
-          this.closeCheck();
-          return true;
-        }
-        if (pressed(cmd, 'cancel')) {
-          this.closeDoorMenu();
-          return true;
-        }
-        const option = cmd.from === 'pad' && cmd.type === 'press' ? this.doorSheetOptions().find((o) => o.button === cmd.action) : undefined;
-        if (!option || option.disabled) return false;
-        this.doorSheetPick(option.id);
+        if (!this.breakInCine() || !pressed(cmd, 'confirm') || !this.waitingCheck()) return false;
+        this.closeCheck();
         return true;
       },
     },
@@ -4537,22 +4460,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
           if (inView) this.takeCabin(inView);
           else this.tapCabin('other');
         } else return false;
-        return true;
-      },
-    },
-    {
-      // menu do avião: ○ volta; no controle, cada ficha pelo seu botão (✕ olha dentro, □ queima)
-      name: 'plane',
-      modal: true,
-      active: () => this.phase() === 'plane',
-      handle: (cmd) => {
-        if (pressed(cmd, 'cancel')) {
-          this.closePlaneMenu();
-          return true;
-        }
-        const option = cmd.from === 'pad' && cmd.type === 'press' ? this.planeSheetOptions().find((o) => o.button === cmd.action) : undefined;
-        if (!option) return false;
-        this.planeSheetPick(option.id);
         return true;
       },
     },
@@ -4579,12 +4486,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     },
   ];
 
-  /**
-   * Passa o comando pelas camadas. Devolve se alguém usou (o teclado só segura a tecla nesse
-   * caso). `focused`: há um botão em foco (Enter/Espaço ficam com ele, ver `ownsEnter`).
-   */
-  private handleInput(cmd: InputCmd, focused = false): boolean {
-    const native = focused && cmd.from === 'key' && pressed(cmd, 'confirm');
+  /** Passa o comando pelas camadas. Devolve se alguém usou. */
+  private handleInput(cmd: InputCmd): boolean {
+    const native = nativeConfirm(cmd);
     for (const layer of this.inputLayers) {
       if (!layer.active()) continue;
       if (native && !layer.ownsEnter) return false;
@@ -4592,11 +4496,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       if (layer.modal) return false;
     }
     return false;
-  }
-
-  private padButton(b: PadButton): void {
-    const cmd = padCmd(b);
-    if (cmd) this.handleInput(cmd);
   }
 
   /** Ações do controle no tabuleiro (sem nenhuma camada por cima). */
@@ -4664,10 +4563,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         this.padHelp.update((v) => !v);
         return true;
     }
-  }
-
-  private moveCursor(dir: Stick): void {
-    this.handleInput(padDirCmd(dir));
   }
 
   /** Anda o cursor um hexágono; sobre um destino alcançável, já mostra o caminho (como o 1º toque). */

@@ -36,16 +36,25 @@ numa feature, separe as partes:
      componente se mede e avisa por `output()` (ver `ActionSheet.space`); não repita a fórmula
      do CSS em TypeScript.
    - Dois menus com a mesma cara são **um** componente com dados diferentes, não marcação copiada.
-   - Ações de controle/teclado que dependem do estado interno viram métodos públicos (`back()`,
-     `press()`, `stepFocus()`), chamados pela tela via `viewChild`.
+      - Teclado e controle: o componente registra o próprio escopo de entrada (ver **Entrada** abaixo).
    - Procure elementos com `viewChild` ou `ElementRef` do próprio componente, nunca com
      `document.querySelector` (classes de CSS mudam e o seletor quebra em silêncio).
 3. **Orquestração** (sequência de animação, câmera, som, `dispatch`): o que sobra na tela, o
    mais fino possível.
 
-**Entrada (teclado e controle):** os dois viram o mesmo comando (`game/input.ts`) e passam por uma
-lista só de camadas (`GameScreen.inputLayers`). Um modal, menu ou modo novo ganha **uma** camada
-ali, na posição de prioridade certa; não trate tecla e botão em lugares separados.
+**Entrada (teclado e controle):** os controles só emitem. O `InputService`
+(`game/input.service.ts`) lê teclado e controle, traduz para o mesmo comando (`game/input.ts`) e
+entrega a quem está na tela. Quem quer ouvir registra um escopo com `inputScope({...})` no
+construtor; ele sai sozinho quando o componente some.
+
+- Nível do escopo: `overlay` (menu de pausa), `modal` (um painel aberto: lousa, abertura,
+  relatório, fichas de ação), `screen` (a tela da rota). No mesmo nível, o mais novo ouve primeiro.
+- Por padrão o escopo segura o que não usa; `passThrough` deixa passar. `ownsEnter` responde ao
+  Enter/Espaço mesmo com um botão em foco (senão o botão é que responde).
+- Um painel que é componente trata a própria entrada no próprio escopo (não exponha `back()` e
+  afins para a tela chamar). Os modos da partida que não são componentes ficam em
+  `GameScreen.inputLayers`, que é um escopo só.
+- Nunca use `document:keydown` nem `GamepadService.listen` direto numa tela ou componente.
 
 Divisão do CSS: **quem posiciona é a tela, quem desenha é o componente.** O elemento do
 componente (`<app-x class="...">`) é posicionado pelo CSS da tela, inclusive em modos da tela

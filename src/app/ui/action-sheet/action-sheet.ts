@@ -1,5 +1,7 @@
 import { Component, DestroyRef, ElementRef, afterNextRender, inject, input, output } from '@angular/core';
 import { PadAction } from '../../game/gamepad';
+import { pressed } from '../../game/input';
+import { inputScope } from '../../game/input.service';
 
 /** Uma ficha de ação (uma linha do menu). */
 export interface SheetOption {
@@ -80,6 +82,23 @@ export class ActionSheet {
   protected readonly tilts = TILTS;
 
   constructor() {
+    // entrada: ○/Esc volta; no controle, cada ficha pelo seu botão (o teclado não aperta fichas:
+    // um Enter solto chutaria a porta). Aberta, segura o resto
+    inputScope({
+      name: 'fichas de ação',
+      level: 'modal',
+      handle: (cmd) => {
+        if (pressed(cmd, 'cancel')) {
+          if (!this.backDisabled()) this.back.emit();
+          return true;
+        }
+        if (cmd.from !== 'pad' || cmd.type !== 'press') return false;
+        const option = this.options().find((o) => o.button === cmd.action);
+        if (!option || option.disabled) return false;
+        this.pick.emit(option.id);
+        return true;
+      },
+    });
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
     const destroyRef = inject(DestroyRef);
     const measure = () => {
