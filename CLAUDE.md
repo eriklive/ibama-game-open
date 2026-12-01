@@ -43,6 +43,10 @@ numa feature, separe as partes:
 3. **Orquestração** (sequência de animação, câmera, som, `dispatch`): o que sobra na tela, o
    mais fino possível.
 
+**Entrada (teclado e controle):** os dois viram o mesmo comando (`game/input.ts`) e passam por uma
+lista só de camadas (`GameScreen.inputLayers`). Um modal, menu ou modo novo ganha **uma** camada
+ali, na posição de prioridade certa; não trate tecla e botão em lugares separados.
+
 Divisão do CSS: **quem posiciona é a tela, quem desenha é o componente.** O elemento do
 componente (`<app-x class="...">`) é posicionado pelo CSS da tela, inclusive em modos da tela
 (`.focus-mode`, `.break-in-cine`…); o visual interno fica no CSS do componente, com o próprio

@@ -75,8 +75,9 @@ import { zoneAt } from '../../game/audio/ambience';
 import { surfaceAt } from '../../game/audio/footsteps';
 import { STRIKE_BEATS, STRIKE_SECONDS } from '../../game/audio/sounds';
 import { MatchFx, MatchStage } from '../../ui/match-fx/match-fx';
-import { ACTION_BUTTON, PadAction, PadButton, PadState, Stick, deadzone, glyphFor, neighborToward } from '../../game/gamepad';
+import { PadAction, PadButton, PadState, Stick, deadzone, glyphFor, neighborToward } from '../../game/gamepad';
 import { GamepadService } from '../../game/gamepad.service';
+import { InputAction, InputCmd, keyCmd, padCmd, padDirCmd, pressed, sideways, upDown } from '../../game/input';
 import { MainButton } from '../../ui/main-button';
 import { D4 } from '../../ui/dice/d4';
 import { TalkButton } from '../../ui/interrogation/talk-button';
@@ -230,14 +231,6 @@ const namesOf = (es: readonly EnemyState[]): string => {
 
 /** A equipe inteira, junta (como a partida começa). */
 
-/** Teclas do Modo Corrida. */
-const RUNNER_KEYS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
-  ArrowLeft: 'left', a: 'left', A: 'left',
-  ArrowRight: 'right', d: 'right', D: 'right',
-  ArrowUp: 'up', w: 'up', W: 'up', ' ': 'up',
-  ArrowDown: 'down', s: 'down', S: 'down',
-};
-
 /** Quanto a câmera fecha no agente e no alvo enquanto o fósforo cobre a tela (1 = o quadro normal). */
 const MATCH_CLOSE = 0.5;
 
@@ -251,6 +244,23 @@ const DOOR_STATE_TONE: Record<Door['state'], SheetState['tone']> = {
   trancada: 'alert',
   bloqueada: 'blocked',
 };
+
+/** Uma camada da entrada (ver `GameScreen.inputLayers`). */
+interface InputLayer {
+  /** Para quem lê (e para depurar). */
+  name: string;
+  active(): boolean;
+  /** Usou o comando? */
+  handle(cmd: InputCmd): boolean;
+  /** Segura tudo enquanto ativa (o que ela não usa não passa para as camadas de baixo). */
+  modal?: boolean;
+  /** Responde ao Enter/Espaço mesmo com um botão em foco. */
+  ownsEnter?: boolean;
+}
+
+/** Há um botão (ou campo) em foco: Enter/Espaço são dele. */
+const focusedControl = (): boolean =>
+  typeof document !== 'undefined' && !!document.activeElement?.closest('button, input, select, textarea, a[href]');
 
 const reducedMotion = (): boolean =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1539,70 +1549,14 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- perseguição (ver `chase.ts`) ----------
 
-  /** Teclado: Modo Corrida, lousa tática, abertura, escolha de alvo e perseguição (C dá o gás; Esc deixa fugir). */
+  /**
+   * Teclado: vira o mesmo comando do controle (ver `game/input.ts`) e passa pelas camadas de
+   * `inputLayers`. Enter/Espaço com um botão em foco ficam com o botão (o navegador clica nele),
+   * menos nas camadas que sempre responderam ao Enter (corrida, lousa, abertura, escolha de alvo).
+   */
   protected onKey(ev: KeyboardEvent): void {
-    // menu de pausa por cima de tudo: Esc volta um nível (na raiz, fecha)
-    if (this.menuOpen()) {
-      if (ev.key === 'Escape') {
-        ev.preventDefault();
-        this.pauseMenu()?.back();
-      }
-      return;
-    }
-    // Modo Corrida: setas (ou WASD) trocam de faixa, pulam e deslizam
-    if (this.runner && this.runnerOn()) {
-      const cmd = RUNNER_KEYS[ev.key];
-      if (cmd) {
-        ev.preventDefault();
-        this.runner.input(cmd);
-        return;
-      }
-    }
-    if (this.lesson()) {
-      if (ev.key === 'Enter' || ev.key === 'ArrowRight') this.tacticalBoard()?.next();
-      else if (ev.key === 'ArrowLeft') this.tacticalBoard()?.prev();
-      else if (ev.key === 'Escape') this.tacticalBoard()?.close();
-      else return;
-      ev.preventDefault();
-      return;
-    }
-    if (this.intro()) {
-      if (ev.key === 'Enter') this.beginMission();
-      else if (ev.key === 'Escape') this.skipMissionIntro();
-      else return;
-      ev.preventDefault();
-      return;
-    }
-    // zoom num móvel: Esc fecha (o foco já fica no "Fechar"; "Pegar" aparece com o Tab)
-    if (this.prop()) {
-      if (ev.key !== 'Escape') return;
-      ev.preventDefault();
-      this.closeProp();
-      return;
-    }
-    // dentro do avião: Esc sai; as setas deslizam a vista entre o painel e o fundo
-    if (this.cabinInside()) {
-      if (ev.key === 'Escape') this.leavePlane();
-      else if (ev.key === 'ArrowRight' || ev.key === 'd' || ev.key === 'D') this.board?.panCabinSide(1);
-      else if (ev.key === 'ArrowLeft' || ev.key === 'a' || ev.key === 'A') this.board?.panCabinSide(-1);
-      else return;
-      ev.preventDefault();
-      return;
-    }
-    if (this.targetPrompt()) {
-      if (ev.key === 'ArrowLeft' || ev.key === 'a') this.targetSide('esquerda');
-      else if (ev.key === 'ArrowRight' || ev.key === 'd') this.targetSide('direita');
-      else if (ev.key === 'Enter' || ev.key === ' ') this.targetConfirm();
-      else if (ev.key === 'Escape') this.targetCancel();
-      else return;
-      ev.preventDefault();
-      return;
-    }
-    if (this.chaseOffer() && ev.key === 'Escape') this.pickChase(null);
-    else if (this.chaseSprint()?.state === 'ready' && (ev.key === 'c' || ev.key === 'C')) {
-      ev.preventDefault();
-      this.sprint();
-    }
+    const cmd = keyCmd(ev.key);
+    if (cmd && this.handleInput(cmd, focusedControl())) ev.preventDefault();
   }
 
   /** Atributos de perseguição do agente: os da ficha (o grupo não soma). */
@@ -4404,99 +4358,253 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- controle (DualShock 4) ----------
 
+  // ---------- entrada: teclado e controle (ver `game/input.ts`) ----------
+
   /**
+   * Quem responde à entrada, de cima para baixo: a primeira camada ativa decide. Uma camada
+   * `modal` segura tudo (o que ela não usa não passa para as de baixo); as outras deixam passar
+   * o que não usam. Teclado e controle passam pela mesma lista: uma camada nova entra aqui uma
+   * vez só. `ownsEnter`: responde ao Enter/Espaço mesmo com um botão em foco.
+   *
    * ✕ confirma · ○ cancela · □ aborda · △ passa a vez · L1/R1 trocam o personagem em foco ·
    * touchpad/R3 voltam para quem está na vez · Options mostra os comandos.
    */
+  private readonly inputLayers: readonly InputLayer[] = [
+    {
+      // menu de pausa por cima de tudo: ○/Esc volta um nível (na raiz, fecha); ✕ aperta o item
+      // em foco; cima/baixo andam pela lista
+      name: 'menu',
+      modal: true,
+      active: () => this.menuOpen(),
+      handle: (cmd) => {
+        const menu = this.pauseMenu();
+        if (pressed(cmd, 'cancel')) menu?.back();
+        else if (pressed(cmd, 'confirm')) menu?.press();
+        else if (cmd.type === 'dir' && cmd.y) menu?.stepFocus(cmd.y < 0 ? -1 : 1);
+        else return false;
+        return true;
+      },
+    },
+    {
+      // Modo Corrida: direções trocam de faixa, pulam e deslizam; ✕/Enter pula, ○/Esc desliza
+      // (o resto, como o □ da corrida, passa adiante)
+      name: 'runner',
+      ownsEnter: true,
+      active: () => !!this.runner && this.runnerOn(),
+      handle: (cmd) => {
+        const runner = this.runner!;
+        const side = sideways(cmd);
+        const vert = upDown(cmd);
+        if (side) runner.input(side < 0 ? 'left' : 'right');
+        else if (vert) runner.input(vert < 0 ? 'up' : 'down');
+        else if (pressed(cmd, 'confirm')) runner.input('up');
+        else if (pressed(cmd, 'cancel')) runner.input('down');
+        else return false;
+        return true;
+      },
+    },
+    {
+      // lousa tática: ✕/Enter/→ avança (ou fecha na última página), ← volta, ○/Esc fecha
+      name: 'lesson',
+      modal: true,
+      ownsEnter: true,
+      active: () => !!this.lesson(),
+      handle: (cmd) => {
+        const board = this.tacticalBoard();
+        if (pressed(cmd, 'confirm') || sideways(cmd) > 0) board?.next();
+        else if (sideways(cmd) < 0) board?.prev();
+        else if (pressed(cmd, 'cancel')) board?.close();
+        else return false;
+        return true;
+      },
+    },
+    {
+      // abertura da missão: ✕/Enter inicia, ○/Esc pula
+      name: 'intro',
+      modal: true,
+      ownsEnter: true,
+      active: () => !!this.intro(),
+      handle: (cmd) => {
+        if (pressed(cmd, 'confirm')) this.beginMission();
+        else if (pressed(cmd, 'cancel')) this.skipMissionIntro();
+        else return false;
+        return true;
+      },
+    },
+    {
+      // carimbo "Perseguir?": ✕ manda o primeiro da lista, ○/Esc deixa fugir
+      name: 'chase-offer',
+      modal: true,
+      active: () => !!this.chaseOffer(),
+      handle: (cmd) => {
+        if (pressed(cmd, 'confirm')) this.pickChase(this.chaseOffer()!.options[0].id);
+        else if (pressed(cmd, 'cancel')) this.pickChase(null);
+        else return false;
+        return true;
+      },
+    },
+    {
+      // escolha de alvo: esquerda/direita olham (no teclado, de novo confirmam); ✕ confirma, ○ cancela
+      name: 'target',
+      modal: true,
+      ownsEnter: true,
+      active: () => !!this.targetPrompt(),
+      handle: (cmd) => {
+        const side = sideways(cmd);
+        if (side) this.targetSide(side < 0 ? 'esquerda' : 'direita', cmd.from === 'key');
+        else if (pressed(cmd, 'confirm')) this.targetConfirm();
+        else if (pressed(cmd, 'cancel')) this.targetCancel();
+        else return false;
+        return true;
+      },
+    },
+    {
+      // perseguição correndo: □ (ou C) dá o gás
+      name: 'chase',
+      modal: true,
+      active: () => !!this.chaseHud() || !!this.chaseSprint(),
+      handle: (cmd) => {
+        if (!pressed(cmd, 'approach')) return false;
+        this.sprint();
+        return true;
+      },
+    },
+    {
+      // relatório na tela: ✕ encerra (ou recomeça, no fim) e ○ volta ao jogo
+      name: 'debrief',
+      modal: true,
+      active: () => !!this.debrief(),
+      handle: (cmd) => {
+        if (pressed(cmd, 'confirm')) {
+          if (this.debrief() === 'confirm') this.confirmEnd();
+          else this.restart();
+        } else if (pressed(cmd, 'cancel')) this.closeDebrief();
+        else if (pressed(cmd, 'help')) this.padHelp.update((v) => !v);
+        else return false;
+        return true;
+      },
+    },
+    {
+      // interrogatório: cima/baixo escolhem o cartão, ✕ pergunta e ○ encerra
+      name: 'interrogation',
+      modal: true,
+      active: () => !!this.interrogation(),
+      handle: (cmd) => {
+        const open = this.openQuestions();
+        const vert = upDown(cmd);
+        if (vert && open.length) this.questionPick.update((i) => (i + (vert > 0 ? 1 : open.length - 1)) % open.length);
+        else if (pressed(cmd, 'confirm') && open.length) void this.ask(open[Math.min(this.questionPick(), open.length - 1)].key);
+        else if (pressed(cmd, 'cancel')) this.endInterrogation();
+        else if (pressed(cmd, 'help')) this.padHelp.update((v) => !v);
+        else return false;
+        return true;
+      },
+    },
+    {
+      // menu da porta: ○ volta; no controle, cada ficha pelo seu botão (✕ arromba, □ destranca,
+      // △ abre). Na cena do arrombamento, só o Confirmar da ficha do d20
+      name: 'door',
+      modal: true,
+      active: () => this.phase() === 'door',
+      handle: (cmd) => {
+        if (this.breakInCine()) {
+          if (!pressed(cmd, 'confirm') || !this.waitingCheck()) return false;
+          this.closeCheck();
+          return true;
+        }
+        if (pressed(cmd, 'cancel')) {
+          this.closeDoorMenu();
+          return true;
+        }
+        const option = cmd.from === 'pad' && cmd.type === 'press' ? this.doorSheetOptions().find((o) => o.button === cmd.action) : undefined;
+        if (!option || option.disabled) return false;
+        this.doorSheetPick(option.id);
+        return true;
+      },
+    },
+    {
+      // dentro do avião: ✕ pega a peça que está na vista, ○ sai; os lados deslizam a vista
+      name: 'cabin',
+      modal: true,
+      active: () => this.phase() === 'cabin',
+      handle: (cmd) => {
+        if (cmd.type === 'dir') {
+          if (!cmd.x || !this.cabinInside()) return false;
+          this.board?.panCabinSide(cmd.x > 0 ? 1 : -1);
+        } else if (pressed(cmd, 'cancel')) this.leavePlane();
+        else if (pressed(cmd, 'confirm')) {
+          const inView = this.board?.cabinItemInView();
+          if (inView) this.takeCabin(inView);
+          else this.tapCabin('other');
+        } else return false;
+        return true;
+      },
+    },
+    {
+      // menu do avião: ○ volta; no controle, cada ficha pelo seu botão (✕ olha dentro, □ queima)
+      name: 'plane',
+      modal: true,
+      active: () => this.phase() === 'plane',
+      handle: (cmd) => {
+        if (pressed(cmd, 'cancel')) {
+          this.closePlaneMenu();
+          return true;
+        }
+        const option = cmd.from === 'pad' && cmd.type === 'press' ? this.planeSheetOptions().find((o) => o.button === cmd.action) : undefined;
+        if (!option) return false;
+        this.planeSheetPick(option.id);
+        return true;
+      },
+    },
+    {
+      // zoom num móvel: ✕ pega a peça (pega, fecha), ○/Esc fecha; Options mostra os comandos
+      name: 'prop',
+      modal: true,
+      active: () => !!this.prop(),
+      handle: (cmd) => {
+        if (pressed(cmd, 'cancel')) this.closeProp();
+        else if (pressed(cmd, 'confirm')) {
+          if (this.prop()!.taken) this.closeProp();
+          else this.takeProp();
+        } else if (pressed(cmd, 'help')) this.padHelp.update((v) => !v);
+        else return false;
+        return true;
+      },
+    },
+    {
+      // o tabuleiro: só o controle por enquanto (o cursor só aparece com controle conectado)
+      name: 'board',
+      active: () => true,
+      handle: (cmd) => (cmd.from === 'pad' ? (cmd.type === 'dir' ? this.boardDir(cmd) : this.boardPress(cmd.action)) : false),
+    },
+  ];
+
+  /**
+   * Passa o comando pelas camadas. Devolve se alguém usou (o teclado só segura a tecla nesse
+   * caso). `focused`: há um botão em foco (Enter/Espaço ficam com ele, ver `ownsEnter`).
+   */
+  private handleInput(cmd: InputCmd, focused = false): boolean {
+    const native = focused && cmd.from === 'key' && pressed(cmd, 'confirm');
+    for (const layer of this.inputLayers) {
+      if (!layer.active()) continue;
+      if (native && !layer.ownsEnter) return false;
+      if (layer.handle(cmd)) return true;
+      if (layer.modal) return false;
+    }
+    return false;
+  }
+
   private padButton(b: PadButton): void {
-    // menu de pausa: ○ volta um nível (na raiz, fecha); ✕ aperta o item em foco
-    if (this.menuOpen()) {
-      if (b === 'circle') this.pauseMenu()?.back();
-      else if (b === 'cross') this.pauseMenu()?.press();
-      return;
-    }
-    // Modo Corrida: ✕ pula, ○ desliza (□ continua sendo a corrida)
-    if (this.runner && this.runnerOn() && (b === 'cross' || b === 'circle')) {
-      this.runner.input(b === 'cross' ? 'up' : 'down');
-      return;
-    }
-    // lousa tática: ✕ avança (ou fecha na última página), ○ fecha
-    if (this.lesson()) {
-      if (b === 'cross') this.tacticalBoard()?.next();
-      else if (b === 'circle') this.tacticalBoard()?.close();
-      return;
-    }
-    // abertura da missão: ✕ inicia, ○ pula
-    if (this.intro()) {
-      if (b === 'cross') this.beginMission();
-      else if (b === 'circle') this.skipMissionIntro();
-      return;
-    }
-    // carimbo "Perseguir?": ✕ manda o primeiro da lista, ○ deixa fugir
-    const offer = this.chaseOffer();
-    if (offer) {
-      if (b === 'cross') this.pickChase(offer.options[0].id);
-      else if (b === 'circle') this.pickChase(null);
-      return;
-    }
-    if (this.targetPrompt()) {
-      if (b === 'cross') this.targetConfirm();
-      else if (b === 'circle') this.targetCancel();
-      return;
-    }
-    // perseguição correndo: □ dá o gás
-    if (this.chaseHud()) {
-      if (b === 'square') this.sprint();
-      return;
-    }
+    const cmd = padCmd(b);
+    if (cmd) this.handleInput(cmd);
+  }
+
+  /** Ações do controle no tabuleiro (sem nenhuma camada por cima). */
+  private boardPress(action: InputAction): boolean {
     const choosing = this.phase() === 'moving-choice';
-    // relatório na tela: ✕ encerra (ou recomeça, no fim) e ○ volta ao jogo
-    if (this.debrief()) {
-      if (b === 'cross' && this.debrief() === 'confirm') this.confirmEnd();
-      else if (b === 'cross') this.restart();
-      else if (b === 'circle') this.closeDebrief();
-      else if (b === 'options') this.padHelp.update((v) => !v);
-      return;
-    }
-    // interrogatório: direcional escolhe o cartão, ✕ pergunta e ○ encerra
-    if (this.interrogation()) {
-      const open = this.openQuestions();
-      if (b === 'cross' && open.length) void this.ask(open[Math.min(this.questionPick(), open.length - 1)].key);
-      else if (b === 'circle') this.endInterrogation();
-      else if (b === 'options') this.padHelp.update((v) => !v);
-      return;
-    }
-    // menu da porta: ○ volta; ✕ arromba, □ destranca, △ abre
-    if (this.phase() === 'door') {
-      // cena do arrombamento: só o Confirmar da ficha
-      if (this.breakInCine()) {
-        if (b === 'cross' && this.waitingCheck()) this.closeCheck();
-        return;
-      }
-      const option = this.doorSheetOptions().find((o) => o.button && ACTION_BUTTON[o.button] === b);
-      if (b === 'circle') this.closeDoorMenu();
-      else if (option && !option.disabled) this.doorSheetPick(option.id);
-      return;
-    }
-    // dentro do avião: ✕ pega a peça que está na vista, ○ sai; o direcional desliza a vista
-    if (this.phase() === 'cabin') {
-      const inView = this.board?.cabinItemInView();
-      if (b === 'circle') this.leavePlane();
-      else if (b === 'cross' && inView) this.takeCabin(inView);
-      else if (b === 'cross') this.tapCabin('other');
-      return;
-    }
-    // menu do avião: ○ volta; ✕ olha dentro, □ queima
-    if (this.phase() === 'plane') {
-      const option = this.planeSheetOptions().find((o) => o.button && ACTION_BUTTON[o.button] === b);
-      if (b === 'circle') this.closePlaneMenu();
-      else if (option) this.planeSheetPick(option.id);
-      return;
-    }
-    switch (b) {
-      case 'cross':
-        if (this.prop()) { if (this.prop()!.taken) this.closeProp(); else this.takeProp(); }
-        else if (this.waitingCheck()) this.closeCheck();
+    switch (action) {
+      case 'confirm':
+        if (this.waitingCheck()) this.closeCheck();
         else if (this.phase() === 'rolling') this.confirmRoll();
         else if (this.approaching()) { const t = this.tablet(); if (t) t.press(); else this.confirmApproach(); }
         else if (this.burning()) this.confirmBurn();
@@ -4504,10 +4612,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         else if (this.viewingOther()) this.focusCharacter(this.active().id);
         else if (choosing && this.selected()) void this.confirm();
         else this.focusUnitUnderCursor();
-        break;
-      case 'circle':
-        if (this.prop()) this.closeProp();
-        else if (this.approaching()) { const t = this.tablet(); if (t) t.cancel(); else this.cancelApproach(); }
+        return true;
+      case 'cancel':
+        if (this.approaching()) { const t = this.tablet(); if (t) t.cancel(); else this.cancelApproach(); }
         else if (this.burning()) this.cancelBurn();
         else if (this.grouping()) this.cancelGrouping();
         else if (this.viewingOther()) this.focusCharacter(this.active().id);
@@ -4515,14 +4622,13 @@ export class GameScreen implements AfterViewInit, OnDestroy {
           this.cancel();
           this.placeCursor(this.positions().get(this.active().id));
         }
-        break;
-      case 'square':
+        return true;
+      case 'approach':
         // □ abre o modo de abordagem (de novo, cancela);
         // sem ninguém no raio, queima o alvo ou inspeciona o móvel percebido ao lado
-        if (this.prop()) break;
-        else if (this.approaching()) { const t = this.tablet(); if (t) t.cancel(); else this.cancelApproach(); }
+        if (this.approaching()) { const t = this.tablet(); if (t) t.cancel(); else this.cancelApproach(); }
         else if (this.burning()) this.cancelBurn();
-        else if (this.grouping()) break;
+        else if (this.grouping()) return true;
         else if (this.canApproach()) this.startApproach();
         else if (this.burnable()) this.startBurn();
         else if (this.nearPlane()) this.openPlaneMenu();
@@ -4530,86 +4636,62 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         else if (this.inspectable()) void this.openProp(this.inspectable()!);
         else if (this.canTalk()) void this.startInterrogation();
         else if (this.nearDoor()) this.openDoorMenu();
-        break;
-      case 'l3':
+        return true;
+      case 'endMission':
         this.openDebrief();
-        break;
-      case 'share':
-        if (this.prop()) break;
+        return true;
+      case 'group':
         // Share: agrupa (ou desagrupa) a equipe
         if (this.grouping()) this.cancelGrouping();
         else if (this.group().size) this.ungroup();
         else this.startGrouping();
-        break;
-      case 'triangle':
-        if (choosing && !this.approaching() && !this.burning() && !this.prop()) this.endTurn();
-        break;
-      case 'l1':
-      case 'r1': {
-        if (this.phase() === 'enemy' || this.phase() === 'chase' || this.prop()) break;
+        return true;
+      case 'endTurn':
+        if (choosing && !this.approaching() && !this.burning()) this.endTurn();
+        return true;
+      case 'prev':
+      case 'next': {
+        if (this.phase() === 'enemy' || this.phase() === 'chase') return true;
         const ids = CHARACTERS.map((c) => c.id);
         const i = ids.indexOf(this.focusedId());
-        this.focusCharacter(ids[(i + (b === 'r1' ? 1 : ids.length - 1)) % ids.length]);
-        break;
+        this.focusCharacter(ids[(i + (action === 'next' ? 1 : ids.length - 1)) % ids.length]);
+        return true;
       }
-      case 'touchpad':
-      case 'r3':
+      case 'recenter':
         if (this.phase() !== 'enemy') this.focusCharacter(this.active().id);
-        break;
-      case 'options':
+        return true;
+      case 'help':
         this.padHelp.update((v) => !v);
-        break;
+        return true;
     }
   }
 
-  /** Anda o cursor um hexágono; sobre um destino alcançável, já mostra o caminho (como o 1º toque). */
   private moveCursor(dir: Stick): void {
-    // menu de pausa: o direcional anda pelos itens da lista
-    if (this.menuOpen()) {
-      if (dir.y) this.pauseMenu()?.stepFocus(dir.y < 0 ? -1 : 1);
-      return;
-    }
-    // Modo Corrida: direcional e analógico trocam de faixa, pulam e deslizam
-    if (this.runner && this.runnerOn()) {
-      if (Math.abs(dir.x) > Math.abs(dir.y)) this.runner.input(dir.x < 0 ? 'left' : 'right');
-      else if (dir.y) this.runner.input(dir.y < 0 ? 'up' : 'down');
-      return;
-    }
-    // escolha de alvo: esquerda/direita olham (e, de novo, confirmam)
-    if (this.targetPrompt()) {
-      if (Math.abs(dir.x) > Math.abs(dir.y)) this.targetSide(dir.x < 0 ? 'esquerda' : 'direita', false);
-      return;
-    }
-    if (this.chaseOffer()) return;
-    // no interrogatório, cima/baixo escolhem o cartão de pergunta
-    if (this.interrogation()) {
-      const n = this.openQuestions().length;
-      if (n && Math.abs(dir.y) >= Math.abs(dir.x)) this.questionPick.update((i) => (i + (dir.y > 0 ? 1 : n - 1)) % n);
-      return;
-    }
+    this.handleInput(padDirCmd(dir));
+  }
+
+  /** Anda o cursor um hexágono; sobre um destino alcançável, já mostra o caminho (como o 1º toque). */
+  private boardDir(dir: Stick): boolean {
     const map = this.map;
-    if (this.phase() === 'cabin' && this.cabinInside()) {
-      if (dir.x) this.board?.panCabinSide(dir.x > 0 ? 1 : -1);
-      return;
-    }
-    if (!map || !this.board || this.phase() === 'enemy' || this.phase() === 'chase' || this.phase() === 'door' || this.phase() === 'plane' || this.phase() === 'cabin' || this.approaching() || this.burning() || this.prop() || this.debrief()) return;
+    if (!map || !this.board || this.phase() === 'enemy' || this.phase() === 'chase' || this.approaching() || this.burning()) return false;
     const from = this.cursor() ?? this.positions().get(this.active().id);
-    if (!from) return;
+    if (!from) return false;
     const next = neighborToward(from, dir);
-    if (!this.area.has(next)) return;
+    if (!this.area.has(next)) return false;
     this.cursor.set(next);
     this.board.keepInView(next);
-    if (this.phase() !== 'moving-choice') return;
+    if (this.phase() !== 'moving-choice') return true;
     if (this.viewingOther()) {
       this.focusedId.set(this.active().id);
       this.board.focus(this.active().id, false);
     }
     if (this.grouping()) {
       this.pickRally(next, false);
-      return;
+      return true;
     }
     this.selected.set(this.destinations().has(hexKey(next)) ? next : null);
     this.board.setSelected(this.selected(), this.selectedPath());
+    return true;
   }
 
   /** Analógico direito move a câmera; R2 aproxima e L2 afasta. */
