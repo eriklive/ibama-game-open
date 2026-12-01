@@ -63,16 +63,15 @@ export class ChaseOverlay {
   /** Modo Corrida: a seta do gesto (`null`: nenhuma). Não pega o toque: o arrasto vai para a corrida. */
   readonly hint = input<HintView | null>(null);
 
-  /** O que a dica grande escreve: o arrasto, para quê e as teclas. */
-  protected hintText(h: HintView): { title: string; sub: string; keys: string } {
-    const side = h.dir === 'left' ? 'esquerda' : 'direita';
+  /** A dica para leitor de tela (na tela só aparece a seta, sem texto de direção). */
+  protected hintText(h: HintView): string {
     switch (h.kind) {
       case 'pular':
-        return { title: 'Arraste para cima!', sub: 'para pular', keys: '↑ · W · espaço · ✕' };
+        return 'Arraste para cima para pular';
       case 'deslizar':
-        return { title: 'Arraste para baixo!', sub: 'para deslizar por baixo', keys: '↓ · S · ○' };
+        return 'Arraste para baixo para deslizar por baixo';
       default:
-        return { title: `Arraste para a ${side}!`, sub: 'para virar na curva', keys: h.dir === 'left' ? '← · A' : '→ · D' };
+        return `Arraste para a ${h.dir === 'left' ? 'esquerda' : 'direita'} para virar na curva`;
     }
   }
 
