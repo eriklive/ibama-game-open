@@ -63,7 +63,11 @@ componente (`<app-x class="...">`) é posicionado pelo CSS da tela, inclusive em
 
 Exemplos para copiar: `ui/pause-menu` (estado interno + preferências + eventos), `ui/debrief` (só
 apresentação), `ui/check-cards` (lista + foco + contêiner posicionado pela tela), `ui/action-sheet`
-(componente genérico usado pela porta e pelo avião, com botões do controle e medida própria). Do
+(componente genérico usado pela porta, pelo avião e pelo "Perseguir?", com botões do controle e
+medida própria), `ui/back-button` (o Voltar vermelho, nas fichas e dentro do avião).
+
+Ao mover o CSS de uma classe para um componente, procure **todos** os usos dela no HTML das telas
+(`grep -rn 'nome-da-classe' src/app`): marcação que ficou para trás perde o estilo em silêncio. Do
 lado da regra: `doorMenuOptions` em `game/door.ts` monta as fichas da porta como função pura.
 
 ## Antes de terminar

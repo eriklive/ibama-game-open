@@ -147,6 +147,7 @@ import { PauseMenu, RenderStats } from '../../ui/pause-menu/pause-menu';
 import { Debrief, DebriefSuspects } from '../../ui/debrief/debrief';
 import { CheckCards, CheckSide, CheckView } from '../../ui/check-cards/check-cards';
 import { ActionSheet, SheetNotice, SheetOption, SheetState } from '../../ui/action-sheet/action-sheet';
+import { BackButton } from '../../ui/back-button/back-button';
 import { CLASS_INFO, CLASS_RULES, skillBonus, SKILLS } from '../../game/agent-class';
 import {
   GROUP_RULES,
@@ -283,7 +284,7 @@ interface TapTarget {
 
 @Component({
   selector: 'app-game-screen',
-  imports: [PauseMenu, Debrief, CheckCards, ActionSheet, MainButton, D4, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
+  imports: [PauseMenu, Debrief, CheckCards, ActionSheet, BackButton, MainButton, D4, TalkButton, InterrogationPanel, ChaseOverlay, ApproachTablet, MissionIntro, TacticalBoard, MatchFx],
   templateUrl: './game-screen.html',
   styleUrls: ['../../ui/hud/hud-base.css', './game-screen.css'],
   host: { '(window:resize)': 'onViewResize()' },
@@ -605,6 +606,36 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     options: { id: string; name: string; steps: number; chance: string }[];
   } | null>(null);
   private chaseOfferDone?: (agentId: string | null) => void;
+  /**
+   * As fichas do carimbo "Perseguir?": quem pode ir (o primeiro sai no ✕) e "Deixar fugir" (○/Esc).
+   * Sem Voltar: deixar fugir é a resposta para não perseguir.
+   */
+  protected readonly chaseSheetOptions = computed((): SheetOption[] => {
+    const offer = this.chaseOffer();
+    if (!offer) return [];
+    return [
+      ...offer.options.map((o, i): SheetOption => ({
+        id: o.id,
+        name: `${o.name} vai`,
+        note: `iniciativa · ${o.steps} hex até ele`,
+        tone: 'need',
+        rolls: true,
+        need: o.chance,
+        label: `${o.name} persegue: ${o.chance} de arrancar`,
+        ...(i === 0 ? { button: 'confirm' as const, glyph: this.glyph('confirm') } : {}),
+      })),
+      {
+        id: 'skip',
+        name: 'Deixar fugir',
+        note: 'ele corre como sempre',
+        tone: 'free',
+        rolls: false,
+        label: 'Deixar fugir',
+        button: 'cancel',
+        glyph: this.glyph('cancel'),
+      },
+    ];
+  });
   /** Fuga da voz de prisão que roda quando o auto de abordagem fecha (ver `approachFlight`). */
   /** Voz de prisão pendente: quem abordou, o alcance do grito dele (só quem está nele vai de reforço) e quem foge. */
   private flight: { agentId: string; escort: ArrestEscort; enemies: string[] } | null = null;
@@ -4354,7 +4385,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * em foco.
    *
    * A lista inteira é **um** escopo do `InputService` (nível `screen`). Os painéis que são
-   * componentes (menu de pausa, lousa, abertura, relatório, fichas da porta e do avião) têm o
+   * componentes (menu de pausa, lousa, abertura, relatório, fichas da porta, do avião e do
+   * "Perseguir?") têm o
    * próprio escopo, acima deste, e tratam a própria entrada.
    *
    * ✕ confirma · ○ cancela · □ aborda · △ passa a vez · L1/R1 trocam o personagem em foco ·
@@ -4375,18 +4407,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         else if (vert) runner.input(vert < 0 ? 'up' : 'down');
         else if (pressed(cmd, 'confirm')) runner.input('up');
         else if (pressed(cmd, 'cancel')) runner.input('down');
-        else return false;
-        return true;
-      },
-    },
-    {
-      // carimbo "Perseguir?": ✕ manda o primeiro da lista, ○/Esc deixa fugir
-      name: 'chase-offer',
-      modal: true,
-      active: () => !!this.chaseOffer(),
-      handle: (cmd) => {
-        if (pressed(cmd, 'confirm')) this.pickChase(this.chaseOffer()!.options[0].id);
-        else if (pressed(cmd, 'cancel')) this.pickChase(null);
         else return false;
         return true;
       },

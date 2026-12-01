@@ -1,0 +1,40 @@
+/* O "Voltar" vermelho das fichas de ação e de dentro do avião. */
+:host { display: block; }
+@keyframes back-nudge { 0%, 100% { translate: 0 0; } 50% { translate: -4px 0; } }
+@keyframes back-call {
+  0%, 55%, 100% { rotate: 0deg; scale: 1; box-shadow: 3px 4px 0 rgba(0, 0, 0, .45), 0 0 0 0 rgba(247, 227, 106, 0); }
+  62% { rotate: -3deg; scale: 1.06; }
+  70% { rotate: 3deg; scale: 1.06; }
+  78% { rotate: -2deg; scale: 1.04; box-shadow: 3px 4px 0 rgba(0, 0, 0, .45), 0 0 0 9px rgba(247, 227, 106, .55); }
+  86% { rotate: 0deg; scale: 1; }
+}
+.back {
+  position: relative; width: 100%;
+  display: flex; align-items: center; gap: 6px;
+  padding: 10px 16px 10px 10px;
+  text-align: left;
+  background: var(--red); color: var(--paper-light);
+  border: 3px solid var(--red-dark);
+  box-shadow: 3px 4px 0 rgba(0, 0, 0, .45);
+  transform: rotate(var(--tilt, -1deg));
+  animation: slap .25s calc(var(--i, 0) * .06s) ease-out both, back-call 2.4s 1s ease-in-out infinite;
+  transition: transform .12s;
+}
+.back:hover:not(:disabled) { transform: rotate(0deg) translateX(-4px); }
+.back:active:not(:disabled) { transform: rotate(0deg) translateY(2px); box-shadow: 1px 1px 0 rgba(0, 0, 0, .45); animation: none; }
+.back:disabled { opacity: .5; animation: none; }
+.back-name {
+  display: block; font-family: var(--stencil); font-weight: 700; font-size: 26px; line-height: 1;
+  text-transform: uppercase; white-space: nowrap; color: var(--paper-light); letter-spacing: .06em;
+}
+.back-arrow {
+  flex: none; width: 24px; height: 24px;
+  fill: none; stroke: var(--paper-light); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round;
+  animation: back-nudge 1.1s ease-in-out infinite;
+}
+@media (max-width: 640px) {
+  .back-name { font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .back, .back-arrow { animation: none; }
+}

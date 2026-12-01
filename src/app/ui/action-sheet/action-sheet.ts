@@ -2,6 +2,7 @@ import { Component, DestroyRef, ElementRef, afterNextRender, inject, input, outp
 import { PadAction } from '../../game/gamepad';
 import { pressed } from '../../game/input';
 import { inputScope } from '../../game/input.service';
+import { BackButton } from '../back-button/back-button';
 
 /** Uma ficha de ação (uma linha do menu). */
 export interface SheetOption {
@@ -14,7 +15,8 @@ export interface SheetOption {
   tone: 'need' | 'free' | 'never';
   /** Rola o d20: o dado aparece com `need` (ou ✕ quando `tone` é `never`). */
   rolls: boolean;
-  need?: number | null;
+  /** O que vai escrito no d20: o valor a tirar (`12`) ou a chance (`"65%"`). */
+  need?: number | string | null;
   /** Custo no cantinho ("1 mov."). */
   cost?: string;
   disabled?: boolean;
@@ -44,13 +46,14 @@ export interface SheetNotice {
 const TILTS = ['-1deg', '.8deg', '-.6deg', '.5deg', '-.8deg'];
 
 /**
- * Fichas de ação na direita da tela (menu da porta, menu do avião): o título na fita, um carimbo
+ * Fichas de ação na direita da tela (menu da porta, menu do avião, carimbo "Perseguir?"): o título na fita, um carimbo
  * de estado, as fichas (com d20, cadeado e custo) e o **Voltar** vermelho. Onde fica na tela é da
  * tela do jogo (que lê o espaço ocupado em `(space)`); o aviso, quando há, fica embaixo
  * das fichas (`notice`).
  */
 @Component({
   selector: 'app-action-sheet',
+  imports: [BackButton],
   templateUrl: './action-sheet.html',
   styleUrls: ['../hud/hud-base.css', './action-sheet.css'],
 })
@@ -68,6 +71,11 @@ export class ActionSheet {
   readonly options = input.required<readonly SheetOption[]>();
   /** Aviso embaixo das fichas (o resultado de uma ação, "a porta está trancada"…). */
   readonly notice = input<SheetNotice | null>(null);
+  /**
+   * Mostra o **Voltar** vermelho no fim. Sem ele (o carimbo "Perseguir?"), ○/Esc aperta a ficha
+   * cujo botão é o `cancel` ("Deixar fugir").
+   */
+  readonly showBack = input(true);
   readonly backDisabled = input(false);
   readonly backGlyph = input('');
 
@@ -88,9 +96,14 @@ export class ActionSheet {
       name: 'fichas de ação',
       level: 'modal',
       handle: (cmd) => {
-        if (pressed(cmd, 'cancel')) {
+        if (pressed(cmd, 'cancel') && this.showBack()) {
           if (!this.backDisabled()) this.back.emit();
           return true;
+        }
+        if (pressed(cmd, 'cancel')) {
+          const out = this.options().find((o) => o.button === 'cancel' && !o.disabled);
+          if (out) this.pick.emit(out.id);
+          return !!out;
         }
         if (cmd.from !== 'pad' || cmd.type !== 'press') return false;
         const option = this.options().find((o) => o.button === cmd.action);
