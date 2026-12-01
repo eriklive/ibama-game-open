@@ -44,21 +44,18 @@
         </button>
       </li>
     }
-    <li>
-      <button
-        type="button"
-        class="sheet-opt sheet-back"
-        [style.--i]="options().length"
-        [style.--tilt]="tilts[options().length]"
-        [disabled]="backDisabled()"
-        aria-label="Voltar ao tabuleiro"
-        [attr.data-testid]="testId() + '-back'"
-        (click)="back.emit()">
-        <svg class="sheet-back-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6" /></svg>
-        <span class="sheet-opt-name">Voltar</span>
-        @if (backGlyph()) { <span class="pad-glyph" aria-hidden="true">{{ backGlyph() }}</span> }
-      </button>
-    </li>
+    @if (showBack()) {
+      <li>
+        <app-back-button
+          [style.--i]="options().length"
+          [style.--tilt]="tilts[options().length]"
+          [disabled]="backDisabled()"
+          label="Voltar ao tabuleiro"
+          [testId]="testId() + '-back'"
+          [glyph]="backGlyph()"
+          (pressed)="back.emit()" />
+      </li>
+    }
   </ul>
   @if (notice(); as n) {
     <p class="sheet-notice" [class.alert]="n.tone === 'alert'" role="status" aria-live="assertive" data-testid="notice">{{ n.text }}</p>
