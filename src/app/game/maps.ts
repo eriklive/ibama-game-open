@@ -415,14 +415,16 @@ export const MAPS: GameMap[] = [
     available: true,
     starts: [{ col: 4, row: 34 }, { col: 3, row: 35 }, { col: 5, row: 35 }],
     enemies: [
-      // na entrada do hangar, à direita do portão, de olho no pátio
+      // vigia da entrada: fumando à direita do portão do hangar, olhando para a esquerda (a
+      // frente do portão)
       {
         id: 'garimpeiro',
         name: 'Garimpeiro',
         model: MODELS.garimpeiro,
         npc: 'garimpeiro',
         patrol: [{ col: 27, row: 19 }],
-        facing: { col: 27, row: 20 },
+        facing: { col: 24, row: 19 },
+        vigia: 'cigarro',
       },
       // dentro do hangar, vagueando: um na metade de oeste, outro na de leste
       {
@@ -445,14 +447,17 @@ export const MAPS: GameMap[] = [
         // corre carregando a pá
         agilidade: -1,
       },
-      // na pista de terra, indo de uma ponta à outra
+      // vigia da frente: parado na pista, diante do hangar, mexendo no celular (de cabeça
+      // baixa enxerga pouco; na vez dele, levanta o rosto)
       {
         id: 'vigia-pista',
         name: 'Vigia da pista',
         model: MODELS.garimpeiro,
         // segurança: rende-se, mas é calado (sem diálogo: ação bloqueada e aura apagada)
         npc: 'seguranca',
-        patrol: [{ col: 21, row: 20 }, { col: 21, row: 36 }],
+        patrol: [{ col: 21, row: 21 }],
+        facing: { col: 21, row: 25 },
+        vigia: 'celular',
         // jovem, de olho na pista, pronto para correr
         agilidade: 2,
       },

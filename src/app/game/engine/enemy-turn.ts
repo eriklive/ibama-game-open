@@ -102,7 +102,9 @@ function walked(enemy: EnemyState, path: readonly HexCoord[]): EnemyState {
 
 /**
  * Decide o trecho de patrulha. Ao avistar um agente, o inimigo para naquele passo: o caminho
- * vem cortado ali e `spotted` diz quem. `rng` sorteia o destino de quem vagueia.
+ * vem cortado ali e `spotted` diz quem. Sem andar (parado ou bloqueado), ele olha de onde está,
+ * com a visão da vez dele (o vigia do celular levanta o rosto). `rng` sorteia o destino de quem
+ * vagueia.
  */
 export function planPatrolAct(
   state: GameState,
@@ -129,13 +131,18 @@ export function planPatrolAct(
   };
   const path: HexCoord[] = [];
   let at = enemy;
+  const look = (): Sighting | undefined => {
+    const who = spotted(at, agents, world.area, sight, world.lowCover, true);
+    return who ? { agent: who, at: { ...agents.get(who)! } } : undefined;
+  };
   for (const hex of plan.path) {
     at = walked(at, [hex]);
     path.push({ ...hex });
-    const who = spotted(at, agents, world.area, sight, world.lowCover);
-    if (who) return { ...base, path, spotted: { agent: who, at: { ...agents.get(who)! } } };
+    const seen = look();
+    if (seen) return { ...base, path, spotted: seen };
   }
-  return { ...base, path };
+  const seen = path.length ? undefined : look();
+  return seen ? { ...base, path, spotted: seen } : { ...base, path };
 }
 
 /** Decide a fuga: até `fleeSteps` passos rumo à borda mais segura; na borda, sai do mapa. */

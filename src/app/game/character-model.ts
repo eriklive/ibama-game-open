@@ -5,13 +5,15 @@ import { GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { buildCuffClips } from './cuff-poses';
+import { buildSentryClips } from './sentry-poses';
 
 /**
  * Clipes da biblioteca humanoide (`public/assets/anims/humanoid-base.glb`, gerada por
  * `tools/assets/build-anims.mjs`). Os loops tocam no relógio (`play`); os gestos do Modo Corrida
  * (`jump`, `slide`, `trip`, `crash`) são percorridos no tempo da regra (`scrub`). `cuffed` e `kneel`
  * (suspeito algemado, de pé e ajoelhado) não vêm do arquivo: são montados por código a partir do
- * `idle` (`cuff-poses.ts`). `kick` (uma joelhada) e `look` (olha de um lado para o outro, em loop) vêm
+ * `idle` (`cuff-poses.ts`), assim como `phone` e `smoke` (vigias no celular e fumando,
+ * `sentry-poses.ts`). `kick` (uma joelhada) e `look` (olha de um lado para o outro, em loop) vêm
  * de clipes CC0 avulsos (`tools/assets/cc0-clips`); o arrombamento não usa o `kick` (ver `LegPose`).
  */
 export type ClipName =
@@ -27,7 +29,9 @@ export type ClipName =
   | 'cuffed'
   | 'kneel'
   | 'kick'
-  | 'look';
+  | 'look'
+  | 'phone'
+  | 'smoke';
 
 /** Modelo 3D de um personagem (ver docs/esqueletos-e-movimentacao.md). */
 export interface ModelDef {
@@ -158,14 +162,17 @@ const TINT_STRENGTH = 0.6;
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map<string, Promise<GLTF>>();
-/** Clipes do arquivo mais as poses algemadas, montadas uma vez por biblioteca. */
+/** Clipes do arquivo mais as poses algemadas e as dos vigias, montadas uma vez por biblioteca. */
 const clipCache = new WeakMap<GLTF, THREE.AnimationClip[]>();
 
 function clipsOf(anims: GLTF): THREE.AnimationClip[] {
   let clips = clipCache.get(anims);
   if (!clips) {
     const idle = anims.animations.find((c) => c.name === 'idle');
-    clips = [...anims.animations, ...(idle ? buildCuffClips(anims.scene, idle) : [])];
+    clips = [
+      ...anims.animations,
+      ...(idle ? [...buildCuffClips(anims.scene, idle), ...buildSentryClips(anims.scene, idle)] : []),
+    ];
     clipCache.set(anims, clips);
   }
   return clips;
@@ -319,6 +326,14 @@ export class CharacterRig {
   isPlaying(name: ClipName): boolean {
     const action = this.action(name);
     return !!action && action === this.current;
+  }
+
+  /** Onde o clipe `name` está (0 a 1 da duração), se é o atual; senão, `null`. */
+  phaseOf(name: ClipName): number | null {
+    const action = this.actions.get(name);
+    if (!action || action !== this.current) return null;
+    const d = action.getClip().duration;
+    return d ? (((action.time % d) + d) % d) / d : 0;
   }
 
   /** Velocidade de um clipe (negativa toca ao contrário: andar de costas). */

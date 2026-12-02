@@ -16,13 +16,23 @@ import { HexArea, HexCoord, hexDistance, hexKey, hexLine, hexToWorld, hexesInRan
  *   próxima. Chegando à borda, ele foge do mapa.
  * - Agentes, paredes e outros inimigos bloqueiam o caminho: cercar as saídas o
  *   deixa encurralado.
+ * - Vigias parados (`EnemySpawn.vigia`) não andam. O do celular fica de cabeça baixa e só
+ *   enxerga `phoneVisionRange` hexágonos; na vez dele, levanta o rosto e enxerga o alcance
+ *   normal (e pode avistar quem estiver ali). O do cigarro enxerga normalmente.
  */
 export const ENEMY_RULES = {
   patrolSteps: 2,
   fleeSteps: 4,
   visionRange: 3,
   visionAngle: 120,
+  phoneVisionRange: 2,
 } as const;
+
+/**
+ * O que um vigia parado faz enquanto vigia: `celular` (de cabeça baixa, enxerga menos fora da
+ * vez dele) ou `cigarro` (fumando, de olho em volta).
+ */
+export type Vigia = 'celular' | 'cigarro';
 
 /**
  * Abordagem: o agente da vez anuncia a abordagem ("Ibama! Parados!") e os inimigos em volta
@@ -136,6 +146,8 @@ export interface EnemySpawn {
   reveals?: string;
   /** Agilidade no Modo Corrida: soma no d20 dele em cada obstáculo (ver `runner.ts`). Sem ela, 0. */
   agilidade?: number;
+  /** Vigia parado: o que faz enquanto vigia (ver `Vigia`). Pede uma rota de um ponto só. */
+  vigia?: Vigia;
 }
 
 export interface EnemyState {
@@ -160,6 +172,8 @@ export interface EnemyState {
   reveals?: string;
   /** Agilidade no Modo Corrida (ver `EnemySpawn.agilidade`). */
   agilidade?: number;
+  /** Vigia parado (ver `EnemySpawn.vigia`). */
+  vigia?: Vigia;
   /**
    * Abalado: foi agarrado numa perseguição e se rendeu. O próximo interrogatório dele tem +2
    * para o agente (ver `CHASE_RULES.shakenBonus`). Some depois da primeira conversa ou no fim da
@@ -183,8 +197,19 @@ export function spawnEnemy(spawn: EnemySpawn): EnemyState {
     ...(spawn.npc ? { npc: spawn.npc } : {}),
     ...(spawn.reveals ? { reveals: spawn.reveals } : {}),
     ...(spawn.agilidade ? { agilidade: spawn.agilidade } : {}),
+    ...(spawn.vigia ? { vigia: spawn.vigia } : {}),
   };
 }
+
+/**
+ * Alcance da visão do inimigo. O vigia do celular, de cabeça baixa, só enxerga
+ * `phoneVisionRange`; na vez dele (`ownTurn`) levanta o rosto e enxerga o alcance normal.
+ */
+export const visionRangeOf = (e: Pick<EnemyState, 'vigia'>, ownTurn = false): number =>
+  e.vigia === 'celular' && !ownTurn ? ENEMY_RULES.phoneVisionRange : ENEMY_RULES.visionRange;
+
+/** Na vez dele, o vigia levanta o rosto: vale a pena olhar de novo mesmo sem andar. */
+export const looksUp = (e: Pick<EnemyState, 'vigia'>): boolean => visionRangeOf(e, true) !== visionRangeOf(e);
 
 /** Parado no lugar (rota de um ponto só): no turno inimigo, não anda nem gira. */
 export const stationary = (e: Pick<EnemyState, 'patrol' | 'wander'>): boolean => e.patrol.length < 2 && !e.wander;
@@ -245,18 +270,21 @@ export function visionHexes(
   });
 }
 
-/** Primeiro agente (pela ordem dada) que o inimigo em patrulha enxerga. */
+/**
+ * Primeiro agente (pela ordem dada) que o inimigo em patrulha enxerga. `ownTurn`: é a vez dele
+ * (o vigia do celular levanta o rosto, ver `visionRangeOf`).
+ */
 export function spotted(
   enemy: EnemyState,
   agents: ReadonlyMap<string, HexCoord>,
   area: HexArea,
   walls: ReadonlySet<string>,
   lowCover: ReadonlySet<string> = new Set(),
+  ownTurn = false,
 ): string | null {
   if (enemy.status !== 'patrol') return null;
-  const seen = new Set(
-    visionHexes(enemy, area, walls, ENEMY_RULES.visionRange, ENEMY_RULES.visionAngle, lowCover).map(hexKey),
-  );
+  const range = visionRangeOf(enemy, ownTurn);
+  const seen = new Set(visionHexes(enemy, area, walls, range, ENEMY_RULES.visionAngle, lowCover).map(hexKey));
   for (const [id, h] of agents) if (seen.has(hexKey(h))) return id;
   return null;
 }
