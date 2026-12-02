@@ -549,6 +549,25 @@ export function structureView(
   return { roof, interior };
 }
 
+/**
+ * O que o tabuleiro mostra de uma estrutura: o telhado e o que há dentro (lâmpadas, avião,
+ * carga, névoa dos cômodos). Na partida vale `structureView`, e com o telhado no lugar o
+ * interior nem é desenhado (nada vaza pelas frestas). Na **perseguição** (`full`, o mapa de
+ * corrida) a pista é cenário, não informação: a estrutura aparece inteira, telhado e interior,
+ * perto ou longe de quem corre (a câmera rasante passa por dentro do hangar).
+ */
+export function structureDisplay(
+  rect: HexRect,
+  agents: Iterable<HexCoord>,
+  doors: readonly HexCoord[] = [],
+  opts: { hasRoof?: boolean; full?: boolean } = {},
+): { roof: boolean; interior: boolean } {
+  const hasRoof = opts.hasRoof ?? true;
+  if (opts.full) return { roof: hasRoof, interior: true };
+  const view = structureView(rect, agents, doors);
+  return { roof: hasRoof && view.roof, interior: view.interior && (!hasRoof || !view.roof) };
+}
+
 /** Retângulo da primeira estrutura de um tipo no mapa. */
 export const structureRect = (map: GameMap, kind: StructureKind): HexRect | undefined =>
   map.structures?.find((s) => s.kind === kind)?.rect;

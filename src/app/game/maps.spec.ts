@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { commonDoors } from './door';
 import { HexCoord, hexDistance, hexKey, hexNeighbors, reachableHexes } from './hex';
 import {
-  COVER_HEIGHT, DOOR_REVEAL, HexRect, MAPS, STRUCTURE_SIGHT, doorWall, doorsOf, structureRect, blockedHexes, lowCoverHexes, parseLayout, playArea, stepsToStructure, structureView,
+  COVER_HEIGHT, DOOR_REVEAL, HexRect, MAPS, STRUCTURE_SIGHT, doorWall, doorsOf, structureRect, blockedHexes, lowCoverHexes, parseLayout, playArea, stepsToStructure, structureDisplay, structureView,
 } from './maps';
 
 describe('parseLayout', () => {
@@ -181,6 +181,24 @@ describe('aeroporto: mundo semiaberto', () => {
     // basta um agente entrar (o vão do portão já conta) para o teto sumir
     expect(structureView(hangar, [...map.starts, { col: 22, row: 18 }])).toEqual({ roof: false, interior: true });
     expect(structureView(hangar, [{ col: 15, row: 9 }])).toEqual({ roof: false, interior: true });
+  });
+
+  it('estrutura: na partida o interior só é desenhado sem o telhado; na perseguição aparece tudo', () => {
+    const map = MAPS.find((m) => m.id === 'aeroporto')!;
+    const hangar = structureRect(map, 'hangar')!;
+    const doors = doorsOf(map, hangar);
+    // longe: só o telhado
+    expect(structureDisplay(hangar, map.starts, doors)).toEqual({ roof: true, interior: false });
+    // perto, do lado de fora: o interior já seria visto, mas o telhado está no lugar e o tapa
+    expect(structureDisplay(hangar, [{ col: 22, row: 24 }], doors)).toEqual({ roof: true, interior: false });
+    // dentro: sem telhado, com interior
+    expect(structureDisplay(hangar, [{ col: 15, row: 9 }], doors)).toEqual({ roof: false, interior: true });
+    // estrutura sem telhado: o interior segue só a distância
+    expect(structureDisplay(hangar, [{ col: 22, row: 24 }], doors, { hasRoof: false })).toEqual({ roof: false, interior: true });
+    // perseguição (o mapa de corrida): telhado e interior, de longe, de perto e de dentro
+    for (const agents of [map.starts, [{ col: 22, row: 24 }], [{ col: 22, row: 19 }], [{ col: 15, row: 9 }]]) {
+      expect(structureDisplay(hangar, agents, doors, { full: true })).toEqual({ roof: true, interior: true });
+    }
   });
 
   it('estrutura: o teto some com um agente a até 2 hexágonos de uma porta e volta quando ele se afasta', () => {

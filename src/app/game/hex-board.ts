@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COVER_HEIGHT, GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, playArea, structureView } from './maps';
+import { COVER_HEIGHT, GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, playArea, structureDisplay, structureView } from './maps';
 import { HEX_STEP, HexArea, HexCoord, hexDistance, hexKey, hexNeighbors, hexToWorld, reachableHexes, sameHex, worldToHex } from './hex';
 import { APPROACH_FX, waveArrival, waveBump, waveDuration } from './approach-fx';
 import { CharacterRig, ClipName, LegPose, METER, ModelDef, Pose, restLeg, restPose } from './character-model';
@@ -557,7 +557,10 @@ export class HexBoard {
   /** Mundo por raio: blocos de chão e mata montados em volta do centro de carregamento. */
   private readonly stream: WorldStream;
   private profile: RenderProfile = RENDER_PROFILES.normal;
-  /** Na perseguição, a névoa fica onde está (`CHASE_CAMERA.viewCut` não vale): o mapa de corrida. */
+  /**
+   * O mapa de corrida (a perseguição): a névoa fica onde está (`CHASE_CAMERA.viewCut` não vale)
+   * e as estruturas aparecem inteiras, telhado e interior (ver `structureDisplay`).
+   */
   private readonly wideChase: boolean;
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
   /** Chão "low poly" que acompanha o centro de carregamento (o que fica além do raio). */
@@ -3486,10 +3489,11 @@ export class HexBoard {
       f.amount = 0;
     }
     for (const st of this.structures) {
-      const view = structureView(st.rect, agents, this.seeThrough(st.doors));
+      // na partida, com o telhado no lugar o interior nem é desenhado (nada vaza pelas frestas);
+      // no mapa de corrida a estrutura aparece inteira
+      const view = structureDisplay(st.rect, agents, this.seeThrough(st.doors), { hasRoof: !!st.roof, full: this.wideChase });
       if (st.roof) st.roof.visible = view.roof;
-      // com o telhado no lugar, o interior nem é desenhado (nada vaza pelas frestas)
-      for (const o of st.interior) o.visible = view.interior && (!st.roof || !view.roof);
+      for (const o of st.interior) o.visible = view.interior;
     }
   }
 
