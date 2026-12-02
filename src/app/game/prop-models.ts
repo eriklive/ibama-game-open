@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { METER } from './character-model';
+import { Blink, GPS_BLINK, RADIO_BLINK, cabinBlink } from './plane-cabin';
 
 /**
  * Móveis que se examinam de perto (zoom no objeto): o **quadro de chaves** do hangar e o
@@ -754,14 +755,53 @@ export type CabinParts = Pick<PropInfo, 'item' | 'hit' | 'glow'>;
 
 /** O que o tabuleiro precisa do interior do avião (fica em `userData.cabin` do grupo). */
 export interface CabinInfo {
-  /** Para onde a câmera fica (do meio da cabine para fora, pela porta), no chão. */
+  /** Para onde as peças olham (do meio da cabine para fora, pela porta), no chão. */
   facing: THREE.Vector3;
-  /** Caixa a enquadrar ao entrar: o painel, de perto (no espaço do grupo). */
+  /** Caixa do painel (no espaço do grupo): o foco das peças que se pegam. */
   focus: THREE.Box3;
-  /** O fundo da fuselagem: a outra ponta do trilho da câmera (deslizando, ver `HexBoard.panCabin`). */
-  back: THREE.Box3;
+  /**
+   * Eixo da câmera (no espaço do grupo): logo depois da porta, na altura dos olhos. Ela fica
+   * parada aqui e só gira (ver `CabinOrbit` e `HexBoard.panCabin`).
+   */
+  eye: THREE.Vector3;
+  /**
+   * Para onde ela olha ao entrar (o painel, quase reto) e no fim do giro (o piso vazio do fundo,
+   * para baixo), no espaço do grupo: dão o ângulo e a inclinação de cada ponta.
+   */
+  lookFront: THREE.Vector3;
+  lookBack: THREE.Vector3;
   /** As peças destacáveis por id (`CABIN_GPS`, `CABIN_RADIO`). */
   items: Map<string, CabinParts>;
+}
+
+/** "Menos movimento" pedido pelo sistema (a lista é guardada: muda sozinha se o jogador trocar). */
+let reducedMotionList: MediaQueryList | null | undefined;
+function reducedMotion(): boolean {
+  if (reducedMotionList === undefined) {
+    reducedMotionList = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+  }
+  return !!reducedMotionList?.matches;
+}
+
+/**
+ * Luzinha piscante (LED) de `r` metros em `(x, y, z)`: uma bolinha que não recebe luz e acende
+ * sozinha no ritmo de `blink` (ver `cabinBlink`), a cada quadro em que é desenhada. Apagada, ainda
+ * aparece um pouco (a lente do LED), para a piscada não "nascer do nada". Vai junto com a peça.
+ */
+function blinkingLed(color: number, r: number, x: number, y: number, z: number, blink: Blink): THREE.Mesh {
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, toneMapped: false, depthWrite: false });
+  const led = new THREE.Mesh(new THREE.SphereGeometry(m(r), 8, 6), mat);
+  led.position.set(m(x), m(y), m(z));
+  led.userData['noOutline'] = true;
+  const off = new THREE.Color(color).multiplyScalar(0.25);
+  const on = new THREE.Color(color);
+  led.onBeforeRender = () => {
+    const k = cabinBlink(performance.now() / 1000, blink, reducedMotion());
+    mat.color.lerpColors(off, on, k);
+    mat.opacity = 0.45 + 0.55 * k;
+    led.scale.setScalar(1 + 0.35 * k);
+  };
+  return led;
 }
 
 const CAB = {
@@ -785,8 +825,12 @@ const CAB = {
   grip: 0x7a5f45,
   gpsBody: 0x2a2c2e,
   gpsScreen: 0x9fd08a,
-  radio: 0x4a5a3c,
-  radioFace: 0x1f2326,
+  radio: 0x2b2f2c,
+  radioFace: 0x3d4440,
+  radioGrill: 0x16191a,
+  radioScreen: 0x8fae7a,
+  led: 0xffffff,
+  ledRed: 0xff2a1a,
   strap: 0xc9a03a,
 } as const;
 
@@ -798,8 +842,10 @@ const CAB = {
  * - Cockpit básico e gasto: painel com mostradores (um faltando, fios soltos do lado do
  *   copiloto), manche de avião na frente do banco do piloto, pedais e manete.
  * - Banco do piloto gasto: rasgado, com espuma aparecendo e fita prateada em X.
- * - O **GPS** preso no painel, atrás do manche; o **rádio** preso no teto, com o microfone
- *   pendurado. Cada um é uma peça destacável (`gpsId`, `radioId`); as de `taken` já saem sem.
+ * - O **GPS** preso no painel, atrás do manche, com uma luzinha branca piscando no canto de cima;
+ *   o **rádio**, um walkie-talkie preso num suporte no teto, com uma luzinha vermelha piscando
+ *   (as duas bem sutis, ver `cabinBlink`). Cada um é uma peça destacável (`gpsId`, `radioId`);
+ *   as de `taken` já saem sem.
  * - O fundo da fuselagem vazio: só trilhos dos bancos tirados, argolas de amarração, manchas de
  *   combustível e uma cinta largada.
  *
@@ -906,10 +952,11 @@ export function buildPlaneInterior(gpsId: string, radioId: string, taken: Readon
   }
   p.box(0.05, 0.006, 1.1, CAB.strap, 0.1, y0 + 0.045, -1.6, [0, 0.35, 0]);
   p.box(0.06, 0.02, 0.05, C.steel, 0.29, y0 + 0.05, -1.1);
-  // suportes do rádio no teto
+  // suporte do rádio no teto: chapa aparafusada numa caverna e a presilha que desce dela
   const rx = 0.08;
   const rz = 0.55;
-  for (const s of [-1, 1]) p.box(0.02, 0.06, 0.02, C.steelDark, rx + s * 0.1, top - 0.06, rz);
+  p.box(0.08, 0.012, 0.1, C.steelDark, rx + 0.026, top - 0.046, rz);
+  p.box(0.012, 0.15, 0.05, C.steelDark, rx + 0.026, top - 0.12, rz);
   g.add(body(p));
 
   const items = new Map<string, CabinParts>();
@@ -921,28 +968,48 @@ export function buildPlaneInterior(gpsId: string, radioId: string, taken: Readon
     for (const dy of [0.025, -0.005]) k.box(0.018, 0.018, 0.008, CAB.dashEdge, yx + 0.058, y0 + 0.9 + dy, pz - 0.072);
     k.cyl(0.008, 0.008, 0.07, CAB.gpsBody, yx + 0.06, y0 + 0.98, pz - 0.05, undefined, 6);
     const gps = detachable(k, 0.008, 0.05);
+    // luzinha branca no canto de cima, do lado da antena
+    gps.item.add(blinkingLed(CAB.led, 0.005, yx + 0.065, y0 + 0.94, pz - 0.072, GPS_BLINK));
     g.add(gps.item);
     items.set(gpsId, gps);
   }
-  // rádio: caixa verde-oliva pendurada no teto, frente para a porta, e o microfone no cabo
+  // rádio: walkie-talkie de pé, preso pela presilha das costas no suporte do teto, a frente
+  // (alto-falante, visor e teclas) para a porta; antena e botões em cima, o PTT do lado
   if (!taken.has(radioId)) {
     const k = new Parts();
-    const ry = top - 0.14;
-    k.box(0.24, 0.08, 0.18, CAB.radio, rx, ry, rz);
-    k.box(0.006, 0.06, 0.16, CAB.radioFace, rx - 0.123, ry, rz);
-    for (const dz of [-0.05, 0.05]) k.cyl(0.012, 0.012, 0.02, C.brass, rx - 0.13, ry, rz + dz, [0, 0, Math.PI / 2], 8);
-    k.box(0.004, 0.02, 0.05, CAB.gpsScreen, rx - 0.127, ry + 0.012, rz);
-    k.cyl(0.006, 0.006, 0.3, C.black, rx - 0.08, ry - 0.18, rz - 0.06, [0.2, 0, 0.15], 5);
-    k.box(0.05, 0.08, 0.03, C.black, rx - 0.1, ry - 0.36, rz - 0.09);
-    const radio = detachable(k, 0.008, 0.05);
+    const w = 0.07; // largura (Z)
+    const h = 0.17; // altura
+    const d = 0.04; // espessura (X)
+    const ry = top - 0.25; // meio do corpo
+    const fx = rx - d / 2; // face da frente
+    k.box(d, h, w, CAB.radio, rx, ry, rz);
+    k.box(d + 0.006, 0.02, w + 0.006, CAB.radioFace, rx, ry - h / 2 + 0.01, rz); // pé de borracha
+    // alto-falante (grade de frisos), visor e teclado
+    k.box(0.004, 0.06, w - 0.016, CAB.radioGrill, fx - 0.001, ry + 0.035, rz);
+    for (const dy of [0.05, 0.035, 0.02]) k.box(0.005, 0.004, w - 0.024, CAB.radioFace, fx - 0.002, ry + dy, rz);
+    k.box(0.004, 0.022, w - 0.022, CAB.radioScreen, fx - 0.001, ry - 0.012, rz);
+    for (const dy of [-0.04, -0.058]) for (const dz of [-0.016, 0, 0.016]) k.box(0.005, 0.011, 0.012, CAB.radioFace, fx - 0.002, ry + dy, rz + dz);
+    // PTT (o botão de falar) no lado de cá
+    k.box(0.022, 0.04, 0.006, C.black, rx, ry + 0.02, rz - w / 2 - 0.003);
+    // em cima: antena de borracha, os dois botões e o LED (separado, ver abaixo)
+    const yt = ry + h / 2;
+    k.cyl(0.009, 0.011, 0.028, C.black, rx, yt + 0.014, rz + 0.018, undefined, 8);
+    k.cyl(0.006, 0.008, 0.05, C.black, rx, yt + 0.053, rz + 0.018, [0.25, 0, 0], 8);
+    k.cyl(0.009, 0.009, 0.016, CAB.radioFace, rx, yt + 0.008, rz - 0.012, undefined, 10);
+    k.cyl(0.006, 0.006, 0.012, CAB.radioFace, rx - 0.008, yt + 0.006, rz - 0.028, undefined, 8);
+    const radio = detachable(k, 0.008, 0.04);
+    radio.item.add(blinkingLed(CAB.ledRed, 0.0045, fx + 0.004, yt + 0.003, rz - 0.028, RADIO_BLINK));
     g.add(radio.item);
     items.set(radioId, radio);
   }
 
-  // a câmera entra perto do painel (o manche, o GPS); o fundo vazio só aparece deslizando
+  // a câmera fica num eixo logo depois da porta, no meio da cabine e na altura dos olhos, e gira
+  // como uma cabeça: do painel (o manche, o GPS, o rádio no teto) até o fundo vazio
   const focus = new THREE.Box3(new THREE.Vector3(m(near + 0.1), m(y0 + 0.55), m(0.6)), new THREE.Vector3(m(far), m(top), m(zF - 0.1)));
-  const back = new THREE.Box3(new THREE.Vector3(m(near + 0.1), m(y0 + 0.55), m(zR + 0.15)), new THREE.Vector3(m(far), m(top), m(zR + 1.1)));
-  g.userData['cabin'] = { facing: new THREE.Vector3(-1, 0, -0.35).normalize(), focus, back, items } satisfies CabinInfo;
+  const eye = new THREE.Vector3(m(near + 0.1), m(y0 + 1.05), m(-1.0));
+  const lookFront = new THREE.Vector3(m(0.25), m(y0 + 1.0), m(zF - 0.3));
+  const lookBack = new THREE.Vector3(m(0.15), m(y0 + 0.3), m(zR + 0.4));
+  g.userData['cabin'] = { facing: new THREE.Vector3(-1, 0, -0.35).normalize(), focus, eye, lookFront, lookBack, items } satisfies CabinInfo;
   return g;
 }
 
