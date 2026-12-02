@@ -1,13 +1,16 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { AmbiencePlayer, Zone, sameZone } from './audio/ambience';
 import { AudioEngine, LoopHandle, MusicHandle } from './audio/engine';
 import { Boot, Surface, step } from './audio/footsteps';
 import { HIDDEN_RANGE, OCCLUDED, distanceGain } from './audio/positional';
 import { SOUNDS, SoundId, fireLoop, spottedFallback } from './audio/sounds';
 import { CHASE_SLOWMO } from './chase-slowmo';
+import { PageFocus } from './page-focus';
 import { HexCoord, hexDistance } from './hex';
 
 const STORAGE_KEY = 'ibama.sound';
+/** Gestos que destravam o som (o Safari do iPhone só aceita alguns como gesto de verdade). */
+const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'] as const;
 /** Alerta de avistado (arquivo do dono do projeto; ver `public/assets/LICENSES.md`). */
 export const ALERT_URL = 'assets/sounds/alerta-inimigo.mp3';
 /** Faixa da perseguição (arquivo do dono do projeto; ver `public/assets/LICENSES.md`). */
@@ -57,11 +60,17 @@ export class Sound {
   private zone?: Zone;
   private readonly fires = new Map<string, Fire>();
 
+  private readonly page = inject(PageFocus);
+
   constructor() {
     if (typeof document === 'undefined') return;
     const unlock = () => this.unlock();
-    document.addEventListener('pointerdown', unlock, { capture: true });
-    document.addEventListener('keydown', unlock, { capture: true });
+    // todo toque destrava (ou acorda) o som. No iPhone o toque só conta como gesto no
+    // `touchend`/`click`: só com o `pointerdown`, o som interrompido ao trocar de aba não voltava
+    for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlock, { capture: true, passive: true });
+    // fora de vista o som dorme; ao voltar, tenta acordar (se o navegador recusar sem um toque,
+    // o próximo toque acorda)
+    this.page.watch({ hidden: () => this.engine.suspend(), shown: () => this.unlock() });
   }
 
   setEnabled(on: boolean): void {
@@ -75,9 +84,13 @@ export class Sound {
     else this.silence();
   }
 
-  /** Liga o áudio (precisa vir de um toque ou tecla na primeira vez). */
+  /**
+   * Liga o áudio (precisa vir de um toque ou tecla na primeira vez) e o acorda depois de dormir
+   * ou de o sistema interromper (troca de aba ou de app no iPhone). Com a página fora de vista,
+   * não faz nada.
+   */
   unlock(): void {
-    if (!this.supported || !this.enabled()) return;
+    if (!this.supported || !this.enabled() || !this.page.visible()) return;
     if (!this.engine.start()) return;
     this.engine.setMaster(1, 0.05);
     void this.loadAlert();
