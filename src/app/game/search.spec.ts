@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { spawnEnemy, stationary, visionHexes } from './enemies';
 import { hexKey, hexNeighbors, reachableHexes } from './hex';
-import { MAPS, blockedHexes, lowCoverHexes, playArea, structureRect } from './maps';
-import { SEARCH_RULES, beats, canReach, chance, entersRoom, needsNoticeRoll } from './search';
+import { HexRect, MAPS, blockedHexes, lowCoverHexes, playArea, structureRect } from './maps';
+import { SEARCH_RULES, beats, canReach, chance, entersRoom, hiddenSpots, needsNoticeRoll, veiledByFog } from './search';
 
 describe('testes de d20', () => {
   it('passa só quem tira mais que o alvo', () => {
@@ -34,6 +34,39 @@ describe('testes de d20', () => {
   it('examina só colado no móvel', () => {
     expect(canReach({ col: 39, row: 29 }, { col: 40, row: 29 })).toBe(true);
     expect(canReach({ col: 38, row: 29 }, { col: 40, row: 29 })).toBe(false);
+  });
+});
+
+describe('esconderijos: a percepção só acende a aura', () => {
+  const arma = { id: 'arma' };
+  const none = new Set<string>();
+
+  it('falhou a percepção: o móvel continua tocável, sem aura', () => {
+    expect(hiddenSpots([arma], none, none)).toEqual([{ item: arma, aura: false }]);
+  });
+
+  it('passou na percepção (ou um suspeito contou): tocável e com aura', () => {
+    expect(hiddenSpots([arma], new Set(['arma']), none)).toEqual([{ item: arma, aura: true }]);
+  });
+
+  it('achado: some, com ou sem percepção', () => {
+    expect(hiddenSpots([arma], new Set(['arma']), new Set(['arma']))).toEqual([]);
+    expect(hiddenSpots([arma], none, new Set(['arma']))).toEqual([]);
+  });
+
+  it('cômodo ainda tomado pela névoa: não se toca no que não se vê', () => {
+    expect(hiddenSpots([arma], none, none, () => true)).toEqual([]);
+  });
+
+  it('névoa do quarto: some com a porta aberta ou com alguém lá dentro', () => {
+    const fogs = [{ room: { cols: [36, 40], rows: [27, 31] } as HexRect, door: { col: 35, row: 29 } }];
+    const armario = { col: 38, row: 27 };
+    const fora = [{ col: 33, row: 29 }];
+    expect(veiledByFog(armario, fogs, () => true, fora)).toBe(true);
+    expect(veiledByFog(armario, fogs, () => false, fora)).toBe(false);
+    expect(veiledByFog(armario, fogs, () => true, [...fora, { col: 37, row: 28 }])).toBe(false);
+    // fora do cômodo com névoa, nada a esconder
+    expect(veiledByFog({ col: 20, row: 5 }, fogs, () => true, fora)).toBe(false);
   });
 });
 

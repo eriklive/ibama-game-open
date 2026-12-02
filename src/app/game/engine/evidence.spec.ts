@@ -58,6 +58,13 @@ describe('motor: achados e a chave do avião', () => {
     expect(validateAction(s1, { type: 'take', agent: 'helena', item: 'arma' })).toMatch(/já foi pego/);
   });
 
+  it('falhou a percepção: ainda dá para pegar o que está no móvel (a percepção só acende a aura)', () => {
+    const fail = run(team(), planNotice('helena', 'arma', d20(1)));
+    expect(fail.noticed).toEqual([]);
+    const s1 = run(fail, { type: 'take', agent: 'helena', item: 'arma' });
+    expect(s1.found).toEqual(['arma']);
+  });
+
   it('quem viu a chave e deixou lá fica lembrado (uma vez por agente, na ordem)', () => {
     const s1 = run(
       team(),

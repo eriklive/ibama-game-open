@@ -11,9 +11,11 @@ const inStructure = (h: HexCoord, rect: HexRect): boolean =>
  *
  * - `notice` (percepção passiva): quem anda pelo cômodo de um móvel com algo escondido (o armário
  *   do caseiro, o fundo do hangar com o quadro de chaves) rola percepção uma vez. Passando, repara
- *   no móvel: ele ganha o contorno pulsante dos alvos tocáveis e a equipe passa a poder abri-lo
- *   (zoom, com a peça — a arma, a chave do avião — destacada). Falhando, nada se destaca. Um
- *   suspeito que conta (o caseiro, o piloto) também faz o móvel contar como percebido.
+ *   no móvel: ele ganha o contorno pulsante dos alvos tocáveis (a aura) e, no zoom, a peça — a
+ *   arma, a chave do avião — aparece destacada. Falhando, nada se destaca. Um suspeito que conta
+ *   (o caseiro, o piloto) também faz o móvel contar como percebido. Nos esconderijos (o armário
+ *   do quarto do Jô) a percepção decide **só** a aura: falhando, o móvel continua tocável e abre
+ *   o zoom do mesmo jeito (ver `hiddenSpots`).
  */
 export const SEARCH_RULES = {
   die: 20,
@@ -68,4 +70,40 @@ export function needsNoticeRoll(
   rolled: ReadonlySet<string>,
 ): boolean {
   return !noticed.has(item.id) && !rolled.has(`${item.id}:${who}`) && entersRoom(path, item.room);
+}
+
+/** Um esconderijo como fica no tabuleiro: tocável (abre o zoom) e, se alguém reparou, com aura. */
+export interface HiddenSpot<T> {
+  item: T;
+  /** Contorno pulsante dos alvos tocáveis: só quando alguém reparou (percepção ou um suspeito que contou). */
+  aura: boolean;
+}
+
+/**
+ * Móveis de esconderijo que dá para tocar: todos os que ainda guardam algo (o achado some da
+ * lista), tenha alguém passado na percepção ou não. A percepção só acende a aura (`aura`).
+ * `veiled` tira da lista o que ainda não se vê (o quarto tomado pela névoa, de porta fechada):
+ * tocar nele contaria que há algo ali.
+ */
+export function hiddenSpots<T extends { id: string }>(
+  items: readonly T[],
+  noticed: ReadonlySet<string>,
+  found: ReadonlySet<string>,
+  veiled: (item: T) => boolean = () => false,
+): HiddenSpot<T>[] {
+  return items.filter((h) => !found.has(h.id) && !veiled(h)).map((item) => ({ item, aura: noticed.has(item.id) }));
+}
+
+/**
+ * O móvel em `spot` ainda está escondido pela névoa de um cômodo (ver `GameMap.structures[].fog`):
+ * a porta do cômodo está fechada e nenhum agente está lá dentro (quem começa ou entra no cômodo
+ * já o vê, como no tabuleiro).
+ */
+export function veiledByFog(
+  spot: HexCoord,
+  fogs: readonly { room: HexRect; door: HexCoord }[],
+  doorClosed: (door: HexCoord) => boolean,
+  agents: readonly HexCoord[],
+): boolean {
+  return fogs.some((f) => inStructure(spot, f.room) && doorClosed(f.door) && !agents.some((a) => inStructure(a, f.room)));
 }

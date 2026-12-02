@@ -59,7 +59,9 @@
   position: absolute;
   top: calc(10px + var(--safe-top));
   left: 50%;
-  width: clamp(190px, calc(100vw - 340px), 340px);
+  /* centrado, com folga para a coluna da esquerda (150px a 18px da borda, mais o carimbo "Na vez",
+     que sai 12px para fora da foto): a borda esquerda do bilhete nunca passa de 190px */
+  width: clamp(190px, calc(100vw - 380px), 340px);
   background: var(--paper-light);
   box-shadow: var(--drop);
   transform: translateX(-50%) rotate(-.5deg);
@@ -181,7 +183,8 @@
 .tool:disabled { opacity: .45; }
 .tool.on { background: var(--postit); }
 .tool-icon { width: 34px; height: 34px; fill: none; stroke: var(--ink-paper); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-.tool .stencil { font-size: 12px; }
+/* "Desagrupar" é a palavra mais longa: cabe na metade da coluna sem vazar para a ficha do lado (#127) */
+.tool .stencil { font-size: 11px; letter-spacing: -.5px; }
 .tool .typed { font-size: 9px; color: var(--muted-paper); }
 
 
@@ -245,6 +248,9 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
 .end-turn-text { display: flex; flex-direction: column; gap: 2px; text-align: left; }
 .end-turn-kicker { font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: #ffd9cf; }
 .end-turn-label { font-family: var(--stencil); font-weight: 700; font-size: 21px; line-height: 1; text-transform: uppercase; color: var(--paper-light); white-space: nowrap; }
+/* com o "Encerrar turno" (largo, rente ao canto), os botões do lado (Queimar, Abordar, Porta…)
+   sobem juntos para não ficar por baixo dele (#127); `translate` não briga com a inclinação no `transform` */
+.actions:has(> .end-turn) > :not(.end-turn) { translate: 0 -24px; }
 @keyframes end-turn-halo {
   0%, 100% { box-shadow: 3px 5px 0 rgba(0, 0, 0, .45), 0 0 0 0 rgba(247, 227, 106, 0); }
   50% { box-shadow: 3px 5px 0 rgba(0, 0, 0, .45), 0 0 0 7px rgba(247, 227, 106, .55); }
@@ -482,8 +488,32 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
 }
 @media (min-width: 700px) and (min-height: 600px) {
   /* o zoom de 1,25 também alarga o bilhete: descontar para não passar por cima da coluna da esquerda */
-  .goal { width: clamp(190px, calc((100vw - 440px) / 1.25), 340px); }
+  .goal { width: clamp(190px, calc((100vw - 480px) / 1.25), 340px); }
   .corner, .goal, .left, .actions, .telegram, .end-op, .aim-actions { zoom: 1.25; }
+}
+
+/* celular deitado (pouca altura): a ficha do d20 é alta e cobriria a coluna da esquerda (fotos e
+   ferramentas); ela vai para o lado da coluna. Nos modos em que a coluna sai de cena, fica no canto. */
+@media (max-height: 520px) {
+  .game:not(.approach-mode, .door-focus, .chase-mode, .break-in-cine) .checks {
+    left: calc(182px + var(--safe-left));
+    max-width: calc(100% - 196px - var(--safe-left) - var(--safe-right));
+  }
+}
+
+/* celular em pé (até 569px): o bilhete centrado não cabe ao lado da coluna da esquerda (#127).
+   Ele ocupa a faixa de cima, da borda até o menu, e a coluna desce para baixo dele. Na rolagem,
+   o título ("Vez de Helena") ficaria por cima das fotos: a coluna sai de cena, como o bilhete. */
+@media (max-width: 569px) {
+  .goal {
+    left: calc(10px + var(--safe-left));
+    right: calc(64px + var(--safe-right));
+    width: auto;
+    transform: rotate(-.5deg);
+  }
+  .left { top: calc(74px + var(--safe-top)); }
+  .game:has(.goal .boost-tag) .left { top: calc(94px + var(--safe-top)); }
+  .game.rolling .left { visibility: hidden; }
 }
 
 /* ---------- controle (DualShock 4) ---------- */
