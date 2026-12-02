@@ -5,6 +5,7 @@ import {
   HINTS_KEY,
   RunnerCoach,
   markHint,
+  showRows,
   readCurveArrow,
   readHints,
   resetHints,
@@ -29,9 +30,14 @@ describe('RunnerCoach: a primeira vez de cada gesto', () => {
     const coach = new RunnerCoach(new Set());
     const o = ob(20, 'pular');
     coach.onEvent(near(o));
+    // longe: o pulo dali acabaria antes da tora; nada na tela ainda, e o gesto passa
+    expect(coach.timeScale(12, 0.4)).toBe(0.4);
+    expect(coach.view()).toBeNull();
+    expect(coach.teaching).toBe(false);
+    expect(coach.allows('down')).toBe(true);
+    expect(coach.timeScale(20 - showRows('pular'), 0.4)).toBe(0.4);
     expect(coach.view()).toEqual({ kind: 'pular', dir: 'up', teach: true });
     expect(coach.teaching).toBe(true);
-    expect(coach.timeScale(12, 0.4)).toBe(0.4);
     expect(coach.timeScale(20 - COACH_RULES.freezeObstacle, 0.25)).toBe(0);
   });
 
@@ -39,6 +45,7 @@ describe('RunnerCoach: a primeira vez de cada gesto', () => {
     const learned: string[] = [];
     const coach = new RunnerCoach(new Set(), (k) => learned.push(k));
     coach.onEvent(near(ob(20, 'deslizar')));
+    coach.timeScale(20 - showRows('deslizar'), 1);
     expect(coach.allows('up')).toBe(false);
     expect(coach.allows('left')).toBe(false);
     expect(coach.allows('down')).toBe(true);
@@ -53,6 +60,7 @@ describe('RunnerCoach: a primeira vez de cada gesto', () => {
   it('o gesto do garimpeiro não conta', () => {
     const coach = new RunnerCoach(new Set());
     coach.onEvent(near(ob(20, 'pular')));
+    coach.timeScale(19, 1);
     coach.onEvent({ type: 'pulo', who: 'garimpeiro' });
     expect(coach.teaching).toBe(true);
   });
@@ -114,52 +122,33 @@ describe('RunnerCoach na corrida', () => {
     expect(ev.map((e) => e.type)).not.toContain('bateu');
   });
   it.each(['pular', 'deslizar'] as const)(
-    'o gesto feito assim que a seta (%s) aparece fica guardado e passa por cima, sem parar o tempo',
+    'o gesto (%s) feito assim que a seta aparece sai na hora e passa por cima',
     (move) => {
       const coach = new RunnerCoach(new Set());
       const race = new RunnerRace({ obstacles: [ob(20, move)], startAt: 0, length: 100, hexes: 3, rollEnemy: () => 20 });
-      const cmd = move === 'pular' ? 'up' : 'down';
       const ev: RunnerEvent[] = [];
-      let sent = false;
-      let froze = false;
+      let sentAt: number | null = null;
       for (let i = 0; i < 600 && !race.over; i++) {
         const at = race.pose('agente').at;
-        const held = coach.release(at);
-        if (held) (held === 'up' ? race.jump() : race.slide());
-        // longe demais: a seta acabou de aparecer
-        if (coach.teaching && !sent) {
-          sent = true;
-          expect(coach.accept(cmd, at)).toBe('hold');
-          expect(coach.accept(cmd === 'up' ? 'down' : 'up', at)).toBe('drop');
-        }
         const k = coach.timeScale(at, 1);
-        if (k === 0) froze = true;
+        if (coach.view() && sentAt === null) {
+          sentAt = at;
+          expect(coach.allows(move === 'pular' ? 'up' : 'down')).toBe(true);
+          if (move === 'pular') race.jump();
+          else race.slide();
+        }
         for (const e of race.step((1 / 60) * k)) {
           coach.onEvent(e);
           ev.push(e);
         }
         if (race.pose('agente').at > 30) break;
       }
-      expect(sent).toBe(true);
-      expect(froze).toBe(false);
+      expect(sentAt).not.toBeNull();
+      expect(ev[ev.findIndex((e) => e.type === 'pulo' || e.type === 'deslize')]).toBeDefined();
       expect(ev.map((e) => e.type)).not.toContain('bateu');
       expect(ev.some((e) => e.type === 'passou' && e.who === 'agente')).toBe(true);
-      expect(coach.teaching).toBe(false);
     },
   );
-
-  it('sem dica, o gesto passa direto', () => {
-    const coach = new RunnerCoach(new Set(['pular']));
-    coach.onEvent(near(ob(20, 'pular')));
-    expect(coach.accept('up', 9)).toBe('pass');
-    expect(coach.release(30)).toBeNull();
-  });
-
-  it('a curva não guarda o gesto: vira na hora (a janela dela já está aberta)', () => {
-    const coach = new RunnerCoach(new Set());
-    coach.onEvent({ type: 'curva-perto', side: 'direita', at: 50 });
-    expect(coach.accept('right', 43)).toBe('pass');
-  });
 });
 
 describe('dicas aprendidas no navegador', () => {

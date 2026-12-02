@@ -2,8 +2,10 @@
  * Modo Corrida — as dicas de gesto (regras puras, testadas em `runner-coach.spec.ts`).
  *
  * - **Primeira vez de cada gesto** (pular, deslizar, virar na curva): quando o obstáculo (ou a
- *   curva) chega perto, a cena desacelera e uma seta desenhada na tela mostra o arrasto. Pertinho
- *   dele, o tempo **para** até o jogador fazer o gesto certo (o errado é ignorado nessa hora).
+ *   curva) chega perto, a cena desacelera e uma seta desenhada na tela mostra o arrasto. Num
+ *   obstáculo, a seta só aparece quando o gesto feito ali já passa por cima dele (antes, quem
+ *   obedecia à seta na hora pulava cedo e batia). Pertinho dele, o tempo **para** até o jogador
+ *   fazer o gesto certo (o errado é ignorado nessa hora).
  *   Feito o gesto, a dica some, a cena volta e aquele gesto fica marcado como aprendido (no
  *   navegador, `HINTS_KEY`).
  * - **Toda curva** (opção de acessibilidade, `CURVE_ARROW_KEY`, desligada por padrão): uma seta
@@ -105,22 +107,23 @@ interface Lesson {
   dir: HintDir;
   /** Onde o tempo para (fileiras do caminho). */
   freezeAt: number;
-  /**
-   * Obstáculo: a partir de onde o gesto já passa por cima dele (fileiras do caminho). Antes
-   * disso o gesto certo fica guardado (`held`) e sai sozinho ao chegar aqui.
-   */
-  goFrom?: number;
-  held?: boolean;
+  /** Onde a dica aparece (fileiras do caminho): antes disso, nada na tela e o tempo normal. */
+  showFrom: number;
 }
 
-/** Quantas fileiras o pulo (ou o deslize) cobre, na velocidade normal. */
-const gestureRows = (kind: HintKind): number =>
-  RUNNER_RULES.rowsPerSecond * (kind === 'pular' ? RUNNER_RULES.jumpSeconds : RUNNER_RULES.slideSeconds);
+/**
+ * Até quantas fileiras antes do obstáculo a seta aparece: o pulo (ou o deslize) feito ali na hora
+ * ainda está no ar (ou no chão) quando passa por ele, com folga.
+ */
+export const showRows = (move: 'pular' | 'deslizar'): number =>
+  0.8 * RUNNER_RULES.rowsPerSecond * (move === 'pular' ? RUNNER_RULES.jumpSeconds : RUNNER_RULES.slideSeconds);
 
 export class RunnerCoach {
   private lesson: Lesson | null = null;
   /** A curva que vem aí (a seta na borda), até virar ou bater. */
   private curve: HintDir | null = null;
+  /** Onde o agente estava no último `timeScale` (fileiras do caminho). */
+  private at = -Infinity;
 
   constructor(
     private readonly seen: Set<HintKind>,
@@ -131,51 +134,35 @@ export class RunnerCoach {
 
   /** Ensinando agora (a cena desacelera). */
   get teaching(): boolean {
-    return !!this.lesson;
+    return this.showing();
+  }
+
+  /** A dica já está na tela (o agente chegou a `showFrom`). */
+  private showing(): boolean {
+    return !!this.lesson && this.at >= this.lesson.showFrom;
   }
 
   view(): HintView | null {
-    if (this.lesson) return { kind: this.lesson.kind, dir: this.lesson.dir, teach: true };
+    if (this.lesson && this.showing()) return { kind: this.lesson.kind, dir: this.lesson.dir, teach: true };
     if (this.curve && this.curveArrow) return { kind: 'curva', dir: this.curve, teach: false };
     return null;
   }
 
   /**
    * Velocidade do relógio da corrida: a da cena (`sceneRate`, com o slow) e zero quando a dica
-   * espera o gesto, pertinho do obstáculo ou da curva (se o gesto já foi feito, não para).
+   * espera o gesto, pertinho do obstáculo ou da curva. Guarda onde o agente está: a dica de
+   * obstáculo só aparece a partir de `showFrom`.
    */
   timeScale(agentAt: number, sceneRate: number): number {
-    if (this.lesson && !this.lesson.held && agentAt >= this.lesson.freezeAt) return 0;
+    this.at = agentAt;
+    if (!this.showing()) return sceneRate;
+    if (agentAt >= this.lesson!.freezeAt) return 0;
     return sceneRate;
   }
 
   /** O gesto passa para a corrida? Na dica, só o certo. */
   allows(cmd: RunnerCmd): boolean {
-    return !this.lesson || cmd === this.lesson.dir;
-  }
-
-  /**
-   * O gesto do jogador com o agente em `agentAt`: `pass` vai para a corrida; `drop` é ignorado
-   * (o errado, na dica); `hold` é o certo feito cedo demais: a seta aparece longe do obstáculo e
-   * o pulo dali acabaria antes dele. Fica guardado e `release` o solta na hora certa.
-   */
-  accept(cmd: RunnerCmd, agentAt: number): 'pass' | 'hold' | 'drop' {
-    const l = this.lesson;
-    if (!l) return 'pass';
-    if (cmd !== l.dir) return 'drop';
-    if (l.goFrom !== undefined && agentAt < l.goFrom) {
-      l.held = true;
-      return 'hold';
-    }
-    return 'pass';
-  }
-
-  /** O gesto guardado, quando o agente chega aonde ele passa por cima (uma vez só). */
-  release(agentAt: number): RunnerCmd | null {
-    const l = this.lesson;
-    if (!l?.held || l.goFrom === undefined || agentAt < l.goFrom) return null;
-    l.held = false;
-    return l.dir;
+    return !this.showing() || cmd === this.lesson!.dir;
   }
 
   onEvent(ev: RunnerEvent): void {
@@ -187,8 +174,7 @@ export class RunnerCoach {
             kind,
             dir: kind === 'pular' ? 'up' : 'down',
             freezeAt: ev.obstacle.at - COACH_RULES.freezeObstacle,
-            // um pouco antes do fim do gesto, para o obstáculo cair no meio dele
-            goFrom: ev.obstacle.at - gestureRows(kind) * 0.8,
+            showFrom: ev.obstacle.at - showRows(kind),
           };
         }
         break;
@@ -200,6 +186,7 @@ export class RunnerCoach {
             kind: 'curva',
             dir: this.curve,
             freezeAt: ev.at - COACH_RULES.freezeCurve,
+            showFrom: -Infinity,
           };
         }
         break;

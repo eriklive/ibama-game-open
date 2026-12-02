@@ -298,9 +298,6 @@ export class RunnerSession {
         const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
         last = now;
         const coach = this.o.coach;
-        // o gesto da dica feito cedo sai aqui, quando já passa por cima do obstáculo
-        const held = coach?.release(this.race.pose('agente').at);
-        if (held) this.send(held);
         // a dica desacelera a cena (e para o tempo pertinho do obstáculo, até o gesto)
         const k = coach ? coach.timeScale(this.race.pose('agente').at, this.board.timeRate()) : 1;
         this.frozen = k === 0;
@@ -374,13 +371,8 @@ export class RunnerSession {
   /** O jogador: `left`/`right` viram (só perto de uma curva), `up` pula, `down` desliza. */
   input(cmd: 'left' | 'right' | 'up' | 'down'): void {
     if (this.race.over) return;
-    // na dica, só o gesto certo passa (o errado não pode estragar a lição com o tempo parado);
-    // o certo feito cedo demais fica guardado até dar para passar por cima (ver `run`)
-    if (this.o.coach && this.o.coach.accept(cmd, this.race.pose('agente').at) !== 'pass') return;
-    this.send(cmd);
-  }
-
-  private send(cmd: 'left' | 'right' | 'up' | 'down'): void {
+    // na dica, só o gesto certo passa (o errado não pode estragar a lição com o tempo parado)
+    if (this.o.coach && !this.o.coach.allows(cmd)) return;
     if (cmd === 'left') this.race.turn(-1);
     else if (cmd === 'right') this.race.turn(1);
     else if (cmd === 'up') this.race.jump();
