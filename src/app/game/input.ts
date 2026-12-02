@@ -12,8 +12,11 @@
 import { ACTION_BUTTON, PadAction, PadButton, Stick } from './gamepad';
 
 export type InputSource = 'key' | 'pad';
-/** As ações do controle, mais "voltar para quem está na vez" (touchpad/R3). */
-export type InputAction = PadAction | 'recenter';
+/**
+ * As ações do controle, mais "voltar para quem está na vez" (touchpad/R3) e "pausar" (P no
+ * teclado; no controle, o Options pausa a corrida, ver `GameScreen.inputLayers`).
+ */
+export type InputAction = PadAction | 'recenter' | 'pause';
 
 export type InputCmd =
   | {
@@ -32,13 +35,18 @@ const BUTTON_ACTION: Partial<Record<PadButton, InputAction>> = {
   r3: 'recenter',
 };
 
-/** Teclas de ação: Enter/Espaço confirmam, Esc cancela, C dá o gás na perseguição (o □). */
+/**
+ * Teclas de ação: Enter/Espaço confirmam, Esc cancela, C dá o gás na perseguição (o □), P abre
+ * (e fecha) o menu de pausa.
+ */
 export const KEY_ACTIONS: Readonly<Record<string, InputAction>> = {
   Enter: 'confirm',
   ' ': 'confirm',
   Escape: 'cancel',
   c: 'approach',
   C: 'approach',
+  p: 'pause',
+  P: 'pause',
 };
 
 /** Teclas de direção: setas e WASD. */

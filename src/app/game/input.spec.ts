@@ -16,6 +16,11 @@ describe('entrada unificada', () => {
     expect(padCmd('l2')).toBeNull();
   });
 
+  it('teclado: P pausa', () => {
+    expect(keyCmd('p')).toEqual({ type: 'press', action: 'pause', from: 'key' });
+    expect(keyCmd('P')).toMatchObject({ action: 'pause' });
+  });
+
   it('teclado: Enter e Espaço confirmam, Esc cancela, C é o □', () => {
     expect(keyCmd('Enter')).toEqual({ type: 'press', action: 'confirm', from: 'key' });
     expect(keyCmd(' ')).toMatchObject({ action: 'confirm' });

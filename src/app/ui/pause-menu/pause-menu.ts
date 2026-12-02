@@ -62,7 +62,8 @@ export type RenderStats = ReturnType<HexBoard['renderStats']>;
  * Ações destrutivas pedem um segundo toque (o "armado" fica aqui dentro).
  *
  * Entrada: o menu é o escopo mais alto (`overlay`) enquanto está aberto. ○/Esc volta um nível
- * (na raiz, fecha); ✕ aperta o item em foco; cima/baixo andam pela lista.
+ * (na raiz, fecha); P fecha de qualquer página; ✕ aperta o item em foco; cima/baixo andam pela
+ * lista.
  */
 @Component({
   selector: 'app-pause-menu',
@@ -141,6 +142,7 @@ export class PauseMenu {
       level: 'overlay',
       handle: (cmd) => {
         if (pressed(cmd, 'cancel')) this.back();
+        else if (pressed(cmd, 'pause')) this.resume.emit();
         else if (pressed(cmd, 'confirm')) this.press();
         else if (cmd.type === 'dir' && cmd.y) this.stepFocus(cmd.y < 0 ? -1 : 1);
         else return false;

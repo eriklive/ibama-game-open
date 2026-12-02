@@ -533,6 +533,8 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
    (`--door-w`: o espaço que as fichas ocupam, medido por elas mesmas; ver `onSheetSpace`) */
 .game.rolling .goal { visibility: hidden; }
 .game:is(.door-focus, .chase-mode) :is(.corner, .goal, .left, .actions, .end-op) { opacity: 0; pointer-events: none; }
+/* Modo Corrida: o menu fica, para pausar a fuga (o relógio da corrida para com ele aberto) */
+.game.chase-mode.runner-run .corner { opacity: 1; pointer-events: auto; }
 .game.door-focus .telegram {
   left: calc((100% - var(--door-w)) / 2);
   max-width: min(260px, calc(100% - var(--door-w) - 28px - var(--safe-left)));

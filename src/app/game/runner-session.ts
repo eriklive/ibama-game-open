@@ -9,6 +9,7 @@
  *    (`entra`). Atrás da onda, corrida; à frente, ainda o tático. Pronto: o tático dorme.
  * 2. **Corrida** (`run`): o relógio anda, o jogador vira nas curvas, pula e desliza (teclado,
  *    toque ou controle) e o garimpeiro se vira sozinho. Os dois correm sempre no meio da pista.
+ *    Com `paused` (menu de pausa aberto), o relógio para.
  * 3. **Volta** (`tacticalResult` e `leave`): onde cada um parou na corrida vira um hexágono da pista
  *    tática (`tacticalIndex`); a onda volta, de longe até os pés, e o mapa de corrida some.
  */
@@ -82,6 +83,8 @@ export interface RunnerSessionOptions {
   /** Corrida (gás) do agente: multiplica a velocidade. */
   boost: () => number;
   alive: () => boolean;
+  /** Pausada (menu aberto, página fora de vista): o relógio da corrida para e as pernas também. */
+  paused?: () => boolean;
   /** Sem animação de virada (o sistema pede menos movimento). */
   instant: boolean;
   rollEnemy: () => number;
@@ -297,6 +300,13 @@ export class RunnerSession {
         if (!this.o.alive() || this.disposed) return done(null);
         const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
         last = now;
+        if (this.o.paused?.()) {
+          // pausada: ninguém anda; na volta, a corrida segue de onde parou
+          this.frozen = true;
+          this.pose();
+          requestAnimationFrame(frame);
+          return;
+        }
         const coach = this.o.coach;
         // a dica desacelera a cena (e para o tempo pertinho do obstáculo, até o gesto)
         const k = coach ? coach.timeScale(this.race.pose('agente').at, this.board.timeRate()) : 1;
@@ -370,7 +380,7 @@ export class RunnerSession {
 
   /** O jogador: `left`/`right` viram (só perto de uma curva), `up` pula, `down` desliza. */
   input(cmd: 'left' | 'right' | 'up' | 'down'): void {
-    if (this.race.over) return;
+    if (this.race.over || this.o.paused?.()) return;
     // na dica, só o gesto certo passa (o errado não pode estragar a lição com o tempo parado)
     if (this.o.coach && !this.o.coach.allows(cmd)) return;
     if (cmd === 'left') this.race.turn(-1);

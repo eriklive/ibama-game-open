@@ -79,6 +79,7 @@ import { PadAction, PadState, Stick, deadzone, glyphFor, neighborToward } from '
 import { GamepadService } from '../../game/gamepad.service';
 import { InputAction, InputCmd, nativeConfirm, pressed, sideways, upDown } from '../../game/input';
 import { inputScope } from '../../game/input.service';
+import { onPageFocus } from '../../game/page-focus';
 import { MainButton } from '../../ui/main-button';
 import { D4 } from '../../ui/dice/d4';
 import { TalkButton } from '../../ui/interrogation/talk-button';
@@ -408,6 +409,14 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.menuOpen.update((v) => !v);
   }
 
+  /**
+   * Saiu da aba ou do app (ver `game/page-focus.ts`): a partida pausa no menu. Na abertura, na
+   * lousa e no relatório não há o que pausar.
+   */
+  private pauseOnLeave(): void {
+    if (!this.intro() && !this.lesson() && !this.debrief()) this.menuOpen.set(true);
+  }
+
   protected closeMenu(): void {
     this.menuOpen.set(false);
   }
@@ -430,6 +439,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       handle: (cmd) => this.handleInput(cmd),
       frame: (dt, state) => this.padFrame(dt, state),
     });
+    onPageFocus({ hidden: () => this.pauseOnLeave() });
     // resultado na tela: o foco vai para "Confirmar" (Enter/Espaço fecham)
     effect(() => this.rollConfirmBtn()?.nativeElement.focus({ preventScroll: true }));
     // zoom num móvel: o foco vai para "Fechar" (Esc também fecha)
@@ -1968,6 +1978,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       profile: this.renderSettings.profile(),
       boost,
       alive,
+      paused: () => this.menuOpen(),
       instant: reducedMotion(),
       rollEnemy: () => rollDie(CHASE_RULES.die),
       onEvent: (ev) => this.runnerEvent(ev, who, enemy.name),
@@ -4407,6 +4418,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         else if (vert) runner.input(vert < 0 ? 'up' : 'down');
         else if (pressed(cmd, 'confirm')) runner.input('up');
         else if (pressed(cmd, 'cancel')) runner.input('down');
+        // Options pausa a corrida (o menu de pausa para o relógio, ver `RunnerSession`)
+        else if (pressed(cmd, 'help')) this.menuOpen.set(true);
         else return false;
         return true;
       },
@@ -4508,6 +4521,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   /** Passa o comando pelas camadas. Devolve se alguém usou. */
   private handleInput(cmd: InputCmd): boolean {
+    // P abre o menu de pausa em qualquer modo (na corrida, o relógio para)
+    if (pressed(cmd, 'pause')) {
+      this.toggleMenu();
+      return true;
+    }
     const native = nativeConfirm(cmd);
     for (const layer of this.inputLayers) {
       if (!layer.active()) continue;
@@ -4581,6 +4599,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         return true;
       case 'help':
         this.padHelp.update((v) => !v);
+        return true;
+      case 'pause':
+        // já tratado em `handleInput`, antes das camadas
         return true;
     }
   }
