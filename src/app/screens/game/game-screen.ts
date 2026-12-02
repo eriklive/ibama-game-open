@@ -97,7 +97,7 @@ import {
   stationary,
   visionHexes,
 } from '../../game/enemies';
-import { HiddenItem, SEARCH_RULES, beats, canReach, needsNoticeRoll } from '../../game/search';
+import { HiddenItem, HiddenSpot, SEARCH_RULES, beats, canReach, hiddenSpots, needsNoticeRoll } from '../../game/search';
 import {
   BREAK_IN_RULES,
   BreakInRoll,
@@ -160,7 +160,7 @@ import { AIM_PATTERN, APPROACH_PATTERN, Haptics, ROLL_PATTERN, SETTLE_PATTERN } 
 import { waveArrival, waveDuration } from '../../game/approach-fx';
 import { ApproachTablet, TabletReport } from '../../ui/approach-tablet/approach-tablet';
 import { HexCoord, hexDistance, hexKey, hexToWorld, hexesInRange, pathTo, reachableHexes, rectArea, sameHex } from '../../game/hex';
-import { CHARACTERS, Character, GameMap, HexRect, MOVE_DICE, blockedHexes, findMap, lowCoverHexes, playArea } from '../../game/maps';
+import { CHARACTERS, Character, GameMap, HexRect, MOVE_DICE, blockedHexes, findMap, inStructure, lowCoverHexes, playArea } from '../../game/maps';
 import { RosterService } from '../../game/roster.service';
 import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState, restoreCore } from '../../game/save-game';
 import { TestCase, findTestCase } from '../../game/test-cases';
@@ -702,14 +702,12 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private readonly noticeRolledIds = computed(() => this.core().noticeRolled);
   private readonly noticeRolled = computed<ReadonlySet<string>>(() => new Set(this.noticeRolledIds()));
 
-  /** Esconderijo percebido, ainda não achado, cujo móvel está colado no agente da vez. */
+  /** Esconderijo ainda não achado cujo móvel está colado no agente da vez (percebido ou não). */
   protected readonly inspectable = computed<HiddenItem | null>(() => {
     if (this.phase() !== 'moving-choice' || this.viewingOther() || this.prop()) return null;
     const from = this.positions().get(this.active().id);
     if (!from) return null;
-    const noticed = this.noticed();
-    const found = this.found();
-    return (this.map?.hidden ?? []).find((h) => noticed.has(h.id) && !found.has(h.id) && canReach(from, h.spot)) ?? null;
+    return this.spotTargets().find((s) => canReach(from, s.item.spot))?.item ?? null;
   });
 
   // ---------- interrogatório ----------
@@ -2352,7 +2350,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       };
     }
     if (id.startsWith(SPOT_TARGET)) {
-      const item = this.spotTargets().find((h) => SPOT_TARGET + h.id === id);
+      const item = this.spotTargets().find((h) => SPOT_TARGET + h.item.id === id)?.item;
       if (!item) return null;
       return {
         id,
@@ -2510,25 +2508,37 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     return this.tapTargetOf(aim.id);
   });
 
-  /** Móveis de esconderijos percebidos e ainda não achados: tocar neles aproxima a câmera (ver `openProp`). */
-  private readonly spotTargets = computed<HiddenItem[]>(() => {
-    const noticed = this.noticed();
-    const found = this.found();
-    return (this.map?.hidden ?? []).filter((h) => noticed.has(h.id) && !found.has(h.id));
+  /**
+   * Móveis de esconderijos ainda não achados: tocar neles aproxima a câmera (ver `openProp`). A
+   * percepção só acende a aura (`hiddenSpots`); o que está no quarto com névoa, de porta
+   * fechada, fica de fora até a porta abrir.
+   */
+  private readonly spotTargets = computed<HiddenSpot<HiddenItem>[]>(() => {
+    const doors = this.doors();
+    const fogs = (this.map?.structures ?? []).flatMap((st) => st.fog ?? []);
+    const closed = (h: HexCoord): boolean => {
+      const d = doors.get(hexKey(h));
+      return !!d && !isOpen(d);
+    };
+    const veiled = (h: HiddenItem): boolean => fogs.some((f) => inStructure(h.spot, f.room) && closed(f.door));
+    return hiddenSpots(this.map?.hidden ?? [], this.noticed(), this.found(), veiled);
   });
 
   /**
    * Tudo o que se toca direto no tabuleiro, com o contorno pulsante (ver `HexBoard.setTargetOutlines`):
    * os queimáveis ainda inteiros, as portas fechadas, o quadro de chaves (percebido, enquanto a
-   * chave estiver lá) e os móveis dos esconderijos percebidos e ainda não achados. Os NPCs rendidos vão à parte (`setNpcTargets`).
+   * chave estiver lá) e os móveis dos esconderijos ainda não achados (esses tocáveis sempre, com o
+   * contorno só se alguém reparou: `glow`). Os NPCs rendidos vão à parte (`setNpcTargets`).
    */
-  protected readonly tapTargetList = computed<{ id: string; hexes: HexCoord[] }[]>(() => {
+  protected readonly tapTargetList = computed<{ id: string; hexes: HexCoord[]; glow?: boolean }[]>(() => {
     const burned = this.burned();
-    const list = (this.map?.burnables ?? []).filter((b) => !burned.has(b.id)).map((b) => ({ id: b.id, hexes: [...b.hexes] }));
+    const list: { id: string; hexes: HexCoord[]; glow?: boolean }[] = (this.map?.burnables ?? [])
+      .filter((b) => !burned.has(b.id))
+      .map((b) => ({ id: b.id, hexes: [...b.hexes] }));
     for (const [key, d] of this.doors()) if (!isOpen(d)) list.push({ id: DOOR_TARGET + key, hexes: [d.hex] });
     const panel = this.map?.keyPanel;
     if (panel && this.panelNoticed()) list.push({ id: KEY_TARGET, hexes: [panel.spot] });
-    for (const h of this.spotTargets()) list.push({ id: SPOT_TARGET + h.id, hexes: [h.spot] });
+    for (const { item, aura } of this.spotTargets()) list.push({ id: SPOT_TARGET + item.id, hexes: [item.spot], glow: aura });
     return list;
   });
 
@@ -2714,8 +2724,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /**
    * Percepção passiva: quem acabou de andar pelo cômodo de um móvel com algo escondido (o
    * armário do caseiro, o fundo do hangar com o quadro de chaves) e ainda não tinha rolado ali
-   * rola 1d20. Passando, repara no móvel: ele ganha o contorno pulsante e passa a abrir o zoom.
-   * Falhando, nada se destaca. Devolve `false` se a partida foi recomeçada no meio.
+   * rola 1d20. Passando, repara no móvel: ele ganha o contorno pulsante (o quadro de chaves
+   * passa a abrir o zoom). Falhando, nada se destaca, mas o móvel de um esconderijo continua
+   * tocável. Devolve `false` se a partida foi recomeçada no meio.
    */
   private async perceive(paths: ReadonlyMap<string, HexCoord[]>): Promise<boolean> {
     for (const spot of this.perceivable()) {
@@ -2748,7 +2759,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * Toque no quadro de chaves (`keys`) ou no móvel de um esconderijo, já percebido: a câmera
+   * Toque no quadro de chaves (`keys`, já percebido) ou no móvel de um esconderijo: a câmera
    * fica de frente para ele (`HexBoard.propCloseUp`), a HUD some e a peça (a chave do avião, a
    * arma) aparece destacada; tocar nela pega (`tapProp`). Não gasta movimento.
    */
@@ -2760,7 +2771,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const keys = target === 'keys';
     const spot = keys
       ? this.nearPanel()?.spot
-      : this.noticed().has(target.id) && canReach(from, target.spot) && !this.found().has(target.id) ? target.spot : null;
+      : canReach(from, target.spot) && !this.found().has(target.id) ? target.spot : null;
     if (!spot) return;
     this.closeApproach();
     this.closeGrouping();
@@ -2776,7 +2787,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       return;
     }
     this.sound.play('ui.confirmar');
-    this.board.setPropHighlight(spot, true);
+    // a peça só brilha se alguém reparou (a percepção acende o destaque; falhando, pega-se do mesmo jeito)
+    this.board.setPropHighlight(spot, this.noticed().has(keys ? KEY_PANEL_ID : target.id));
     this.prop.set({
       kind: keys ? 'keys' : 'cache',
       hidden: keys ? undefined : target,

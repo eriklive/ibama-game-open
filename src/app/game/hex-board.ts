@@ -3537,15 +3537,16 @@ export class HexBoard {
    * chaves, o móvel com algo percebido): cada peça do modelo ganha uma cópia na camada do
    * contorno, e a silhueta delas ganha um contorno de desenho animado que respira (ver
    * `TargetOutline`). Tocar no modelo chama `onTargetTap`. Alvos que pegam fogo perdem o
-   * contorno (ver `ignite`).
+   * contorno (ver `ignite`). Com `glow: false` (o móvel de um esconderijo em que ninguém reparou)
+   * o alvo continua tocável, só sem o contorno.
    */
-  setTargetOutlines(targets: readonly { id: string; hexes: readonly HexCoord[] }[]): void {
+  setTargetOutlines(targets: readonly { id: string; hexes: readonly HexCoord[]; glow?: boolean }[]): void {
     for (const id of [...this.outlined.keys()]) if (!id.startsWith(NPC_TARGET)) this.dropOutline(id);
     for (const t of targets) {
       const models = [...this.modelsOn(t.hexes)];
       if (!models.length) continue;
       const hulls: THREE.Mesh[] = [];
-      for (const model of models) {
+      for (const model of t.glow === false ? [] : models) {
         model.updateWorldMatrix(true, true);
         const meshes: THREE.Mesh[] = [];
         model.traverse((o) => {
