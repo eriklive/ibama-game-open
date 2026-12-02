@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HexCoord, hexKey } from './hex';
-import { wallFloorShape } from './house-plan';
+import { wallFloor, wallFloorShape } from './house-plan';
 import { MAPS, structureRect } from './maps';
 
 const map = MAPS.find((m) => m.id === 'aeroporto')!;
@@ -51,5 +51,40 @@ describe('piso dos hexágonos de parede da casa (paredes retas)', () => {
       expect(walls.has(hexKey(a)) && walls.has(hexKey(b))).toBe(true);
       expect(a.col === b.col || a.row === b.row).toBe(true);
     }
+  });
+});
+
+describe('piso meio a meio das estruturas (casa e hangar, a mesma regra)', () => {
+  const hangar = structureRect(map, 'hangar')!;
+  const groundAt = (hex: HexCoord) => map.ground?.get(hexKey(hex));
+  const doors = new Set((map.doors ?? []).map(hexKey));
+  const plan = (hex: HexCoord, r = rect) => wallFloor(hex, r, { groundAt, door: doors.has(hexKey(hex)) });
+
+  it('casa: parede lateral com grama por baixo e o piso de dentro por cima', () => {
+    const p = plan(h(41, 28));
+    expect(p.ground).toBe('grass');
+    expect(p.inner.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('hangar: as paredes também ficam meio a meio, com o chão de fora por baixo', () => {
+    // lateral oeste (coluna 11) e leste (32): o mesmo recorte de meio hexágono da casa
+    expect(wallFloorShape(h(11, 10), hangar).fraction).toBeCloseTo(0.5, 5);
+    expect(wallFloorShape(h(32, 10), hangar).fraction).toBeCloseTo(0.5, 5);
+    for (const wall of [h(11, 10), h(32, 10), h(20, 4), h(30, 18)]) {
+      expect(walls.has(hexKey(wall))).toBe(true);
+      const p = plan(wall, hangar);
+      expect(p.ground).not.toBe('floor');
+      expect(p.inner.length).toBeGreaterThanOrEqual(3);
+    }
+    // o hangar fica na mata: por fora, grama
+    expect(plan(h(11, 10), hangar).ground).toBe('grass');
+  });
+
+  it('portas e divisórias ficam inteiras de piso; o chão de fora nunca é piso', () => {
+    expect(plan(h(29, 29))).toEqual({ ground: 'floor', inner: [] });
+    expect(plan(h(14, 4), hangar)).toEqual({ ground: 'floor', inner: [] });
+    expect(plan(h(35, 28))).toEqual({ ground: 'floor', inner: [] });
+    // sem mapa de chão: grama
+    expect(wallFloor(h(41, 28), rect).ground).toBe('grass');
   });
 });

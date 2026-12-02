@@ -25,7 +25,7 @@ export type StructureKind = 'hangar' | 'house';
  * Estrutura coberta sobre um retângulo de hexágonos (colunas e fileiras, inclusive).
  * `hangar`: paredes de chapa reta e telhado em arco. `house`: paredes de tábua e telhado de
  * duas águas; paredes de dentro (divisórias) são colunas inteiras de `#` dentro do retângulo.
- * O piso dos hexágonos de parede da casa fica dividido pela parede (ver `wallFloorShape`).
+ * O piso dos hexágonos de parede (casa ou hangar) fica dividido pela parede (ver `wallFloor`).
  */
 export interface Structure {
   kind: StructureKind;

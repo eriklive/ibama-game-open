@@ -496,7 +496,7 @@ const WINDOW_TOP = 2.0 * METER;
  * Casa de tábuas sobre os hexágonos de parede do retângulo `cols` × `rows`: paredes retas
  * (como as do hangar) no perímetro e nas divisórias (colunas de parede dentro do retângulo),
  * interrompidas onde não há parede — as portas. O piso dos hexágonos que a parede corta fica
- * dividido entre o de dentro e o de fora (ver `wallFloorShape`). `windows` abre janelas
+ * dividido entre o de dentro e o de fora (ver `wallFloor`, o mesmo do hangar). `windows` abre janelas
  * (batente, peitoril e as duas folhas de tábua abertas para dentro). O telhado de duas águas, de chapa enferrujada, vem num grupo com nome
  * (`HOUSE_ROOF`).
  */
