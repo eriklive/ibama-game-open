@@ -10,7 +10,7 @@
  *   piscando na borda da tela, do lado da curva, até virar.
  */
 import type { Side } from './runner-path';
-import type { RunnerEvent } from './runner';
+import { RUNNER_RULES, type RunnerEvent } from './runner';
 
 export type HintKind = 'pular' | 'deslizar' | 'curva';
 export type HintDir = 'up' | 'down' | 'left' | 'right';
@@ -105,7 +105,17 @@ interface Lesson {
   dir: HintDir;
   /** Onde o tempo para (fileiras do caminho). */
   freezeAt: number;
+  /**
+   * Obstáculo: a partir de onde o gesto já passa por cima dele (fileiras do caminho). Antes
+   * disso o gesto certo fica guardado (`held`) e sai sozinho ao chegar aqui.
+   */
+  goFrom?: number;
+  held?: boolean;
 }
+
+/** Quantas fileiras o pulo (ou o deslize) cobre, na velocidade normal. */
+const gestureRows = (kind: HintKind): number =>
+  RUNNER_RULES.rowsPerSecond * (kind === 'pular' ? RUNNER_RULES.jumpSeconds : RUNNER_RULES.slideSeconds);
 
 export class RunnerCoach {
   private lesson: Lesson | null = null;
@@ -132,16 +142,40 @@ export class RunnerCoach {
 
   /**
    * Velocidade do relógio da corrida: a da cena (`sceneRate`, com o slow) e zero quando a dica
-   * espera o gesto, pertinho do obstáculo ou da curva.
+   * espera o gesto, pertinho do obstáculo ou da curva (se o gesto já foi feito, não para).
    */
   timeScale(agentAt: number, sceneRate: number): number {
-    if (this.lesson && agentAt >= this.lesson.freezeAt) return 0;
+    if (this.lesson && !this.lesson.held && agentAt >= this.lesson.freezeAt) return 0;
     return sceneRate;
   }
 
   /** O gesto passa para a corrida? Na dica, só o certo. */
   allows(cmd: RunnerCmd): boolean {
     return !this.lesson || cmd === this.lesson.dir;
+  }
+
+  /**
+   * O gesto do jogador com o agente em `agentAt`: `pass` vai para a corrida; `drop` é ignorado
+   * (o errado, na dica); `hold` é o certo feito cedo demais: a seta aparece longe do obstáculo e
+   * o pulo dali acabaria antes dele. Fica guardado e `release` o solta na hora certa.
+   */
+  accept(cmd: RunnerCmd, agentAt: number): 'pass' | 'hold' | 'drop' {
+    const l = this.lesson;
+    if (!l) return 'pass';
+    if (cmd !== l.dir) return 'drop';
+    if (l.goFrom !== undefined && agentAt < l.goFrom) {
+      l.held = true;
+      return 'hold';
+    }
+    return 'pass';
+  }
+
+  /** O gesto guardado, quando o agente chega aonde ele passa por cima (uma vez só). */
+  release(agentAt: number): RunnerCmd | null {
+    const l = this.lesson;
+    if (!l?.held || l.goFrom === undefined || agentAt < l.goFrom) return null;
+    l.held = false;
+    return l.dir;
   }
 
   onEvent(ev: RunnerEvent): void {
@@ -153,6 +187,8 @@ export class RunnerCoach {
             kind,
             dir: kind === 'pular' ? 'up' : 'down',
             freezeAt: ev.obstacle.at - COACH_RULES.freezeObstacle,
+            // um pouco antes do fim do gesto, para o obstáculo cair no meio dele
+            goFrom: ev.obstacle.at - gestureRows(kind) * 0.8,
           };
         }
         break;

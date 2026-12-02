@@ -113,6 +113,53 @@ describe('RunnerCoach na corrida', () => {
     expect(ev.some((e) => e.type === 'passou' && e.who === 'agente')).toBe(true);
     expect(ev.map((e) => e.type)).not.toContain('bateu');
   });
+  it.each(['pular', 'deslizar'] as const)(
+    'o gesto feito assim que a seta (%s) aparece fica guardado e passa por cima, sem parar o tempo',
+    (move) => {
+      const coach = new RunnerCoach(new Set());
+      const race = new RunnerRace({ obstacles: [ob(20, move)], startAt: 0, length: 100, hexes: 3, rollEnemy: () => 20 });
+      const cmd = move === 'pular' ? 'up' : 'down';
+      const ev: RunnerEvent[] = [];
+      let sent = false;
+      let froze = false;
+      for (let i = 0; i < 600 && !race.over; i++) {
+        const at = race.pose('agente').at;
+        const held = coach.release(at);
+        if (held) (held === 'up' ? race.jump() : race.slide());
+        // longe demais: a seta acabou de aparecer
+        if (coach.teaching && !sent) {
+          sent = true;
+          expect(coach.accept(cmd, at)).toBe('hold');
+          expect(coach.accept(cmd === 'up' ? 'down' : 'up', at)).toBe('drop');
+        }
+        const k = coach.timeScale(at, 1);
+        if (k === 0) froze = true;
+        for (const e of race.step((1 / 60) * k)) {
+          coach.onEvent(e);
+          ev.push(e);
+        }
+        if (race.pose('agente').at > 30) break;
+      }
+      expect(sent).toBe(true);
+      expect(froze).toBe(false);
+      expect(ev.map((e) => e.type)).not.toContain('bateu');
+      expect(ev.some((e) => e.type === 'passou' && e.who === 'agente')).toBe(true);
+      expect(coach.teaching).toBe(false);
+    },
+  );
+
+  it('sem dica, o gesto passa direto', () => {
+    const coach = new RunnerCoach(new Set(['pular']));
+    coach.onEvent(near(ob(20, 'pular')));
+    expect(coach.accept('up', 9)).toBe('pass');
+    expect(coach.release(30)).toBeNull();
+  });
+
+  it('a curva não guarda o gesto: vira na hora (a janela dela já está aberta)', () => {
+    const coach = new RunnerCoach(new Set());
+    coach.onEvent({ type: 'curva-perto', side: 'direita', at: 50 });
+    expect(coach.accept('right', 43)).toBe('pass');
+  });
 });
 
 describe('dicas aprendidas no navegador', () => {
