@@ -97,7 +97,7 @@ import {
   stationary,
   visionHexes,
 } from '../../game/enemies';
-import { HiddenItem, HiddenSpot, SEARCH_RULES, beats, canReach, hiddenSpots, needsNoticeRoll } from '../../game/search';
+import { HiddenItem, HiddenSpot, SEARCH_RULES, beats, canReach, hiddenSpots, needsNoticeRoll, veiledByFog } from '../../game/search';
 import {
   BREAK_IN_RULES,
   BreakInRoll,
@@ -160,7 +160,7 @@ import { AIM_PATTERN, APPROACH_PATTERN, Haptics, ROLL_PATTERN, SETTLE_PATTERN } 
 import { waveArrival, waveDuration } from '../../game/approach-fx';
 import { ApproachTablet, TabletReport } from '../../ui/approach-tablet/approach-tablet';
 import { HexCoord, hexDistance, hexKey, hexToWorld, hexesInRange, pathTo, reachableHexes, rectArea, sameHex } from '../../game/hex';
-import { CHARACTERS, Character, GameMap, HexRect, MOVE_DICE, blockedHexes, findMap, inStructure, lowCoverHexes, playArea } from '../../game/maps';
+import { CHARACTERS, Character, GameMap, HexRect, MOVE_DICE, blockedHexes, findMap, lowCoverHexes, playArea } from '../../game/maps';
 import { RosterService } from '../../game/roster.service';
 import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState, restoreCore } from '../../game/save-game';
 import { TestCase, findTestCase } from '../../game/test-cases';
@@ -2511,7 +2511,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /**
    * Móveis de esconderijos ainda não achados: tocar neles aproxima a câmera (ver `openProp`). A
    * percepção só acende a aura (`hiddenSpots`); o que está no quarto com névoa, de porta
-   * fechada, fica de fora até a porta abrir.
+   * fechada e sem ninguém dentro, fica de fora até alguém o ver (`veiledByFog`).
    */
   private readonly spotTargets = computed<HiddenSpot<HiddenItem>[]>(() => {
     const doors = this.doors();
@@ -2520,7 +2520,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       const d = doors.get(hexKey(h));
       return !!d && !isOpen(d);
     };
-    const veiled = (h: HiddenItem): boolean => fogs.some((f) => inStructure(h.spot, f.room) && closed(f.door));
+    const agents = [...this.positions().values()];
+    const veiled = (h: HiddenItem): boolean => veiledByFog(h.spot, fogs, closed, agents);
     return hiddenSpots(this.map?.hidden ?? [], this.noticed(), this.found(), veiled);
   });
 

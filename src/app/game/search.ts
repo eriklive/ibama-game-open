@@ -93,3 +93,17 @@ export function hiddenSpots<T extends { id: string }>(
 ): HiddenSpot<T>[] {
   return items.filter((h) => !found.has(h.id) && !veiled(h)).map((item) => ({ item, aura: noticed.has(item.id) }));
 }
+
+/**
+ * O móvel em `spot` ainda está escondido pela névoa de um cômodo (ver `GameMap.structures[].fog`):
+ * a porta do cômodo está fechada e nenhum agente está lá dentro (quem começa ou entra no cômodo
+ * já o vê, como no tabuleiro).
+ */
+export function veiledByFog(
+  spot: HexCoord,
+  fogs: readonly { room: HexRect; door: HexCoord }[],
+  doorClosed: (door: HexCoord) => boolean,
+  agents: readonly HexCoord[],
+): boolean {
+  return fogs.some((f) => inStructure(spot, f.room) && doorClosed(f.door) && !agents.some((a) => inStructure(a, f.room)));
+}
