@@ -80,6 +80,13 @@ export const rnd = (a: number, b: number): number => a + Math.random() * (b - a)
 export const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
 const G = (v: number) => Math.max(v, 0.0002);
 
+/**
+ * O contexto está parado e precisa de `resume()`: `suspended` (ainda sem toque, ou dormindo com a
+ * página fora de vista) ou `interrupted` (Safari no iPhone, ao trocar de aba ou de app, ou numa
+ * ligação). Sem tratar o `interrupted`, o som não voltava mais (issue #140).
+ */
+export const needsResume = (state: string | undefined): boolean => state === 'suspended' || state === 'interrupted';
+
 type AudioContextCtor = new () => AudioContext;
 const contextCtor = (): AudioContextCtor | undefined =>
   typeof window === 'undefined'
@@ -112,8 +119,13 @@ export class AudioEngine {
         return false;
       }
     }
-    if (this.ctx!.state === 'suspended') void this.ctx!.resume().catch(() => undefined);
+    if (needsResume(this.ctx!.state)) void this.ctx!.resume().catch(() => undefined);
     return true;
+  }
+
+  /** Põe o contexto para dormir (a página saiu de vista); `start` acorda. */
+  suspend(): void {
+    if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => undefined);
   }
 
   get running(): boolean {

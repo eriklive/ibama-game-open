@@ -138,7 +138,7 @@ export const TEST_CASES: readonly TestCase[] = [
   {
     id: 'armario-caseiro',
     name: 'Armário do caseiro',
-    hint: 'A equipe no quarto de trás da casa, com o Caseiro Jô rendido. Ande pelo quarto: cada um rola percepção uma vez e, passando, o armário ganha o contorno. Toque nele para olhar de perto e na arma para apreender.',
+    hint: 'A equipe no quarto de trás da casa, com o Caseiro Jô rendido. Ande pelo quarto: cada um rola percepção uma vez e, passando, o armário ganha o contorno (falhando, fica sem contorno, mas ainda dá para tocar nele). Toque nele para olhar de perto e na arma para apreender.',
     mapId: 'aeroporto',
     active: 'iara',
     agents: { iara: { col: 37, row: 29 }, helena: { col: 37, row: 28 }, davi: { col: 37, row: 30 } },

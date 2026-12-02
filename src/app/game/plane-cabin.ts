@@ -11,8 +11,12 @@ import { PlaneState, lookInside } from './plane';
  *   e se pegam (vão para os achados da equipe, como a arma do armário) e somem da cabine;
  * - o fundo da fuselagem vazio: tiraram tudo para levar combustível.
  *
- * - a câmera entra perto do painel; o fundo só aparece **deslizando** a vista (arrasto, rodinha,
- *   setas ou direcional);
+ * - a câmera fica parada num eixo (polar), logo depois da porta, e **gira** entre o painel e
+ *   o fundo (`CabinOrbit`): entra olhando o painel; o fundo só aparece deslizando a vista (arrasto,
+ *   rodinha, setas ou direcional), que vira a câmera para o lado da rolagem (issue #139);
+ * - o GPS tem uma luzinha branca piscando no canto de cima e o rádio (um walkie-talkie preso no
+ *   teto) uma vermelha (`cabinBlink`): bem sutis, só para quem falhou na percepção ver que tem
+ *   algo ali;
  * - ao chegar na porta, quem entra rola **percepção** (uma vez por agente, `CABIN_NOTICE_ID`):
  *   passando, o GPS e o rádio aparecem destacados; falhando, continuam tocáveis, sem destaque. A
  *   ficha nunca conta o que tem lá dentro.
@@ -172,4 +176,88 @@ export function planeDoorSpot(hexes: readonly HexCoord[], blocked: ReadonlySet<s
     }
   }
   return best?.h ?? null;
+}
+
+// ---------- vista de dentro (issue #139) ----------
+
+/**
+ * A câmera de dentro do avião fica parada num ponto (o eixo, logo depois da porta) e só gira
+ * em volta dele, no chão: `front` é o ângulo que olha o painel (onde ela entra, `t = 0`) e `back`
+ * o que olha o fundo (`t = 1`). Ângulos em radianos no plano XZ do mundo, com a direção
+ * `(cos a, sin a)`: aumentar o ângulo vira a câmera para a **direita** da tela.
+ */
+export interface CabinOrbit {
+  front: number;
+  back: number;
+  /**
+   * Inclinação nas duas pontas (radianos, positivo olha para baixo): reto para o painel (o GPS
+   * embaixo, o rádio no teto em cima), para baixo no fundo (o piso vazio, as manchas). Opcional.
+   */
+  frontPitch?: number;
+  backPitch?: number;
+}
+
+/** Leva um ângulo para (−π, π]. */
+function wrapAngle(a: number): number {
+  const w = a - 2 * Math.PI * Math.floor((a + Math.PI) / (2 * Math.PI));
+  return w === -Math.PI ? Math.PI : w;
+}
+
+/** Quanto a câmera gira do painel ao fundo, pelo lado mais curto (com sinal). */
+export const cabinSpan = (o: CabinOrbit): number => wrapAngle(o.back - o.front);
+
+/** Ângulo da câmera no ponto `t` (0: painel, 1: fundo) do giro. */
+export const cabinYaw = (o: CabinOrbit, t: number): number => o.front + cabinSpan(o) * Math.min(1, Math.max(0, t));
+
+/** Inclinação da câmera no ponto `t` do giro (vai de uma ponta à outra junto com o ângulo). */
+export function cabinPitch(o: CabinOrbit, t: number): number {
+  const k = Math.min(1, Math.max(0, t));
+  const a = o.frontPitch ?? 0;
+  return a + ((o.backPitch ?? a) - a) * k;
+}
+
+/**
+ * Arrasto de `dx` px numa tela de `width` px com abertura horizontal `hfov` (radianos): o
+ * conteúdo acompanha o dedo, como uma rolagem (arrastar para a esquerda vira a câmera para a
+ * direita). Devolve quanto andar no giro (frações, positivo vai para o fundo).
+ */
+export function cabinDragStep(o: CabinOrbit, dx: number, width: number, hfov: number): number {
+  const span = cabinSpan(o);
+  if (Math.abs(span) < 1e-6 || width <= 0) return 0;
+  return (-dx / width) * hfov / span;
+}
+
+/**
+ * Setas e direcional: vira a câmera para o lado da tela pedido (`1`: direita, `-1`: esquerda),
+ * um passo de `step` do giro. O lado que é o fundo depende de como o giro foi montado.
+ */
+export const cabinSideStep = (o: CabinOrbit, side: 1 | -1, step = 0.25): number => side * Math.sign(cabinSpan(o) || 1) * step;
+
+/** Ritmo de uma luzinha piscante da cabine (segundos). */
+export interface Blink {
+  /** De quanto em quanto tempo pisca. */
+  period: number;
+  /** Quanto dura cada piscada. */
+  flash: number;
+  /** Atraso, para as luzes não piscarem juntas. */
+  phase: number;
+}
+
+/** A luz branca do GPS: uma piscada curta a cada 2,4 s. */
+export const GPS_BLINK: Blink = { period: 2.4, flash: 0.22, phase: 0 };
+/** A luz vermelha do rádio: um pouco mais rápida e fora de compasso com a do GPS. */
+export const RADIO_BLINK: Blink = { period: 1.7, flash: 0.18, phase: 0.6 };
+/** Com "menos movimento" a luz não pisca: fica acesa, fraca. */
+export const BLINK_STEADY = 0.55;
+
+/**
+ * Brilho (0 a 1) da luzinha no instante `seconds`: apagada quase o tempo todo, com uma piscada
+ * suave (sobe e desce) de `flash` segundos a cada `period`. Com `reduced` ("menos movimento"),
+ * fica acesa fixa em `BLINK_STEADY`.
+ */
+export function cabinBlink(seconds: number, b: Blink, reduced = false): number {
+  if (reduced) return BLINK_STEADY;
+  const t = (((seconds - b.phase) % b.period) + b.period) % b.period;
+  if (t >= b.flash) return 0;
+  return Math.sin((Math.PI * t) / b.flash);
 }

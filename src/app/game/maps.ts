@@ -25,7 +25,7 @@ export type StructureKind = 'hangar' | 'house';
  * Estrutura coberta sobre um retângulo de hexágonos (colunas e fileiras, inclusive).
  * `hangar`: paredes de chapa reta e telhado em arco. `house`: paredes de tábua e telhado de
  * duas águas; paredes de dentro (divisórias) são colunas inteiras de `#` dentro do retângulo.
- * O piso dos hexágonos de parede da casa fica dividido pela parede (ver `wallFloorShape`).
+ * O piso dos hexágonos de parede (casa ou hangar) fica dividido pela parede (ver `wallFloor`).
  */
 export interface Structure {
   kind: StructureKind;
@@ -547,6 +547,25 @@ export function structureView(
     if (stepsToStructure(a, rect) <= sight) interior = true;
   }
   return { roof, interior };
+}
+
+/**
+ * O que o tabuleiro mostra de uma estrutura: o telhado e o que há dentro (lâmpadas, avião,
+ * carga, névoa dos cômodos). Na partida vale `structureView`, e com o telhado no lugar o
+ * interior nem é desenhado (nada vaza pelas frestas). Na **perseguição** (`full`, o mapa de
+ * corrida) a pista é cenário, não informação: a estrutura aparece inteira, telhado e interior,
+ * perto ou longe de quem corre (a câmera rasante passa por dentro do hangar).
+ */
+export function structureDisplay(
+  rect: HexRect,
+  agents: Iterable<HexCoord>,
+  doors: readonly HexCoord[] = [],
+  opts: { hasRoof?: boolean; full?: boolean } = {},
+): { roof: boolean; interior: boolean } {
+  const hasRoof = opts.hasRoof ?? true;
+  if (opts.full) return { roof: hasRoof, interior: true };
+  const view = structureView(rect, agents, doors);
+  return { roof: hasRoof && view.roof, interior: view.interior && (!hasRoof || !view.roof) };
 }
 
 /** Retângulo da primeira estrutura de um tipo no mapa. */

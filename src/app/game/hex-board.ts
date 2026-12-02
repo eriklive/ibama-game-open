@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { COVER_HEIGHT, GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, playArea, structureView } from './maps';
+import { COVER_HEIGHT, GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, playArea, structureDisplay, structureView } from './maps';
 import { HEX_STEP, HexArea, HexCoord, hexDistance, hexKey, hexNeighbors, hexToWorld, reachableHexes, sameHex, worldToHex } from './hex';
 import { APPROACH_FX, waveArrival, waveBump, waveDuration } from './approach-fx';
 import { CharacterRig, ClipName, LegPose, METER, ModelDef, Pose, restLeg, restPose } from './character-model';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHASE_SLOWMO, slowmoFov, slowmoRate } from './chase-slowmo';
 import { BREAK_IN_SCENE, viewBlockers } from './break-in-scene';
-import { wallFloorShape } from './house-plan';
+import { wallFloor } from './house-plan';
 import {
   HANGAR_INTERIOR,
   HANGAR_ROOF,
@@ -22,7 +22,7 @@ import {
   buildRoomFog,
 } from './scenery';
 import { CabinInfo, PropInfo, buildDiningTable, buildPlaneInterior, disposeModel } from './prop-models';
-import { CABIN_GPS, CABIN_RADIO } from './plane-cabin';
+import { CABIN_GPS, CABIN_RADIO, CabinOrbit, cabinDragStep, cabinPitch, cabinSideStep, cabinYaw } from './plane-cabin';
 import { RENDER_PROFILES, RenderProfile } from './render-settings';
 import { Terrain } from './world';
 import { WorldStream, forestFloor, rutPieces } from './world-stream';
@@ -397,14 +397,16 @@ const PROP_CAM = {
 } as const;
 
 /**
- * Dentro do avião (ver `HexBoard.enterPlaneCabin`): a câmera olha pela porta, quase na altura dos
- * olhos, abaixo do teto da cabine (para o rádio preso nele aparecer). A porta abre em ~0,7 s.
+ * Dentro do avião (ver `HexBoard.enterPlaneCabin`): a câmera fica parada num eixo logo depois
+ * da porta, na altura dos olhos, e gira entre o painel e o fundo (ver `CabinOrbit`; o modelo diz
+ * para onde ela olha em cada ponta). A porta abre em ~0,7 s.
  */
 const CABIN_CAM = {
-  pitch: THREE.MathUtils.degToRad(10),
   doorRate: 6,
-  /** Quão rápido a câmera alcança o ponto pedido no trilho painel ↔ fundo (por segundo). */
+  /** Quão rápido a câmera alcança o ângulo pedido no giro painel ↔ fundo (por segundo). */
   panRate: 8,
+  /** Distância do eixo ao ponto mirado (só muda a mistura com a câmera de sempre). */
+  reach: 2,
 } as const;
 
 /**
@@ -436,6 +438,8 @@ interface CloseUpView {
   insets: CloseUpInsets;
   /** Inclinação própria (radianos); sem ela, a do enquadramento (ver `PROP_CAM`, `INSPECT_CAM`). */
   pitch?: number;
+  /** Distância fixa até o ponto mirado (a câmera do avião, num eixo); sem ela, a do enquadramento. */
+  dist?: number;
   /** Pontos (mundo) que a câmera precisa enxergar: o agente e o objeto / a pessoa. */
   subjects: THREE.Vector3[];
   /** Estruturas em que a dupla está (o telhado já some; as paredes não esmaecem). */
@@ -557,7 +561,10 @@ export class HexBoard {
   /** Mundo por raio: blocos de chão e mata montados em volta do centro de carregamento. */
   private readonly stream: WorldStream;
   private profile: RenderProfile = RENDER_PROFILES.normal;
-  /** Na perseguição, a névoa fica onde está (`CHASE_CAMERA.viewCut` não vale): o mapa de corrida. */
+  /**
+   * O mapa de corrida (a perseguição): a névoa fica onde está (`CHASE_CAMERA.viewCut` não vale)
+   * e as estruturas aparecem inteiras, telhado e interior (ver `structureDisplay`).
+   */
   private readonly wideChase: boolean;
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
   /** Chão "low poly" que acompanha o centro de carregamento (o que fica além do raio). */
@@ -666,13 +673,12 @@ export class HexBoard {
     parts: Map<string, PropInfo>;
     agentId: string;
     /**
-     * Trilho da câmera dentro do avião: do painel (`front`, t = 0) ao fundo (`back`, t = 1), no
-     * mundo. Deslizar o dedo (ou o direcional) pede um ponto (`goal`); `t` vai atrás, suave.
+     * Giro da câmera dentro do avião: parada no eixo (`eye`, mundo), olhando do painel (t = 0)
+     * ao fundo (t = 1, ver `CabinOrbit`). Deslizar o dedo (ou o direcional) pede um ponto
+     * (`goal`); `t` vai atrás, suave.
      */
-    track: { front: THREE.Vector3; back: THREE.Vector3; t: number; goal: number };
+    track: { eye: THREE.Vector3; orbit: CabinOrbit; t: number; goal: number };
   } | null = null;
-  /** Distância da câmera ao ponto mirado no close-up (para converter o arrasto em mundo). */
-  private inspectNear = 1;
   /** Giro da porta da cabine do avião (atual e pedido; ver `setPlaneDoor`). */
   private planeDoorAngle = 0;
   private planeDoorGoal = 0;
@@ -1316,25 +1322,31 @@ export class HexBoard {
     const info = group.userData['cabin'] as CabinInfo;
     const parts = new Map<string, PropInfo>();
     for (const [id, p] of info.items) parts.set(id, { facing: info.facing, focus: info.focus, ...p });
-    const box = info.focus.clone().applyMatrix4(group.matrixWorld);
-    const center = box.getCenter(new THREE.Vector3());
-    const back = info.back.clone().applyMatrix4(group.matrixWorld).getCenter(new THREE.Vector3());
-    this.cabin = { group, parts, agentId, track: { front: center.clone(), back, t: 0, goal: 0 } };
+    const toWorld = (v: THREE.Vector3) => v.clone().applyMatrix4(group.matrixWorld);
+    const eye = toWorld(info.eye);
+    const front = toWorld(info.lookFront).sub(eye);
+    const back = toWorld(info.lookBack).sub(eye);
+    const orbit: CabinOrbit = {
+      front: Math.atan2(front.z, front.x),
+      back: Math.atan2(back.z, back.x),
+      frontPitch: Math.atan2(-front.y, Math.hypot(front.x, front.z)),
+      backPitch: Math.atan2(-back.y, Math.hypot(back.x, back.z)),
+    };
+    this.cabin = { group, parts, agentId, track: { eye, orbit, t: 0, goal: 0 } };
     pl.visible = false;
-    const size = box.getSize(new THREE.Vector3());
-    const dir = info.facing.clone().transformDirection(group.matrixWorld).setY(0).normalize();
-    const side = new THREE.Vector3(-dir.z, 0, dir.x);
+    const target = new THREE.Vector3();
     this.inspect = {
-      target: center,
-      dir,
+      target,
+      dir: new THREE.Vector3(),
       frame: 'prop',
-      fit: { w: Math.abs(size.x * side.x) + Math.abs(size.z * side.z), h: size.y },
       insets,
-      pitch: CABIN_CAM.pitch,
-      subjects: [center],
+      pitch: cabinPitch(orbit, 0),
+      dist: CABIN_CAM.reach,
+      subjects: [target],
       rooms: new Set(this.structures.filter((st) => inStructure(u.hex, st.rect)).map((st) => st.object)),
       hideOccluders: true,
     };
+    this.aimCabin();
     this.propOpen = null;
     this.occlusionClock = 0;
     this.inspectLast = this.inspect;
@@ -1346,8 +1358,8 @@ export class HexBoard {
   }
 
   /**
-   * Desliza a vista da cabine pelo trilho painel ↔ fundo: `delta` em frações do trilho
-   * (positivo vai para o fundo). Fora do avião, nada.
+   * Gira a vista da cabine entre o painel e o fundo: `delta` em frações do giro (positivo vai
+   * para o fundo). Fora do avião, nada.
    */
   panCabin(delta: number): void {
     const tr = this.cabin?.track;
@@ -1357,49 +1369,51 @@ export class HexBoard {
   }
 
   /**
-   * Desliza a vista da cabine para um lado da tela (`1`: direita, `-1`: esquerda), um passo de
-   * `step` do trilho: o lado que é o fundo depende de como a câmera olha.
+   * Vira a vista da cabine para um lado da tela (`1`: direita, `-1`: esquerda), um passo de
+   * `step` do giro: o lado que é o fundo depende de como a câmera olha.
    */
   panCabinSide(side: 1 | -1, step = 0.25): void {
     const tr = this.cabin?.track;
-    if (!tr) return;
-    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).setY(0);
-    const toBack = tr.back.clone().sub(tr.front).setY(0);
-    this.panCabin(side * Math.sign(right.dot(toBack) || 1) * step);
+    if (tr) this.panCabin(cabinSideStep(tr.orbit, side, step));
   }
 
-  /** Leva a câmera da cabine para o ponto pedido do trilho (e o close-up mira lá). */
+  /** Leva a câmera da cabine para o ângulo pedido do giro. */
   private stepCabinPan(dt: number): void {
-    const c = this.cabin;
-    const v = this.inspect;
-    if (!c || !v) return;
-    const tr = c.track;
+    const tr = this.cabin?.track;
+    if (!tr) return;
     const diff = tr.goal - tr.t;
     if (diff === 0) return;
     tr.t = Math.abs(diff) < 1e-3 || !Number.isFinite(dt) ? tr.goal : tr.t + diff * (1 - Math.exp(-dt * CABIN_CAM.panRate));
-    v.target.lerpVectors(tr.front, tr.back, tr.t);
+    this.aimCabin();
   }
 
   /**
-   * Arrasto na cabine (px na tela): o conteúdo acompanha o dedo, como uma rolagem. Converte o
-   * movimento em mundo pela distância da câmera e projeta no trilho.
+   * Põe o close-up da cabine no ângulo `t` do giro: o ponto mirado fica à frente do eixo, de
+   * modo que a câmera (que fica `dist` atrás dele, na inclinação pedida) caia no próprio eixo.
    */
-  private dragCabin(dx: number, dy: number): void {
-    const c = this.cabin;
+  private aimCabin(): void {
+    const tr = this.cabin?.track;
     const v = this.inspect;
-    if (!c || !v) return;
-    const tr = c.track;
-    const axis = tr.back.clone().sub(tr.front).setY(0);
-    const len = axis.length();
-    if (len < 1e-6) return;
-    axis.divideScalar(len);
-    const h = Math.max(1, this.canvas.clientHeight);
-    const perPx = (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * this.inspectNear) / h;
-    // direita e "para dentro" da tela, no chão
-    const right = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 0).setY(0).normalize();
-    const away = new THREE.Vector3().setFromMatrixColumn(this.camera.matrixWorld, 2).setY(0).normalize().negate();
-    const world = right.multiplyScalar(-dx * perPx).addScaledVector(away, dy * perPx);
-    this.panCabin(world.dot(axis) / len);
+    if (!tr || !v) return;
+    const yaw = cabinYaw(tr.orbit, tr.t);
+    const look = new THREE.Vector3(Math.cos(yaw), 0, Math.sin(yaw));
+    const pitch = (v.pitch = cabinPitch(tr.orbit, tr.t));
+    const r = v.dist ?? CABIN_CAM.reach;
+    v.dir.copy(look).negate();
+    v.target.copy(tr.eye).addScaledVector(look, Math.cos(pitch) * r).setY(tr.eye.y - Math.sin(pitch) * r);
+  }
+
+  /**
+   * Arrasto na cabine (px na tela): o conteúdo acompanha o dedo, como uma rolagem, e a câmera
+   * gira para o lado da rolagem (ver `cabinDragStep`).
+   */
+  private dragCabin(dx: number): void {
+    const tr = this.cabin?.track;
+    if (!tr) return;
+    const w = Math.max(1, this.canvas.clientWidth);
+    const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const hfov = 2 * Math.atan(tanH * this.camera.aspect);
+    this.panCabin(cabinDragStep(tr.orbit, dx, w, hfov));
   }
 
   /**
@@ -3184,14 +3198,15 @@ export class HexBoard {
       new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.95 }),
     ];
     const wallKeys = new Set(walls.map(hexKey));
-    const doorKeys = new Set((this.map.doors ?? []).map(hexKey));
+    const common = commonDoors(this.map.doors ?? []);
     const split = new Set<string>();
     for (const { kind, rect, windows, fog } of this.map.structures ?? []) {
-      const built = kind === 'hangar' ? buildHangar(rect, wallKeys, HEX_SIZE) : buildHouse(rect, wallKeys, HEX_SIZE, doorKeys, windows);
-      if (kind === 'house') {
-        const nodes = [...walls, ...(this.map.doors ?? [])].filter((h) => inStructure(h, rect));
-        for (const k of this.splitHouseFloor(rect, nodes)) split.add(k);
-      }
+      // portas comuns (com folha): a parede continua por cima do vão delas
+      const doors = common.filter((d) => inStructure(d, rect));
+      const built = kind === 'hangar' ? buildHangar(rect, wallKeys, HEX_SIZE, doors) : buildHouse(rect, wallKeys, HEX_SIZE, doors, windows);
+      // piso meio a meio nos hexágonos de parede, igual em todas as estruturas
+      const nodes = [...walls, ...(this.map.doors ?? [])].filter((h) => inStructure(h, rect));
+      for (const k of this.splitStructureFloor(rect, nodes)) split.add(k);
       const roof = built.getObjectByName(kind === 'hangar' ? HANGAR_ROOF : HOUSE_ROOF);
       const lamps = built.getObjectByName(HANGAR_INTERIOR);
       this.structures.push({ kind, rect, doors: doorsOf(this.map, rect), object: built, roof, interior: lamps ? [lamps] : [] });
@@ -3234,7 +3249,6 @@ export class HexBoard {
         roomFog.update(0, clear ? 0 : 1);
       }
     }
-    const common = commonDoors(this.map.doors ?? []);
     if (common.length && this.structures.length) {
       this.doorViews = new DoorViews(common, this.structures.map((st) => st.rect), HEX_SIZE);
       this.scene.add(this.doorViews.group);
@@ -3256,52 +3270,45 @@ export class HexBoard {
   }
 
   /**
-   * Piso dos hexágonos de parede da casa: a parede (reta) corta cada um deles, então o hexágono
-   * fica com o chão do entorno (a cor dele) e, por cima, a parte de dentro com o piso da casa
-   * (ver `wallFloorShape`). Os recortes se repetem: meio a meio nas laterais, faixas de 1/4 e
-   * 3/4 no fundo e na frente, as quinas nos cantos. As portas e as divisórias ficam inteiras
-   * de piso. Devolve os hexágonos pintados.
+   * Piso dos hexágonos de parede das estruturas (casa, hangar): a parede (reta) corta cada um
+   * deles, então o hexágono fica com o chão do entorno e, por cima, a parte de dentro com o piso
+   * (ver `wallFloor`, a mesma regra para todas). Os recortes se repetem: meio a meio nas
+   * laterais, faixas de 1/4 e 3/4 no fundo e na frente, as quinas nos cantos. As portas e as
+   * divisórias ficam inteiras de piso. Devolve os hexágonos pintados.
    */
-  private splitHouseFloor(rect: HexRect, nodes: readonly HexCoord[]): string[] {
+  private splitStructureFloor(rect: HexRect, nodes: readonly HexCoord[]): string[] {
     const done: string[] = [];
     const shapes = new Map<string, THREE.BufferGeometry>();
     const material = new THREE.MeshStandardMaterial({ roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const pieces = new Map<THREE.BufferGeometry, { tile: HexTile; local: THREE.Matrix4; color: THREE.Color }[]>();
-    const isDoor = (h: HexCoord) => this.map.doors?.some((d) => sameHex(d, h));
+    const isDoor = (h: HexCoord) => !!this.map.doors?.some((d) => sameHex(d, h));
+    const groundAt = (h: HexCoord) => this.map.ground?.get(hexKey(h));
     for (const h of nodes) {
       const tile = this.tiles.get(hexKey(h));
       if (!tile) continue;
-      const floor = new THREE.Color(GROUND.floor[tone(h)]);
-      const { shape, fraction } = wallFloorShape(h, rect, HEX_SIZE, HEX_SIZE * HEX_GAP * 0.985);
-      if (fraction > 0.999 || isDoor(h)) {
-        tile.baseColor.copy(floor);
-      } else {
-        // o chão do entorno: o de um vizinho fora da casa (grama, na clareira)
-        const out = hexNeighbors(h).find((n) => !inStructure(n, rect));
-        const ground = (out && this.map.ground?.get(hexKey(out))) || 'grass';
-        tile.baseColor.set(GROUND[ground === 'floor' ? 'grass' : ground][tone(h)]);
-        if (shape.length >= 3) {
-          const k = shape.map((p) => `${p.x.toFixed(3)},${p.z.toFixed(3)}`).join(' ');
-          let geo = shapes.get(k);
-          if (!geo) {
-            // leque a partir do primeiro vértice (o recorte é convexo), virado para cima
-            const pos: number[] = [];
-            for (let i = 1; i + 1 < shape.length; i++) {
-              const [a, b, c] = [shape[0], shape[i], shape[i + 1]];
-              const up = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) > 0;
-              const [p, q] = up ? [b, c] : [c, b];
-              pos.push(a.x, 0, a.z, p.x, 0, p.z, q.x, 0, q.z);
-            }
-            geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-            geo.computeVertexNormals();
-            shapes.set(k, geo);
+      const { ground, inner: shape } = wallFloor(h, rect, { groundAt, door: isDoor(h), size: HEX_SIZE, radius: HEX_SIZE * HEX_GAP * 0.985 });
+      tile.baseColor.set(GROUND[ground][tone(h)]);
+      if (shape.length) {
+        const k = shape.map((p) => `${p.x.toFixed(3)},${p.z.toFixed(3)}`).join(' ');
+        let geo = shapes.get(k);
+        if (!geo) {
+          // leque a partir do primeiro vértice (o recorte é convexo), virado para cima
+          const pos: number[] = [];
+          for (let i = 1; i + 1 < shape.length; i++) {
+            const [a, b, c] = [shape[0], shape[i], shape[i + 1]];
+            const up = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) > 0;
+            const [p, q] = up ? [b, c] : [c, b];
+            pos.push(a.x, 0, a.z, p.x, 0, p.z, q.x, 0, q.z);
           }
-          const list = pieces.get(geo) ?? [];
-          // um pouco acima do topo do hexágono (sem brigar com ele na sombra), dentro do contorno
-          list.push({ tile, local: new THREE.Matrix4().makeTranslation(0, 0.006, 0), color: floor });
-          pieces.set(geo, list);
+          geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          geo.computeVertexNormals();
+          shapes.set(k, geo);
         }
+        const list = pieces.get(geo) ?? [];
+        // um pouco acima do topo do hexágono (sem brigar com ele na sombra), dentro do contorno
+        list.push({ tile, local: new THREE.Matrix4().makeTranslation(0, 0.006, 0), color: new THREE.Color(GROUND.floor[tone(h)]) });
+        pieces.set(geo, list);
       }
       tile.color.copy(tile.baseColor);
       this.field.mark(tile);
@@ -3486,10 +3493,11 @@ export class HexBoard {
       f.amount = 0;
     }
     for (const st of this.structures) {
-      const view = structureView(st.rect, agents, this.seeThrough(st.doors));
+      // na partida, com o telhado no lugar o interior nem é desenhado (nada vaza pelas frestas);
+      // no mapa de corrida a estrutura aparece inteira
+      const view = structureDisplay(st.rect, agents, this.seeThrough(st.doors), { hasRoof: !!st.roof, full: this.wideChase });
       if (st.roof) st.roof.visible = view.roof;
-      // com o telhado no lugar, o interior nem é desenhado (nada vaza pelas frestas)
-      for (const o of st.interior) o.visible = view.interior && (!st.roof || !view.roof);
+      for (const o of st.interior) o.visible = view.interior;
     }
   }
 
@@ -3537,15 +3545,16 @@ export class HexBoard {
    * chaves, o móvel com algo percebido): cada peça do modelo ganha uma cópia na camada do
    * contorno, e a silhueta delas ganha um contorno de desenho animado que respira (ver
    * `TargetOutline`). Tocar no modelo chama `onTargetTap`. Alvos que pegam fogo perdem o
-   * contorno (ver `ignite`).
+   * contorno (ver `ignite`). Com `glow: false` (o móvel de um esconderijo em que ninguém reparou)
+   * o alvo continua tocável, só sem o contorno.
    */
-  setTargetOutlines(targets: readonly { id: string; hexes: readonly HexCoord[] }[]): void {
+  setTargetOutlines(targets: readonly { id: string; hexes: readonly HexCoord[]; glow?: boolean }[]): void {
     for (const id of [...this.outlined.keys()]) if (!id.startsWith(NPC_TARGET)) this.dropOutline(id);
     for (const t of targets) {
       const models = [...this.modelsOn(t.hexes)];
       if (!models.length) continue;
       const hulls: THREE.Mesh[] = [];
-      for (const model of models) {
+      for (const model of t.glow === false ? [] : models) {
         model.updateWorldMatrix(true, true);
         const meshes: THREE.Mesh[] = [];
         model.traverse((o) => {
@@ -4886,14 +4895,19 @@ export class HexBoard {
       const mid = c.pair.top + band / 2;
       this.viewShift.y += (0.5 - mid) * this.canvas.clientHeight * e;
       this.viewShift.x += (v.insets.right / 2) * this.canvas.clientWidth * e;
-    } else if (v.frame === 'prop' && v.fit) {
-      // aproxima até a caixa de foco caber (altura e largura) no que a papelada não cobre
+    } else if (v.frame === 'prop' && (v.fit || v.dist)) {
+      // aproxima até a caixa de foco caber (altura e largura) no que a papelada não cobre; com
+      // distância fixa (a câmera do avião, no eixo), fica nela
       const band = Math.max(0.3, 1 - v.insets.bottom - PROP_CAM.top);
       const wide = Math.max(0.35, 1 - v.insets.right);
       const tanH = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
-      const byHeight = (v.fit.h * PROP_CAM.margin) / band / (2 * tanH);
-      const byWidth = (v.fit.w * PROP_CAM.margin) / wide / (Math.max(this.camera.aspect, 0.3) * 2 * tanH);
-      near = Math.max(PROP_CAM.minDist, byHeight, byWidth);
+      if (v.dist) near = v.dist;
+      else {
+        const fit = v.fit!;
+        const byHeight = (fit.h * PROP_CAM.margin) / band / (2 * tanH);
+        const byWidth = (fit.w * PROP_CAM.margin) / wide / (Math.max(this.camera.aspect, 0.3) * 2 * tanH);
+        near = Math.max(PROP_CAM.minDist, byHeight, byWidth);
+      }
       const mid = PROP_CAM.top + band / 2;
       this.viewShift.y += (0.5 - mid) * this.canvas.clientHeight * e;
       this.viewShift.x += (v.insets.right / 2) * this.canvas.clientWidth * e;
@@ -4902,7 +4916,6 @@ export class HexBoard {
       near = c.dist * Math.min(portrait, c.portraitMax);
     }
     const pitch = v.pitch ?? (v.frame === 'prop' ? PROP_CAM.pitch : c.pitch);
-    this.inspectNear = near;
     const pos = v.target
       .clone()
       .addScaledVector(v.dir, Math.cos(pitch) * near)
@@ -5406,8 +5419,8 @@ export class HexBoard {
     // vista de inspeção (e o enquadramento de grupo): a câmera fica travada
     if (this.inspect || this.group) {
       if (this.tapStart && Math.hypot(cur.x - this.tapStart.x, cur.y - this.tapStart.y) > 10) this.dragged = true;
-      // dentro do avião, arrastar desliza a vista entre o painel e o fundo
-      if (this.cabin && this.inspect && this.dragged && this.pointers.size === 1) this.dragCabin(cur.x - prev.x, cur.y - prev.y);
+      // dentro do avião, arrastar gira a vista entre o painel e o fundo (para o lado da rolagem)
+      if (this.cabin && this.inspect && this.dragged && this.pointers.size === 1) this.dragCabin(cur.x - prev.x);
       return;
     }
 
@@ -5447,7 +5460,7 @@ export class HexBoard {
 
   private onWheel = (e: WheelEvent): void => {
     e.preventDefault();
-    // dentro do avião, a rodinha também desliza a vista (para baixo vai ao fundo)
+    // dentro do avião, a rodinha também gira a vista (para baixo vai ao fundo)
     if (this.cabin && this.inspect) {
       this.panCabin(Math.sign(e.deltaY || e.deltaX) * 0.12);
       return;

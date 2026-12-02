@@ -3,14 +3,24 @@ import { hexDistance, hexKey } from './hex';
 import { MAPS, blockedHexes, lowCoverHexes } from './maps';
 import { INITIAL_PLANE } from './plane';
 import {
+  BLINK_STEADY,
   CABIN_CLUTTER,
   CABIN_GPS,
   CABIN_ITEMS,
   CABIN_RADIO,
   CabinEvent,
+  CabinOrbit,
+  GPS_BLINK,
   INITIAL_CABIN,
+  RADIO_BLINK,
+  cabinBlink,
   cabinBuilt,
   cabinClutter,
+  cabinDragStep,
+  cabinPitch,
+  cabinSideStep,
+  cabinSpan,
+  cabinYaw,
   cabinItem,
   cabinItemsLeft,
   cabinStep,
@@ -123,5 +133,78 @@ describe('porta da cabine', () => {
 
   it('sem avião, sem porta', () => {
     expect(planeDoorSpot([], new Set())).toBeNull();
+  });
+});
+
+describe('vista de dentro: câmera girando no eixo', () => {
+  const deg = (d: number) => (d * Math.PI) / 180;
+  const orbit: CabinOrbit = { front: deg(36), back: deg(-38) };
+
+  it('entra olhando o painel e gira até o fundo, sem passar dos dois', () => {
+    expect(cabinYaw(orbit, 0)).toBeCloseTo(deg(36));
+    expect(cabinYaw(orbit, 1)).toBeCloseTo(deg(-38));
+    expect(cabinYaw(orbit, 0.5)).toBeCloseTo(deg(-1));
+    expect(cabinYaw(orbit, -1)).toBeCloseTo(deg(36));
+    expect(cabinYaw(orbit, 2)).toBeCloseTo(deg(-38));
+  });
+
+  it('a inclinação acompanha o giro: reto no painel, para baixo no fundo', () => {
+    const o: CabinOrbit = { ...orbit, frontPitch: 0, backPitch: deg(28) };
+    expect(cabinPitch(o, 0)).toBe(0);
+    expect(cabinPitch(o, 0.5)).toBeCloseTo(deg(14));
+    expect(cabinPitch(o, 3)).toBeCloseTo(deg(28));
+    // sem inclinação, olha reto
+    expect(cabinPitch(orbit, 0.7)).toBe(0);
+    expect(cabinPitch({ ...orbit, frontPitch: deg(5) }, 1)).toBeCloseTo(deg(5));
+  });
+
+  it('gira pelo lado mais curto, mesmo cruzando o ±180°', () => {
+    const o: CabinOrbit = { front: deg(170), back: deg(-170) };
+    expect(cabinSpan(o)).toBeCloseTo(deg(20));
+    expect(cabinYaw(o, 0.5)).toBeCloseTo(deg(180));
+  });
+
+  it('o conteúdo acompanha o dedo: arrastar para a esquerda vira a câmera para a direita', () => {
+    // virar para a direita é aumentar o ângulo; aqui o fundo fica à esquerda (ângulo menor)
+    const left = cabinDragStep(orbit, -100, 1000, deg(60));
+    expect(cabinYaw(orbit, 0.5 + left)).toBeGreaterThan(cabinYaw(orbit, 0.5));
+    expect(cabinDragStep(orbit, 100, 1000, deg(60))).toBeCloseTo(-left);
+    // uma tela inteira de arrasto gira uma abertura inteira da câmera
+    expect(Math.abs(cabinDragStep(orbit, 1000, 1000, deg(60)) * cabinSpan(orbit))).toBeCloseTo(deg(60));
+    expect(cabinDragStep({ front: 0, back: 0 }, 100, 1000, 1)).toBe(0);
+    expect(cabinDragStep(orbit, 100, 0, 1)).toBe(0);
+  });
+
+  it('as setas viram a câmera para o lado pedido', () => {
+    // com o fundo à esquerda, a seta para a esquerda vai para o fundo
+    expect(cabinSideStep(orbit, -1)).toBeGreaterThan(0);
+    expect(cabinSideStep(orbit, 1)).toBeLessThan(0);
+    const mirrored: CabinOrbit = { front: orbit.back, back: orbit.front };
+    expect(cabinSideStep(mirrored, 1, 0.1)).toBeCloseTo(0.1);
+  });
+});
+
+describe('luzinhas piscando', () => {
+  it('ficam apagadas quase o tempo todo e piscam suave', () => {
+    const b = GPS_BLINK;
+    expect(cabinBlink(b.phase, b)).toBeCloseTo(0);
+    expect(cabinBlink(b.phase + b.flash / 2, b)).toBeCloseTo(1);
+    expect(cabinBlink(b.phase + b.flash * 1.5, b)).toBe(0);
+    // repete a cada período, também antes do atraso
+    expect(cabinBlink(b.phase + b.period + b.flash / 2, b)).toBeCloseTo(1);
+    expect(cabinBlink(b.phase - b.period + b.flash / 2, b)).toBeCloseTo(1);
+    // acesa bem menos da metade do tempo: é sutil
+    for (const x of [GPS_BLINK, RADIO_BLINK]) expect(x.flash / x.period).toBeLessThan(0.2);
+  });
+
+  it('GPS e rádio não piscam juntos', () => {
+    const t = GPS_BLINK.phase + GPS_BLINK.flash / 2;
+    expect(cabinBlink(t, RADIO_BLINK)).toBe(0);
+  });
+
+  it('com "menos movimento" não piscam: ficam acesas, fracas', () => {
+    for (const s of [0, 0.1, 1, 7.3]) expect(cabinBlink(s, GPS_BLINK, true)).toBe(BLINK_STEADY);
+    expect(BLINK_STEADY).toBeLessThan(1);
+    expect(BLINK_STEADY).toBeGreaterThan(0);
   });
 });
