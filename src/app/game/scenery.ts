@@ -13,6 +13,8 @@ import {
   southWallGap,
 } from './prop-models';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { DOOR_TOP } from './door-view';
+import { doorOpening } from './house-plan';
 
 /**
  * Cenário montado por código: o hangar (paredes retas de chapa ondulada, portão,
@@ -81,12 +83,14 @@ function runs(indices: number[]): [number, number][] {
  * Hangar retangular sobre os hexágonos de parede do perímetro `cols` × `rows`.
  * O telhado e as peças de dentro vêm em grupos com nome (`HANGAR_ROOF`, `HANGAR_INTERIOR`).
  * As paredes são retas (passam pelo meio dos hexágonos de parede) e se interrompem
- * onde o perímetro não tem parede: são as portas e o portão.
+ * onde o perímetro não tem parede: são as portas e o portão. Acima das portas comuns (`doors`)
+ * a chapa continua, do topo do vão (`DOOR_TOP`) até o alto da parede.
  */
 export function buildHangar(
   rect: { cols: [number, number]; rows: [number, number] },
   walls: ReadonlySet<string>,
   size: number,
+  doors: readonly HexCoord[] = [],
 ): THREE.Group {
   const group = new THREE.Group();
   const [c0, c1] = rect.cols;
@@ -103,22 +107,23 @@ export function buildHangar(
 
   const texture = corrugatedTexture();
   const trim = new THREE.MeshStandardMaterial({ color: 0x3f4b52, roughness: 0.8 });
-  const panel = (ax: number, az: number, bx: number, bz: number): void => {
+  /** Chapa reta de `a` a `b`, de `y0` (o chão) a `y1` (o alto da parede). */
+  const panel = (ax: number, az: number, bx: number, bz: number, y0 = 0, y1 = WALL_HEIGHT): void => {
     const length = Math.hypot(bx - ax, bz - az);
     const map = texture.clone();
     map.repeat.set(length * 3, 1);
     map.needsUpdate = true;
     const side = new THREE.MeshStandardMaterial({ map, roughness: 0.6, metalness: 0.25 });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, WALL_HEIGHT, WALL_THICKNESS), [
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(length, y1 - y0, WALL_THICKNESS), [
       trim, trim, trim, trim, side, side,
     ]);
-    mesh.position.set((ax + bx) / 2, WALL_HEIGHT / 2, (az + bz) / 2);
+    mesh.position.set((ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2);
     mesh.rotation.y = Math.atan2(-(bz - az), bx - ax);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
-    // rodapé e cantoneira no topo
-    for (const y of [0.06, WALL_HEIGHT]) {
+    // rodapé (ou arremate sobre a porta) e cantoneira no topo
+    for (const y of [y0 + 0.06, y1]) {
       const cap = new THREE.Mesh(new THREE.BoxGeometry(length + 0.06, 0.12, WALL_THICKNESS + 0.08), trim);
       cap.position.set(mesh.position.x, y, mesh.position.z);
       cap.rotation.y = mesh.rotation.y;
@@ -153,6 +158,13 @@ export function buildHangar(
     for (const [a, b] of runs(rows.filter((r) => isWall(col, r)))) {
       panel(x, clampZ(colZ(col, a) - halfRow), x, clampZ(colZ(col, b) + halfRow));
     }
+  }
+
+  // sobre as portas comuns a chapa continua: a parede fica rente ao vão, sem buraco em cima
+  for (const door of doors) {
+    const o = doorOpening(door, rect, size);
+    const [dx, dz] = o.horizontal ? [o.width / 2, 0] : [0, o.width / 2];
+    panel(o.x - dx, o.z - dz, o.x + dx, o.z + dz, DOOR_TOP, WALL_HEIGHT);
   }
 
   // portão: viga sobre o maior vão da frente
@@ -496,7 +508,8 @@ const WINDOW_TOP = 2.0 * METER;
  * Casa de tábuas sobre os hexágonos de parede do retângulo `cols` × `rows`: paredes retas
  * (como as do hangar) no perímetro e nas divisórias (colunas de parede dentro do retângulo),
  * interrompidas onde não há parede — as portas. O piso dos hexágonos que a parede corta fica
- * dividido entre o de dentro e o de fora (ver `wallFloorShape`). `windows` abre janelas
+ * dividido entre o de dentro e o de fora (ver `wallFloor`, o mesmo do hangar). Sobre as portas
+ * comuns (`doors`) a parede continua do topo do vão até o alto. `windows` abre janelas
  * (batente, peitoril e as duas folhas de tábua abertas para dentro). O telhado de duas águas, de chapa enferrujada, vem num grupo com nome
  * (`HOUSE_ROOF`).
  */
@@ -504,7 +517,7 @@ export function buildHouse(
   rect: { cols: [number, number]; rows: [number, number] },
   walls: ReadonlySet<string>,
   size: number,
-  doors: ReadonlySet<string> = new Set(),
+  doors: readonly HexCoord[] = [],
   windows: readonly HouseWindow[] = [],
 ): THREE.Group {
   const group = new THREE.Group();
@@ -650,6 +663,17 @@ export function buildHouse(
       from = r;
     }
     piece(from, length / 2, 0, H);
+  }
+  // bandeira sobre as portas comuns (`doors`): a parede de tábua continua do topo do vão
+  // (`DOOR_TOP`) até o alto, rente à porta, no mesmo trecho de parede (esmaece junto com ele)
+  for (const door of doors) {
+    const o = doorOpening(door, rect, size);
+    if (H - DOOR_TOP < 1e-3) continue;
+    const holder = new THREE.Object3D();
+    holder.position.set(o.x, 0, o.z);
+    holder.rotation.y = o.horizontal ? 0 : -Math.PI / 2;
+    root.add(holder);
+    box(o.wall, 'plank', o.width, H - DOOR_TOP, W, 0, (DOOR_TOP + H) / 2, 0, holder);
   }
   // esteios nas pontas de cada trecho (cantos, portas e o encontro com as divisórias)
   const posts = new Map<string, { v: THREE.Vector2; wall: string }>();

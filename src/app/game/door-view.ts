@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Door, isOpen } from './door';
-import { HexCoord, hexKey, hexToWorld } from './hex';
+import { HexCoord, hexKey } from './hex';
 import { HexRect, inStructure } from './maps';
+import { doorOpening } from './house-plan';
 import { castsMovingShadow } from './static-shadow';
 import { METER } from './character-model';
 
@@ -12,6 +13,11 @@ import { METER } from './character-model';
 const LEAF_HEIGHT = 2.1 * METER;
 /** Altura da verga sobre o vão. */
 const LINTEL_HEIGHT = 0.2;
+/**
+ * Topo do vão (folha, folga do chão e verga). Daí para cima a parede da estrutura continua
+ * fechada, rente à porta (ver `buildHouse` e `buildHangar`): nada de buraco em cima.
+ */
+export const DOOR_TOP = LEAF_HEIGHT + 0.02 + LINTEL_HEIGHT;
 const LEAF_THICKNESS = 0.08;
 /** Folga entre a folha e os postes do batente. */
 const POST_GAP = 0.14;
@@ -79,16 +85,10 @@ export class DoorViews {
       if (!rect) continue;
       const key = hexKey(hex);
       // paredes de fundo e de frente correm no sentido X; laterais e divisórias, no sentido Z
-      const horizontal = hex.row === rect.rows[0] || hex.row === rect.rows[1];
-      const p = hexToWorld(hex, size);
-      const center = horizontal
-        ? new THREE.Vector3(
-            p.x,
-            0,
-            hexToWorld({ col: 0, row: hex.row }, size).z + (Math.sqrt(3) * size) / 4,
-          )
-        : new THREE.Vector3(p.x, 0, p.z);
-      const gap = horizontal ? 1.5 * size : Math.sqrt(3) * size;
+      const opening = doorOpening(hex, rect, size);
+      const horizontal = opening.horizontal;
+      const center = new THREE.Vector3(opening.x, 0, opening.z);
+      const gap = opening.width;
       const width = gap - 2 * POST_GAP;
       const base = horizontal ? 0 : -Math.PI / 2;
       const along = new THREE.Vector3(Math.cos(base), 0, -Math.sin(base));
@@ -159,10 +159,10 @@ export class DoorViews {
 
       // casca da aura: não desenha nada (nem cor nem profundidade), só dá a forma ao contorno
       const shell = new THREE.Mesh(
-        new THREE.BoxGeometry(gap, LEAF_HEIGHT + 0.02 + LINTEL_HEIGHT, 0.5),
+        new THREE.BoxGeometry(gap, DOOR_TOP, 0.5),
         new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
       );
-      shell.position.y = (LEAF_HEIGHT + 0.02 + LINTEL_HEIGHT) / 2;
+      shell.position.y = DOOR_TOP / 2;
       shell.userData['outlineShell'] = true;
       shell.raycast = () => undefined;
       holder.add(shell);

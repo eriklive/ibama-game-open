@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { COVER_HEIGHT, GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, playArea, structureView } from './maps';
+import { COVER_HEIGHT, GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, playArea, structureDisplay, structureView } from './maps';
 import { HEX_STEP, HexArea, HexCoord, hexDistance, hexKey, hexNeighbors, hexToWorld, reachableHexes, sameHex, worldToHex } from './hex';
 import { APPROACH_FX, waveArrival, waveBump, waveDuration } from './approach-fx';
 import { CharacterRig, ClipName, LegPose, METER, ModelDef, Pose, restLeg, restPose } from './character-model';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { CHASE_SLOWMO, slowmoFov, slowmoRate } from './chase-slowmo';
 import { BREAK_IN_SCENE, viewBlockers } from './break-in-scene';
-import { wallFloorShape } from './house-plan';
+import { wallFloor } from './house-plan';
 import {
   HANGAR_INTERIOR,
   HANGAR_ROOF,
@@ -557,7 +557,10 @@ export class HexBoard {
   /** Mundo por raio: blocos de chão e mata montados em volta do centro de carregamento. */
   private readonly stream: WorldStream;
   private profile: RenderProfile = RENDER_PROFILES.normal;
-  /** Na perseguição, a névoa fica onde está (`CHASE_CAMERA.viewCut` não vale): o mapa de corrida. */
+  /**
+   * O mapa de corrida (a perseguição): a névoa fica onde está (`CHASE_CAMERA.viewCut` não vale)
+   * e as estruturas aparecem inteiras, telhado e interior (ver `structureDisplay`).
+   */
   private readonly wideChase: boolean;
   private readonly sun = new THREE.DirectionalLight(0xffffff, 2.2);
   /** Chão "low poly" que acompanha o centro de carregamento (o que fica além do raio). */
@@ -3184,14 +3187,15 @@ export class HexBoard {
       new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.95 }),
     ];
     const wallKeys = new Set(walls.map(hexKey));
-    const doorKeys = new Set((this.map.doors ?? []).map(hexKey));
+    const common = commonDoors(this.map.doors ?? []);
     const split = new Set<string>();
     for (const { kind, rect, windows, fog } of this.map.structures ?? []) {
-      const built = kind === 'hangar' ? buildHangar(rect, wallKeys, HEX_SIZE) : buildHouse(rect, wallKeys, HEX_SIZE, doorKeys, windows);
-      if (kind === 'house') {
-        const nodes = [...walls, ...(this.map.doors ?? [])].filter((h) => inStructure(h, rect));
-        for (const k of this.splitHouseFloor(rect, nodes)) split.add(k);
-      }
+      // portas comuns (com folha): a parede continua por cima do vão delas
+      const doors = common.filter((d) => inStructure(d, rect));
+      const built = kind === 'hangar' ? buildHangar(rect, wallKeys, HEX_SIZE, doors) : buildHouse(rect, wallKeys, HEX_SIZE, doors, windows);
+      // piso meio a meio nos hexágonos de parede, igual em todas as estruturas
+      const nodes = [...walls, ...(this.map.doors ?? [])].filter((h) => inStructure(h, rect));
+      for (const k of this.splitStructureFloor(rect, nodes)) split.add(k);
       const roof = built.getObjectByName(kind === 'hangar' ? HANGAR_ROOF : HOUSE_ROOF);
       const lamps = built.getObjectByName(HANGAR_INTERIOR);
       this.structures.push({ kind, rect, doors: doorsOf(this.map, rect), object: built, roof, interior: lamps ? [lamps] : [] });
@@ -3234,7 +3238,6 @@ export class HexBoard {
         roomFog.update(0, clear ? 0 : 1);
       }
     }
-    const common = commonDoors(this.map.doors ?? []);
     if (common.length && this.structures.length) {
       this.doorViews = new DoorViews(common, this.structures.map((st) => st.rect), HEX_SIZE);
       this.scene.add(this.doorViews.group);
@@ -3256,52 +3259,45 @@ export class HexBoard {
   }
 
   /**
-   * Piso dos hexágonos de parede da casa: a parede (reta) corta cada um deles, então o hexágono
-   * fica com o chão do entorno (a cor dele) e, por cima, a parte de dentro com o piso da casa
-   * (ver `wallFloorShape`). Os recortes se repetem: meio a meio nas laterais, faixas de 1/4 e
-   * 3/4 no fundo e na frente, as quinas nos cantos. As portas e as divisórias ficam inteiras
-   * de piso. Devolve os hexágonos pintados.
+   * Piso dos hexágonos de parede das estruturas (casa, hangar): a parede (reta) corta cada um
+   * deles, então o hexágono fica com o chão do entorno e, por cima, a parte de dentro com o piso
+   * (ver `wallFloor`, a mesma regra para todas). Os recortes se repetem: meio a meio nas
+   * laterais, faixas de 1/4 e 3/4 no fundo e na frente, as quinas nos cantos. As portas e as
+   * divisórias ficam inteiras de piso. Devolve os hexágonos pintados.
    */
-  private splitHouseFloor(rect: HexRect, nodes: readonly HexCoord[]): string[] {
+  private splitStructureFloor(rect: HexRect, nodes: readonly HexCoord[]): string[] {
     const done: string[] = [];
     const shapes = new Map<string, THREE.BufferGeometry>();
     const material = new THREE.MeshStandardMaterial({ roughness: 0.85, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     const pieces = new Map<THREE.BufferGeometry, { tile: HexTile; local: THREE.Matrix4; color: THREE.Color }[]>();
-    const isDoor = (h: HexCoord) => this.map.doors?.some((d) => sameHex(d, h));
+    const isDoor = (h: HexCoord) => !!this.map.doors?.some((d) => sameHex(d, h));
+    const groundAt = (h: HexCoord) => this.map.ground?.get(hexKey(h));
     for (const h of nodes) {
       const tile = this.tiles.get(hexKey(h));
       if (!tile) continue;
-      const floor = new THREE.Color(GROUND.floor[tone(h)]);
-      const { shape, fraction } = wallFloorShape(h, rect, HEX_SIZE, HEX_SIZE * HEX_GAP * 0.985);
-      if (fraction > 0.999 || isDoor(h)) {
-        tile.baseColor.copy(floor);
-      } else {
-        // o chão do entorno: o de um vizinho fora da casa (grama, na clareira)
-        const out = hexNeighbors(h).find((n) => !inStructure(n, rect));
-        const ground = (out && this.map.ground?.get(hexKey(out))) || 'grass';
-        tile.baseColor.set(GROUND[ground === 'floor' ? 'grass' : ground][tone(h)]);
-        if (shape.length >= 3) {
-          const k = shape.map((p) => `${p.x.toFixed(3)},${p.z.toFixed(3)}`).join(' ');
-          let geo = shapes.get(k);
-          if (!geo) {
-            // leque a partir do primeiro vértice (o recorte é convexo), virado para cima
-            const pos: number[] = [];
-            for (let i = 1; i + 1 < shape.length; i++) {
-              const [a, b, c] = [shape[0], shape[i], shape[i + 1]];
-              const up = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) > 0;
-              const [p, q] = up ? [b, c] : [c, b];
-              pos.push(a.x, 0, a.z, p.x, 0, p.z, q.x, 0, q.z);
-            }
-            geo = new THREE.BufferGeometry();
-            geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-            geo.computeVertexNormals();
-            shapes.set(k, geo);
+      const { ground, inner: shape } = wallFloor(h, rect, { groundAt, door: isDoor(h), size: HEX_SIZE, radius: HEX_SIZE * HEX_GAP * 0.985 });
+      tile.baseColor.set(GROUND[ground][tone(h)]);
+      if (shape.length) {
+        const k = shape.map((p) => `${p.x.toFixed(3)},${p.z.toFixed(3)}`).join(' ');
+        let geo = shapes.get(k);
+        if (!geo) {
+          // leque a partir do primeiro vértice (o recorte é convexo), virado para cima
+          const pos: number[] = [];
+          for (let i = 1; i + 1 < shape.length; i++) {
+            const [a, b, c] = [shape[0], shape[i], shape[i + 1]];
+            const up = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) > 0;
+            const [p, q] = up ? [b, c] : [c, b];
+            pos.push(a.x, 0, a.z, p.x, 0, p.z, q.x, 0, q.z);
           }
-          const list = pieces.get(geo) ?? [];
-          // um pouco acima do topo do hexágono (sem brigar com ele na sombra), dentro do contorno
-          list.push({ tile, local: new THREE.Matrix4().makeTranslation(0, 0.006, 0), color: floor });
-          pieces.set(geo, list);
+          geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          geo.computeVertexNormals();
+          shapes.set(k, geo);
         }
+        const list = pieces.get(geo) ?? [];
+        // um pouco acima do topo do hexágono (sem brigar com ele na sombra), dentro do contorno
+        list.push({ tile, local: new THREE.Matrix4().makeTranslation(0, 0.006, 0), color: new THREE.Color(GROUND.floor[tone(h)]) });
+        pieces.set(geo, list);
       }
       tile.color.copy(tile.baseColor);
       this.field.mark(tile);
@@ -3486,10 +3482,11 @@ export class HexBoard {
       f.amount = 0;
     }
     for (const st of this.structures) {
-      const view = structureView(st.rect, agents, this.seeThrough(st.doors));
+      // na partida, com o telhado no lugar o interior nem é desenhado (nada vaza pelas frestas);
+      // no mapa de corrida a estrutura aparece inteira
+      const view = structureDisplay(st.rect, agents, this.seeThrough(st.doors), { hasRoof: !!st.roof, full: this.wideChase });
       if (st.roof) st.roof.visible = view.roof;
-      // com o telhado no lugar, o interior nem é desenhado (nada vaza pelas frestas)
-      for (const o of st.interior) o.visible = view.interior && (!st.roof || !view.roof);
+      for (const o of st.interior) o.visible = view.interior;
     }
   }
 
