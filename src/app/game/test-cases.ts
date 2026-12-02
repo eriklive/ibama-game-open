@@ -87,8 +87,8 @@ export const TEST_CASES: readonly TestCase[] = [
     active: 'iara',
     // Iara na pista, de frente para o portão; os dois a 4 hexágonos dela, à frente e pouco
     // abertos (os dois cabem na câmera da escolha). Só ela alcança os dois (Helena e Davi ficam na
-    // clareira). O da pá fica na ponta do portão, já de cara para o hangar. O vigia, que patrulha
-    // a pista, fica mais abaixo para não ficar entre eles
+    // clareira). O da pá fica na ponta do portão, já de cara para o hangar. O vigia do celular, que
+    // fica na pista, vai mais para baixo para não ficar entre eles
     agents: { iara: { col: 20, row: 22 } },
     enemies: {
       garimpeiro: { hex: { col: 24, row: 20 }, status: 'alert' },
@@ -108,7 +108,7 @@ export const TEST_CASES: readonly TestCase[] = [
     enemies: {
       'garimpeiro-pa': { hex: { col: 21, row: 18 }, status: 'surrendered' },
       garimpeiro: { hex: { col: 24, row: 19 }, status: 'surrendered' },
-      // o vigia patrulha a pista: fica mais abaixo, fora da cena
+      // o vigia do celular fica mais abaixo na pista, fora da cena
       'vigia-pista': { hex: { col: 21, row: 30 } },
       ...PILOTO_LONGE,
     },
@@ -159,6 +159,17 @@ export const TEST_CASES: readonly TestCase[] = [
       ...PILOTO_LONGE,
     },
     start: { kind: 'turn', agent: 'helena' },
+  },
+  {
+    id: 'vigias',
+    name: 'Vigias do hangar',
+    hint: 'Os dois vigias de fora do hangar: o do cigarro, à direita do portão, olha para a entrada; o do celular, na pista, enxerga só 2 hexágonos. Davi está a 3 dele, na frente: encerre a vez da Iara e, no turno inimigo, ele levanta o rosto e avista o Davi.',
+    mapId: 'aeroporto',
+    active: 'iara',
+    // Davi sozinho (fora do grupo das duas, que ficam na clareira da largada)
+    agents: { davi: { col: 21, row: 24 }, helena: { col: 5, row: 35 }, iara: { col: 4, row: 34 } },
+    enemies: { ...PILOTO_LONGE },
+    start: { kind: 'turn', agent: 'iara' },
   },
 ];
 

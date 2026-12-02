@@ -94,8 +94,10 @@ import {
   lineOfSight,
   onBoard,
   spawnEnemy,
+  looksUp,
   stationary,
   visionHexes,
+  visionRangeOf,
 } from '../../game/enemies';
 import { HiddenItem, SEARCH_RULES, beats, canReach, needsNoticeRoll } from '../../game/search';
 import {
@@ -377,6 +379,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * o passo que está na tela.
    */
   private enemyView: Pick<EnemyState, 'id' | 'hex' | 'facing' | 'status'> | null = null;
+  /** Vigia do celular de rosto levantado, na vez dele: o cone mostra o alcance cheio. */
+  private lookingUp: string | null = null;
   /** Último acontecimento com inimigos (avistou, correu, fugiu…), mostrado num aviso. */
   protected readonly notice = signal<SheetNotice | null>(null);
   /**
@@ -1327,6 +1331,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
           facing: e.facing,
           model: this.map!.enemies.find((s) => s.id === e.id)?.model,
           hidden: e.status === 'hidden',
+          ...(e.vigia ? { vigia: e.vigia } : {}),
         })),
       },
     );
@@ -1509,8 +1514,12 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       if (stale()) return;
       const enemy = this.enemy(id);
       if (!enemy || !canAct(enemy) || handled.has(id)) continue;
-      // parado no lugar (o Jô comendo): não anda nem gira, então nem chama a câmera
-      if (enemy.status === 'patrol' && stationary(enemy)) continue;
+      // parado no lugar (o Jô comendo, o vigia fumando): não anda nem gira, então nem chama a
+      // câmera. O do celular levanta o rosto e olha em volta.
+      if (enemy.status === 'patrol' && stationary(enemy)) {
+        if (looksUp(enemy) && (await this.lookUp(enemy, epoch))) await this.wait(300);
+        continue;
+      }
       // em alerta: antes de correr, quem está perto pode ir atrás dele
       if (enemy.status === 'alert' && (await this.tryChase(enemy, epoch, chased))) {
         if (stale()) return;
@@ -1535,6 +1544,13 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const act = planPatrolAct(this.core(), enemy.id, this.world(), this.rng);
     if (!this.dispatch(act)) return false;
     if (!act.path.length) {
+      // parado no lugar, olhou de onde está e avistou alguém
+      if (act.spotted) {
+        this.showSpotted(enemy.id, act.spotted);
+        if (this.board!.isCovered(enemy.hex)) return false;
+        await this.wait(900);
+        return true;
+      }
       if (this.board!.isCovered(enemy.hex)) return false;
       this.say(`${enemy.name} espera: o caminho está bloqueado`, 'info');
       return true;
@@ -1544,6 +1560,43 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     // o caminho já termina onde ele avistou: mostra o "!" e dá tempo de ver antes de seguir
     this.showSpotted(enemy.id, act.spotted);
     await this.wait(900);
+    return true;
+  }
+
+  /**
+   * Vigia do celular na vez dele: levanta o rosto e olha em volta (o cone cresce até o alcance
+   * normal); se avistar alguém, entra em alerta. Depois volta ao celular. Devolve se o jogador viu.
+   */
+  private async lookUp(enemy: EnemyState, epoch: number): Promise<boolean> {
+    const board = this.board!;
+    const act = planPatrolAct(this.core(), enemy.id, this.world(), this.rng);
+    if (board.isCovered(enemy.hex)) {
+      if (this.dispatch(act) && act.spotted) this.showSpotted(enemy.id, act.spotted);
+      return false;
+    }
+    board.focusHex(enemy.hex);
+    await this.wait(350);
+    if (this.epoch !== epoch) return true;
+    board.setEnemyLookingUp(enemy.id, true);
+    this.lookingUp = enemy.id;
+    this.refreshVision();
+    await this.wait(900);
+    if (this.epoch !== epoch) return true;
+    this.lookingUp = null;
+    if (!this.dispatch(act)) {
+      board.setEnemyLookingUp(enemy.id, false);
+      this.refreshVision();
+      return true;
+    }
+    if (act.spotted) {
+      board.setEnemyLookingUp(enemy.id, false);
+      this.showSpotted(enemy.id, act.spotted);
+      await this.wait(900);
+      return true;
+    }
+    await this.wait(500);
+    board.setEnemyLookingUp(enemy.id, false);
+    this.refreshVision();
     return true;
   }
 
@@ -4148,6 +4201,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Volta tudo ao começo da partida (posições, inimigos, portas, fogo…) sem começar a vez. */
   private resetMatch(): void {
     this.epoch++;
+    this.lookingUp = null;
     this.clearTimers();
     this.resetSlow();
     this.closeApproach();
@@ -4702,7 +4756,14 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       .map((e) => (view && e.id === view.id ? { ...e, ...view } : e))
       .filter((e) => e.status === 'patrol')
       .flatMap((e) =>
-        visionHexes(e, this.area, this.walls(), ENEMY_RULES.visionRange, ENEMY_RULES.visionAngle, this.lowCover).map(hexKey),
+        visionHexes(
+          e,
+          this.area,
+          this.walls(),
+          visionRangeOf(e, e.id === this.lookingUp),
+          ENEMY_RULES.visionAngle,
+          this.lowCover,
+        ).map(hexKey),
       );
     this.board?.setVision(keys);
   }

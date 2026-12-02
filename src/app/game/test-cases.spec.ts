@@ -13,8 +13,23 @@ import { isOpen, spawnDoors } from './door';
 import { HexCoord, hexKey } from './hex';
 import { TEST_CASES, findTestCase } from './test-cases';
 import { runnerStart } from './runner-maps';
+import { spawnEnemy, spotted } from './enemies';
 
 describe('casos de teste', () => {
+  it('vigias: o do celular não vê o Davi de cabeça baixa, mas vê quando levanta o rosto', () => {
+    const c = findTestCase('vigias')!;
+    const map = findMap(c.mapId)!;
+    const vigia = spawnEnemy(map.enemies.find((e) => e.id === 'vigia-pista')!);
+    const walls = blockedHexes(map);
+    const low = lowCoverHexes(map);
+    const agents = new Map(Object.entries(c.agents!));
+    expect(spotted(vigia, agents, playArea(map), walls, low)).toBeNull();
+    expect(spotted(vigia, agents, playArea(map), walls, low, true)).toBe('davi');
+    // o do cigarro não vê ninguém da equipe
+    const fumante = spawnEnemy(map.enemies.find((e) => e.id === 'garimpeiro')!);
+    expect(spotted(fumante, agents, playArea(map), walls, low, true)).toBeNull();
+  });
+
   it('cada caso aponta para mapa, agentes e inimigos que existem', () => {
     for (const c of TEST_CASES) {
       const map = findMap(c.mapId);

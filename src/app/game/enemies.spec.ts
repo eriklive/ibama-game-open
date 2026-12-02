@@ -22,6 +22,8 @@ import {
   spotted,
   stationary,
   visionHexes,
+  visionRangeOf,
+  looksUp,
 } from './enemies';
 import { HexCoord, hexDistance, hexKey, hexNeighbors, rectArea } from './hex';
 import { CHARACTERS, MAPS, playArea } from './maps';
@@ -78,6 +80,36 @@ describe('visão dos inimigos', () => {
     expect(spotted(e, agents, rectArea(12, 12), none)).toBe('helena');
     expect(spotted({ ...e, status: 'alert' }, agents, rectArea(12, 12), none)).toBeNull();
     expect(spotted(e, new Map([['helena', { col: 5, row: 3 }]]), rectArea(12, 12), none)).toBeNull();
+  });
+});
+
+describe('vigias parados', () => {
+  const at = { col: 5, row: 5 };
+  const facing = { col: 5, row: 8 };
+  const phone = spawnEnemy({ id: 'c', name: 'C', patrol: [at], facing, vigia: 'celular' });
+  const smoker = spawnEnemy({ id: 'f', name: 'F', patrol: [at], facing, vigia: 'cigarro' });
+  const far = new Map([['helena', { col: 5, row: 8 }]]);
+  const near = new Map([['helena', { col: 5, row: 7 }]]);
+
+  it('não andam e guardam o que fazem', () => {
+    expect(stationary(phone)).toBe(true);
+    expect(phone.vigia).toBe('celular');
+    expect(smoker.vigia).toBe('cigarro');
+  });
+
+  it('no celular enxerga só 2 hexágonos; na vez dele, levanta o rosto e enxerga o normal', () => {
+    expect(visionRangeOf(phone)).toBe(ENEMY_RULES.phoneVisionRange);
+    expect(visionRangeOf(phone, true)).toBe(ENEMY_RULES.visionRange);
+    expect(spotted(phone, near, rectArea(12, 12), none)).toBe('helena');
+    expect(spotted(phone, far, rectArea(12, 12), none)).toBeNull();
+    expect(spotted(phone, far, rectArea(12, 12), none, none, true)).toBe('helena');
+    expect(looksUp(phone)).toBe(true);
+  });
+
+  it('o do cigarro enxerga o alcance normal o tempo todo', () => {
+    expect(visionRangeOf(smoker)).toBe(ENEMY_RULES.visionRange);
+    expect(spotted(smoker, far, rectArea(12, 12), none)).toBe('helena');
+    expect(looksUp(smoker)).toBe(false);
   });
 });
 

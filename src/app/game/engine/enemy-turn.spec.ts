@@ -124,6 +124,35 @@ describe('motor: patrulha', () => {
   });
 });
 
+describe('motor: vigia do celular', () => {
+  const phone: EnemySpawn = {
+    id: 'c',
+    name: 'Vigia',
+    patrol: [{ col: 5, row: 5 }],
+    facing: { col: 5, row: 8 },
+    vigia: 'celular',
+  };
+
+  it('de cabeça baixa não vê quem está a 3; na vez dele, levanta o rosto, avista e entra em alerta', () => {
+    const s0 = game({ helena: { col: 5, row: 8 } }, phone);
+    expect(firstSighting(s0, new Map([['helena', { col: 5, row: 8 }]]), world())).toBeNull();
+    const act = planPatrolAct(s0, 'c', world(), fixed(0));
+    expect(act.path).toEqual([]);
+    expect(act.spotted).toEqual({ agent: 'helena', at: { col: 5, row: 8 } });
+    const s1 = run(s0, act);
+    expect(findEnemy(s1, 'c')!.status).toBe('alert');
+    expect(findEnemy(s1, 'c')!.hex).toEqual({ col: 5, row: 5 });
+    expect(s1.spottedAgents).toEqual(['helena']);
+  });
+
+  it('ninguém no alcance: levanta o rosto e continua parado, em patrulha', () => {
+    const s0 = game({ helena: { col: 5, row: 9 } }, phone);
+    const act = planPatrolAct(s0, 'c', world(), fixed(0));
+    expect(act.spotted).toBeUndefined();
+    expect(findEnemy(run(s0, act), 'c')!.status).toBe('patrol');
+  });
+});
+
 describe('motor: fuga', () => {
   const runner = (hex: HexCoord): EnemySpawn => ({ id: 'r', name: 'Piloto', patrol: [hex] });
   const alert = (s: GameState) =>

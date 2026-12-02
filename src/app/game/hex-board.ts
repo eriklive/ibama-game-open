@@ -29,7 +29,8 @@ import { WorldStream, forestFloor, rutPieces } from './world-stream';
 import { StaticShadow, castsMovingShadow } from './static-shadow';
 import { HexTile, TILT_HIDDEN, TileField } from './tile-field';
 import { Door, commonDoors, isOpen, seeThroughDoors } from './door';
-import { lineOfSight } from './enemies';
+import { Vigia, lineOfSight } from './enemies';
+import { SentryProps } from './sentry-props';
 import { DoorPush, DoorViews } from './door-view';
 import { SPOTLIGHT_LAYER, Spotlight } from './spotlight';
 import { OUTLINE_LAYER, TargetOutline } from './target-outline';
@@ -195,6 +196,8 @@ export interface BoardEnemy {
   model?: ModelDef;
   /** Começa fora do tabuleiro (escondido): aparece com `revealEnemy`. */
   hidden?: boolean;
+  /** Vigia parado: mexe no celular ou fuma enquanto vigia (ver `Vigia`). */
+  vigia?: Vigia;
 }
 
 /** Peça que anda pelo tabuleiro (agente ou inimigo). */
@@ -249,6 +252,12 @@ interface EnemyView extends Mover {
   cuffPose?: 'cuffed' | 'kneel';
   /** Olhando de um lado para o outro (susto do arrombamento): gira em volta de `base`. */
   scan?: { base: number; phase: number };
+  /** Vigia parado: o clipe de repouso é o do celular ou o do cigarro, com o objeto na mão. */
+  vigia?: Vigia;
+  /** O celular ou o cigarro na mão (com o modelo 3D). */
+  props?: SentryProps;
+  /** Vigia do celular de rosto levantado (na vez dele): olha em volta. */
+  lookingUp?: boolean;
   /** Posição de largada (vai correr): o corpo se inclina e encolhe; `stanceMix` anima a entrada e a saída. */
   stance?: boolean;
   stanceMix?: number;
@@ -1779,6 +1788,7 @@ export class HexBoard {
       e.group.position.x = p.x;
       e.group.position.z = p.z;
       e.facing = e.facingGoal = st.facing;
+      e.lookingUp = false;
       e.gone = st.gone;
       e.presence = st.gone ? 0 : 1;
       this.setEnemyAlert(st.id, st.alert);
@@ -1823,16 +1833,36 @@ export class HexBoard {
     // com modelo 3D, o rendido fica algemado (a peça simples só mostra a bandeira branca)
     if (!e.running) e.rig?.play(this.enemyRestClip(e), 0.3);
     e.rig?.setCuffed(e.surrendered);
+    // em alerta ou rendido, larga o celular / o cigarro
+    e.props?.setVisible(!e.alert && !e.surrendered);
     e.bodyMaterial.color.set(e.surrendered ? COLORS.enemySurrendered : e.alert ? COLORS.enemyAlert : COLORS.enemy);
     e.alertSprite.visible = e.alert;
     e.flagSprite.visible = e.surrendered && !e.rig;
   }
 
   /**
-   * Clipe parado do inimigo: rendido fica algemado, de pé ou ajoelhado (`cuffPose`).
+   * Clipe parado do inimigo: rendido fica algemado, de pé ou ajoelhado (`cuffPose`). O vigia
+   * parado mexe no celular ou fuma; o do celular, na vez dele, levanta o rosto e olha em volta.
    */
   private enemyRestClip(e: EnemyView): ClipName {
-    return e.surrendered ? (e.cuffPose ?? 'cuffed') : 'idle';
+    if (e.surrendered) return e.cuffPose ?? 'cuffed';
+    if (e.alert || !e.vigia) return 'idle';
+    const clip: ClipName = e.lookingUp ? 'look' : e.vigia === 'celular' ? 'phone' : 'smoke';
+    return e.rig?.has(clip) ? clip : 'idle';
+  }
+
+  /**
+   * Vigia do celular na vez dele: levanta o rosto e olha em volta (`on`) ou volta para o
+   * celular. Só a animação: o alcance da visão é da regra (`visionRangeOf`).
+   */
+  setEnemyLookingUp(id: string, on: boolean): void {
+    const e = this.enemies.get(id);
+    if (!e || e.lookingUp === on) return;
+    e.lookingUp = on;
+    if (e.running) return;
+    const clip = this.enemyRestClip(e);
+    e.rig?.play(clip, 0.4);
+    if (clip === 'look') e.rig?.setTimeScale('look', 1.6);
   }
 
   /**
@@ -2941,6 +2971,7 @@ export class HexBoard {
     this.clearAimFx();
     cancelAnimationFrame(this.frameId);
     for (const u of [...this.units.values(), ...this.enemies.values()]) u.rig?.dispose();
+    for (const e of this.enemies.values()) e.props?.dispose();
     this.resizeObserver.disconnect();
     this.unbindInput();
     this.stream.dispose();
@@ -4264,6 +4295,7 @@ export class HexBoard {
       gone: false,
       baseY: 0.15,
       signY: 1.05,
+      ...(enemy.vigia ? { vigia: enemy.vigia } : {}),
     });
     if (enemy.hidden) {
       const view = this.enemies.get(enemy.id)!;
@@ -4292,6 +4324,9 @@ export class HexBoard {
     e.signY = BASE_TOP + def.height + 0.45;
     e.alertSprite.scale.set(0.9, 0.9, 1);
     e.rig = rig;
+    const hand = rig.object.getObjectByName('hand_r');
+    if (e.vigia && hand) e.props = new SentryProps(rig.object, hand, rig.object.getObjectByName('Head') ?? null, e.vigia);
+    e.props?.setVisible(!e.alert && !e.surrendered);
     // com o modelo, a algema mostra quem se rendeu: a bandeira branca fica só na peça simples
     e.flagSprite.visible = false;
     rig.play(this.enemyRestClip(e), 0);
@@ -5106,6 +5141,7 @@ export class HexBoard {
         if (e.rig) mixPose(e.rig.pose, restPose(), BOLT_STANCE, e.stanceMix);
       }
       e.rig?.update(dt * this.animRate(e.id));
+      e.props?.update(dt * this.animRate(e.id), e.rig?.phaseOf('smoke') ?? null, reducedMotionQuery());
       e.facing += angleDelta(e.facing, e.facingGoal) * (1 - Math.exp(-dt * 12 * sceneRate));
       e.group.rotation.y = -e.facing;
       e.presence += ((e.gone ? 0 : 1) - e.presence) * (1 - Math.exp(-dt * 7));

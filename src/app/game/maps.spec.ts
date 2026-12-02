@@ -47,7 +47,25 @@ describe('mapas', () => {
         expect(reach.has(hexKey(p)), hexKey(p)).toBe(true);
       }
     });
+
+    it(`${map.id}: vigias ficam parados (rota de um ponto só, sem vaguear)`, () => {
+      for (const e of map.enemies.filter((s) => s.vigia)) {
+        expect(e.patrol, e.id).toHaveLength(1);
+        expect(e.wander, e.id).toBeUndefined();
+      }
+    });
   }
+
+  it('aeroporto: os dois de fora do hangar vigiam parados: o do cigarro a entrada, o do celular a frente', () => {
+    const map = MAPS.find((m) => m.id === 'aeroporto')!;
+    const by = (id: string) => map.enemies.find((e) => e.id === id)!;
+    expect(by('garimpeiro').vigia).toBe('cigarro');
+    expect(by('vigia-pista').vigia).toBe('celular');
+    // o do cigarro, à direita do portão, olha para a esquerda (ao longo do portão)
+    expect(by('garimpeiro').facing!.col).toBeLessThan(by('garimpeiro').patrol[0].col);
+    // o do celular olha para a frente (para o sul, longe do hangar)
+    expect(by('vigia-pista').facing!.row).toBeGreaterThan(by('vigia-pista').patrol[0].row);
+  });
 
   it('aeroporto: só se entra no hangar pelo portão e pelas duas portas dos fundos', () => {
     const map = MAPS.find((m) => m.id === 'aeroporto')!;
