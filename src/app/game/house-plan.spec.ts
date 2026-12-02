@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { HexCoord, hexKey } from './hex';
-import { wallFloor, wallFloorShape } from './house-plan';
+import { doorOpening, houseInterior, wallFloor, wallFloorShape } from './house-plan';
 import { MAPS, structureRect } from './maps';
 
 const map = MAPS.find((m) => m.id === 'aeroporto')!;
@@ -86,5 +86,25 @@ describe('piso meio a meio das estruturas (casa e hangar, a mesma regra)', () =>
     expect(plan(h(35, 28))).toEqual({ ground: 'floor', inner: [] });
     // sem mapa de chão: grama
     expect(wallFloor(h(41, 28), rect).ground).toBe('grass');
+  });
+});
+
+describe('vão das portas (a parede continua por cima dele)', () => {
+  const hangar = structureRect(map, 'hangar')!;
+
+  it('porta na lateral da casa: vão no sentido Z, na linha da parede, de um hexágono inteiro', () => {
+    const o = doorOpening(h(29, 29), rect);
+    expect(o.horizontal).toBe(false);
+    expect(o.wall).toBe('col 29');
+    expect(o.x).toBeCloseTo(houseInterior(rect).x0, 5);
+    expect(o.width).toBeCloseTo(Math.sqrt(3), 5);
+  });
+
+  it('porta dos fundos do hangar: vão no sentido X, na linha da parede do fundo', () => {
+    const o = doorOpening(h(14, 4), hangar);
+    expect(o.horizontal).toBe(true);
+    expect(o.wall).toBe('row 4');
+    expect(o.z).toBeCloseTo(houseInterior(hangar).z0, 5);
+    expect(o.width).toBeCloseTo(1.5, 5);
   });
 });

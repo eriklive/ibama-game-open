@@ -3187,10 +3187,12 @@ export class HexBoard {
       new THREE.MeshStandardMaterial({ color: COLORS.wall, roughness: 0.95 }),
     ];
     const wallKeys = new Set(walls.map(hexKey));
-    const doorKeys = new Set((this.map.doors ?? []).map(hexKey));
+    const common = commonDoors(this.map.doors ?? []);
     const split = new Set<string>();
     for (const { kind, rect, windows, fog } of this.map.structures ?? []) {
-      const built = kind === 'hangar' ? buildHangar(rect, wallKeys, HEX_SIZE) : buildHouse(rect, wallKeys, HEX_SIZE, doorKeys, windows);
+      // portas comuns (com folha): a parede continua por cima do vão delas
+      const doors = common.filter((d) => inStructure(d, rect));
+      const built = kind === 'hangar' ? buildHangar(rect, wallKeys, HEX_SIZE, doors) : buildHouse(rect, wallKeys, HEX_SIZE, doors, windows);
       // piso meio a meio nos hexágonos de parede, igual em todas as estruturas
       const nodes = [...walls, ...(this.map.doors ?? [])].filter((h) => inStructure(h, rect));
       for (const k of this.splitStructureFloor(rect, nodes)) split.add(k);
@@ -3236,7 +3238,6 @@ export class HexBoard {
         roomFog.update(0, clear ? 0 : 1);
       }
     }
-    const common = commonDoors(this.map.doors ?? []);
     if (common.length && this.structures.length) {
       this.doorViews = new DoorViews(common, this.structures.map((st) => st.rect), HEX_SIZE);
       this.scene.add(this.doorViews.group);

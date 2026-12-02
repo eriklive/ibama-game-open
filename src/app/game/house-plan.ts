@@ -39,6 +39,32 @@ export function houseInterior(
   };
 }
 
+/**
+ * Vão de uma porta na parede reta da estrutura: o meio dele (no chão), a largura (de um trecho de
+ * parede ao outro) e se a parede corre no sentido X (fundo e frente) ou Z (laterais e
+ * divisórias). `wall` é o nome do trecho de parede, o mesmo de `buildHouse`.
+ */
+export interface DoorOpening {
+  x: number;
+  z: number;
+  width: number;
+  horizontal: boolean;
+  wall: string;
+}
+
+export function doorOpening(door: HexCoord, rect: PlanRect, size = 1): DoorOpening {
+  const horizontal = door.row === rect.rows[0] || door.row === rect.rows[1];
+  const p = hexToWorld(door, size);
+  return {
+    x: p.x,
+    // fundo e frente passam na média das fileiras par e ímpar (ver `houseInterior`)
+    z: horizontal ? hexToWorld({ col: 0, row: door.row }, size).z + (Math.sqrt(3) * size) / 4 : p.z,
+    width: horizontal ? 1.5 * size : Math.sqrt(3) * size,
+    horizontal,
+    wall: horizontal ? `row ${door.row}` : `col ${door.col}`,
+  };
+}
+
 /** Recorta um polígono convexo pelo semiplano `n · p <= c` (Sutherland–Hodgman). */
 function clip(poly: Point[], nx: number, nz: number, c: number): Point[] {
   const out: Point[] = [];
