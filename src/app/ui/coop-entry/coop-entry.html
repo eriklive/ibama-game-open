@@ -1,0 +1,151 @@
+<div class="backdrop" aria-hidden="true" (click)="back()"></div>
+<section class="card" data-testid="coop-entry">
+  <header class="top">
+    <div class="titles">
+      <span class="kicker">Até 3 jogadores, cada um no seu aparelho</span>
+      <h2 id="coop-title">Jogar junto</h2>
+    </div>
+    <button
+      type="button"
+      class="close"
+      data-testid="coop-fechar"
+      [attr.aria-label]="busy() ? 'Desistir de conectar' : 'Fechar'"
+      (click)="back()"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      @if (backGlyph()) {
+        <span class="pad-glyph" aria-hidden="true">{{ backGlyph() }}</span>
+      }
+    </button>
+  </header>
+
+  @if (stored(); as s) {
+    <button
+      type="button"
+      class="btn btn-primary resume"
+      data-testid="coop-voltar"
+      [disabled]="busy()"
+      (click)="resume.emit()"
+    >
+      Voltar para a sala <span class="code-inline">{{ s.code }}</span>
+    </button>
+  }
+
+  <label class="field">
+    <span class="label">Seu nome</span>
+    <input
+      #nameInput
+      type="text"
+      data-testid="coop-nome"
+      autocomplete="nickname"
+      enterkeyhint="done"
+      [attr.maxlength]="maxName"
+      [value]="nameText()"
+      [disabled]="busy()"
+      (input)="setName($any($event.target).value)"
+    />
+  </label>
+
+  <div class="choices">
+    <div class="choice">
+      <h3>Nova operação</h3>
+      <p>Você cria a sala e passa o código para os outros.</p>
+      <button
+        #createBtn
+        type="button"
+        class="btn btn-primary"
+        data-testid="coop-criar"
+        [disabled]="busy()"
+        (click)="doCreate()"
+      >
+        Criar sala
+      </button>
+    </div>
+
+    <span class="or" aria-hidden="true">ou</span>
+
+    <form class="choice" (submit)="doJoin($event)">
+      <h3><label for="coop-code">Entrar numa sala</label></h3>
+      <p>Digite o código de 4 letras que o dono da sala mostrou.</p>
+      <div class="join-row">
+        <input
+          #codeInput
+          id="coop-code"
+          class="code-input"
+          type="text"
+          data-testid="coop-codigo"
+          placeholder="ABCD"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          enterkeyhint="go"
+          maxlength="6"
+          [value]="codeText()"
+          [disabled]="busy()"
+          (input)="setCode($any($event.target).value)"
+        />
+        <button type="submit" class="btn" data-testid="coop-entrar" [disabled]="busy()">
+          Entrar
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <div class="status" role="status" aria-live="polite">
+    @if (status() === 'connecting') {
+      <span class="dot" aria-hidden="true"></span> Conectando ao servidor…
+    } @else if (status() === 'reconnecting') {
+      <span class="dot warn" aria-hidden="true"></span> O servidor não responde. Tentando de novo…
+    }
+    @if (busy()) {
+      <button type="button" class="link" data-testid="coop-cancelar" (click)="cancel.emit()">
+        Desistir
+      </button>
+    }
+  </div>
+
+  @if (message(); as m) {
+    <p class="error" role="alert" data-testid="coop-erro">{{ m }}</p>
+  }
+
+  <div class="server">
+    <button
+      type="button"
+      class="link server-toggle"
+      data-testid="coop-servidor"
+      [attr.aria-expanded]="serverOpen()"
+      aria-controls="coop-server"
+      (click)="serverOpen.set(!serverOpen())"
+    >
+      Servidor: {{ server() || 'este mesmo endereço' }}
+      <svg viewBox="0 0 24 24" aria-hidden="true" [class.open]="serverOpen()">
+        <path d="M6 9l6 6 6-6" />
+      </svg>
+    </button>
+    @if (serverOpen()) {
+      <form id="coop-server" class="server-form" (submit)="saveServer($event)">
+        @if (serverNotice(); as n) {
+          <p class="notice" data-testid="coop-aviso-servidor">{{ n }}</p>
+        }
+        <label class="field">
+          <span class="label">Endereço do servidor (vazio = este mesmo endereço)</span>
+          <div class="join-row">
+            <input
+              type="text"
+              data-testid="coop-servidor-campo"
+              placeholder="wss://meu-servidor.exemplo"
+              autocomplete="url"
+              spellcheck="false"
+              [value]="serverText()"
+              [disabled]="busy()"
+              (input)="serverText.set($any($event.target).value)"
+            />
+            <button type="submit" class="btn btn-ghost" data-testid="coop-servidor-salvar" [disabled]="busy()">
+              Usar
+            </button>
+          </div>
+        </label>
+      </form>
+    }
+  </div>
+</section>

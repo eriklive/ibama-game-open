@@ -37,6 +37,8 @@ export class NetService {
   readonly lastRejected = signal<Extract<ServerMessage, { t: 'rejected' }> | null>(null);
   readonly lastError = signal<Extract<ServerMessage, { t: 'error' }> | null>(null);
   readonly latency = signal<number | null>(null);
+  /** A sala fechou (`left`, `expired`, `shutdown`, `replaced`): para a tela explicar por quê. */
+  readonly lastClosed = signal<Extract<ServerMessage, { t: 'closed' }> | null>(null);
 
   readonly connected = computed(() => this.status() === 'open');
   /** Sou o dono da sala (posso escolher mapa e Capitão e começar). */
@@ -135,6 +137,12 @@ export class NetService {
     this.reset();
   }
 
+  /** Fecha a conexão sem sair da sala (o token fica: `resume()` volta depois). */
+  close(): void {
+    this.client?.close();
+    this.reset();
+  }
+
   /** Cada leva de ações (com o estado de antes, para animar a partir dele). */
   onActions(fn: (m: NetEvents['actions'], before: GameState) => void): () => void {
     this.actionHandlers.add(fn);
@@ -189,7 +197,10 @@ export class NetService {
       this.lastError.set(m);
       this.reset();
     });
-    c.on('closed', () => this.reset());
+    c.on('closed', (m) => {
+      this.lastClosed.set(m);
+      this.reset();
+    });
     c.on('latency', (ms) => this.latency.set(ms));
     this.client = c;
     return c;

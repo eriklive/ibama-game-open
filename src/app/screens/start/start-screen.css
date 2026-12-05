@@ -47,7 +47,18 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
 .sub { font-size: 13px; opacity: .85; }
 .state { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; opacity: .8; }
 
-.actions { display: flex; justify-content: center; }
+.actions { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.coop-btn {
+  position: relative;
+  width: 100%; max-width: 360px; min-height: 56px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  font-size: 22px; line-height: 1.1;
+}
+.coop-btn .pad-glyph { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); margin: 0; }
+.coop-sub { font-family: var(--body); font-size: 12px; letter-spacing: .3px; color: var(--muted); }
+
+/* entrada do cooperativo: na frente de tudo */
+.coop { position: fixed; inset: 0; z-index: 20; }
 .start-btn { width: 100%; max-width: 360px; min-height: 64px; font-size: 28px; }
 
 .start-btn { position: relative; }
