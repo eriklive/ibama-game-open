@@ -7,6 +7,7 @@ import { LobbyScreen } from './screens/lobby/lobby-screen';
 import { CHARACTERS, findMap } from './game/maps';
 import { RaceLab } from './lab/race-lab';
 import { SaveGames } from './game/save-game';
+import { ROOM_PARAM } from './game/coop-room';
 
 /** Só entra na partida se o mapa existir e estiver disponível. */
 const mapAvailable: CanActivateFn = (route) =>
@@ -23,9 +24,10 @@ const agentExists: CanActivateFn = (route) =>
  * para a partida, que carrega o save sozinha. Depois disso, a tela inicial abre normalmente
  * ("Sair", "Novo jogo").
  */
-const resumeSave: CanActivateFn = () => {
+const resumeSave: CanActivateFn = (route) => {
   const router = inject(Router);
-  if (router.navigated) return true;
+  // convite do cooperativo (`#/?sala=ABCD`): a tela inicial abre com a sala preenchida
+  if (router.navigated || route.queryParamMap.has(ROOM_PARAM)) return true;
   const mapId = inject(SaveGames).read('auto')?.mapId;
   return mapId && findMap(mapId) ? router.createUrlTree(['/jogo', mapId]) : true;
 };

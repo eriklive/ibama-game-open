@@ -1,0 +1,67 @@
+<section class="sheet" [style.--agent]="agent().color" [attr.data-testid]="'sala-ficha-' + agent().id">
+  <header class="head">
+    <div class="who">
+      <span class="kicker">{{ agent().className }}</span>
+      <h2>Ficha de {{ agent().name }}</h2>
+    </div>
+    <button type="button" class="close" data-testid="sala-ficha-fechar" aria-label="Fechar a ficha" (click)="closed.emit()">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+      @if (backGlyph()) {
+        <span class="pad-glyph" aria-hidden="true">{{ backGlyph() }}</span>
+      }
+    </button>
+  </header>
+
+  <p class="owner" [class.mine]="agent().canEdit">{{ owner() }}</p>
+
+  @if (agent().canEdit) {
+    <div class="free" [class.spent]="free() <= 0" role="status" [attr.aria-label]="'Pontos livres: ' + free()">
+      <span>Ponto livre</span><b>{{ free() }}</b>
+    </div>
+  }
+
+  <ul class="stats">
+    @for (r of rows(); track r.key; let i = $index) {
+      <li class="stat" [class.pad-on]="padFocus() && agent().canEdit && padStat() === i" [attr.data-testid]="'sala-stat-' + r.key">
+        <div class="stat-head">
+          <span class="stat-name">{{ r.name }}</span>
+          <span class="stat-effect">{{ r.effect }}@if (r.fromClass) {<span class="from"> ({{ r.fromClass }})</span>}</span>
+        </div>
+        <div class="stat-row">
+          @if (agent().canEdit) {
+            <button
+              type="button"
+              class="step"
+              [disabled]="!r.canDec"
+              [attr.aria-label]="'Remover ponto de ' + r.aria"
+              [attr.data-testid]="'sala-menos-' + r.key"
+              (click)="dec(r.key)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+            </button>
+          }
+          <div class="ruler" role="img" [attr.aria-label]="r.name + ': ' + signed(r.value)">
+            @for (cell of r.cells; track cell.unit) {
+              <span [class]="'cell ' + cell.state"></span>
+            }
+            <span class="zero" aria-hidden="true"></span>
+          </div>
+          @if (agent().canEdit) {
+            <button
+              type="button"
+              class="step"
+              [disabled]="!r.canInc"
+              [attr.aria-label]="'Adicionar ponto em ' + r.aria"
+              [attr.data-testid]="'sala-mais-' + r.key"
+              (click)="inc(r.key)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            </button>
+          }
+          <span class="val">{{ signed(r.value) }}</span>
+        </div>
+      </li>
+    }
+  </ul>
+  <p class="note">Capitão ou Agente: quem escolhe é o dono da sala.</p>
+</section>
