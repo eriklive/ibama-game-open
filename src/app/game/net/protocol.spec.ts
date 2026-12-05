@@ -100,11 +100,40 @@ describe('protocolo', () => {
       ask: { key: '0' },
       take: { item: 'arma' },
       burn: { target: 'aviao' },
+      pickChaser: { agent: 'davi' },
+      pickTarget: { enemy: 'piloto' },
+      chaseResult: { result: 'agarrou', agentAt: 2, enemyAt: 3 },
     };
     for (const type of INTENT_TYPES) {
       const parsed = parseIntent({ type, ...samples[type] });
       expect(parsed.ok, type).toBe(true);
     }
+  });
+
+  it('intenções da perseguição: campo a campo, só com os campos conhecidos', () => {
+    expect(parseIntent({ type: 'pickChaser', agent: null, extra: 1 })).toEqual({
+      ok: true,
+      msg: { type: 'pickChaser', agent: null },
+    });
+    expect(parseIntent({ type: 'pickTarget', enemy: null })).toEqual({
+      ok: true,
+      msg: { type: 'pickTarget', enemy: null },
+    });
+    expect(
+      parseIntent({ type: 'chaseResult', result: 'fugiu', agentAt: 0, enemyAt: 7, track: [] }),
+    ).toEqual({ ok: true, msg: { type: 'chaseResult', result: 'fugiu', agentAt: 0, enemyAt: 7 } });
+    const bad = [
+      { type: 'pickChaser' },
+      { type: 'pickChaser', agent: 'jo' },
+      { type: 'pickTarget' },
+      { type: 'pickTarget', enemy: 3 },
+      { type: 'chaseResult', result: 'empatou', agentAt: 0, enemyAt: 1 },
+      { type: 'chaseResult', result: 'agarrou', agentAt: -1, enemyAt: 1 },
+      { type: 'chaseResult', result: 'agarrou', agentAt: 0.5, enemyAt: 1 },
+      { type: 'chaseResult', result: 'agarrou', agentAt: 0 },
+      { type: 'chase' },
+    ].map((v) => parseIntent(v).ok);
+    expect(bad).not.toContain(true);
   });
 
   it('mensagens do servidor: tipo conhecido e campos principais', () => {
