@@ -32,6 +32,7 @@ import {
   GROUP_STAT_BONUS,
   STAT_KEYS,
   STAT_RULES,
+  STAT_TEXT,
   StatKey,
   Stats,
   addPoint,
@@ -42,41 +43,6 @@ import {
   rulerCells,
   signed,
 } from '../../game/stats';
-
-/** Textos de cada atributo na ficha. */
-const STAT_TEXT: Record<
-  StatKey,
-  { name: string; aria: string; on: string; off: string; field: string }
-> = {
-  vigor: {
-    name: 'Vigor',
-    aria: 'vigor',
-    on: 'de movimento',
-    off: 'Movimento sem modificador',
-    field: 'Movimento',
-  },
-  intimidacao: {
-    name: 'Intimidação',
-    aria: 'intimidação',
-    on: 'de alcance na abordagem',
-    off: 'Abordagem sem modificador',
-    field: 'Abordagem',
-  },
-  iniciativa: {
-    name: 'Iniciativa',
-    aria: 'iniciativa',
-    on: 'para arrancar',
-    off: 'Arrancada sem modificador',
-    field: 'Arrancada',
-  },
-  agilidade: {
-    name: 'Agilidade',
-    aria: 'agilidade',
-    on: 'no pulo',
-    off: 'Pulo sem modificador',
-    field: 'Pulo',
-  },
-};
 
 /** A partir desta largura, a ficha fica ao lado do modelo (layout "web"). */
 const WIDE_QUERY = '(min-width: 900px)';
