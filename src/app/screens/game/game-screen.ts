@@ -52,6 +52,7 @@ import { NetService } from '../../game/net/net.service';
 import { OnlineMatch } from '../../game/net/online-match';
 import { e2eProbe } from '../../game/e2e-probe';
 import { rollTerms } from '../../game/roll-terms';
+import { previewMarks } from '../../ui/approach-tablet/tablet-layout';
 import { ChaseOfferView, chaseOfferSheet, chaseOfferView, targetOptions } from '../../game/chase-offer';
 import { TurnBanner } from '../../ui/turn-banner/turn-banner';
 import { NetStatusBar } from '../../ui/net-status/net-status';
@@ -588,10 +589,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (!this.approaching()) return null;
     const from = this.positions().get(this.active().id);
     if (!from) return null;
-    const { surrender, roll, flee } = this.approachPlan();
-    const targets = this.missionTargets();
     const at = (id: string) => this.board?.pieceOnScreen(id) ?? null;
-    const alvo = (id: string) => (targets.has(id) ? ' · alvo!' : '');
     const radius = this.activeApproach().radius;
     return {
       agent: this.active().name,
@@ -602,22 +600,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       agentAt: at(this.active().id),
       ring: this.board?.groundRingOnScreen(from, radius) ?? [],
       preview: true,
-      marks: [
-        ...surrender.map((e) => ({
-          id: e.id, name: e.name, result: 'surrender' as const, note: 'se rende', roll: null, at: at(e.id),
-        })),
-        ...roll.map((c) => ({
-          id: c.enemy.id,
-          name: c.enemy.name,
-          result: 'roll' as const,
-          note: 'rola d20',
-          roll: `${this.percent(c.chance)} de escapar${alvo(c.enemy.id)}`,
-          at: at(c.enemy.id),
-        })),
-        ...flee.map((e) => ({
-          id: e.id, name: e.name, result: 'flee' as const, note: 'vai correr', roll: alvo(e.id).slice(3) || null, at: at(e.id),
-        })),
-      ],
+      marks: previewMarks(this.approachPlan(), this.missionTargets(), at),
     };
   });
 
@@ -1220,10 +1203,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Modificador do teste como parcela da conta (" −1"), vazio quando é 0. */
   protected modTerm(v: number): string {
     return v ? ` ${signed(v)}` : '';
-  }
-  /** Chance em porcentagem, para a prévia ("65%"). */
-  protected percent(p: number): string {
-    return `${Math.round(p * 100)}%`;
   }
 
   protected readonly approachCount = computed(() => {
@@ -4334,7 +4313,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     void this.router.navigate(['/']);
   }
 
+  /** O relatório final: Voltar ao início (no cooperativo, sai da sala, que acabou). */
   protected exit(): void {
+    this.match.leave();
     this.router.navigate(['/']);
   }
 
@@ -4345,8 +4326,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected hexColor(c: Character): string {
     return '#' + c.color.toString(16).padStart(6, '0');
   }
-
-  // ---------- controle (DualShock 4) ----------
 
   // ---------- entrada: teclado e controle (ver `game/input.ts`) ----------
 
@@ -4639,8 +4618,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       ? buildWorld(this.map)
       : { mapId: '', area: this.area, blocked: new Set(), lowCover: new Set(), roomWalls: new Set(), structures: [], mapDoors: [], chase: false, burnables: [], hidden: [], keyPanel: null, objectives: [] });
   }
-
-  /** Hexágonos que um inimigo não pode atravessar: paredes, agentes e os outros inimigos. */
 
   /** Pinta no tabuleiro o que os inimigos em patrulha enxergam. */
   private refreshVision(): void {

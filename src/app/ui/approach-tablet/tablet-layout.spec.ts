@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TabletMarkIn, layoutTablet, reticlePath, ringPath, roughLoop } from './tablet-layout';
+import { TabletMarkIn, layoutTablet, previewMarks, reticlePath, ringPath, roughLoop } from './tablet-layout';
 
 const rect = { x: 20, y: 60, w: 340, h: 500 };
 const mark = (
@@ -141,5 +141,26 @@ describe('layoutTablet', () => {
       expect(b.x).toBeGreaterThanOrEqual(rect.x);
       expect(b.x + b.w).toBeLessThanOrEqual(rect.x + rect.w);
     }
+  });
+});
+
+describe('previewMarks', () => {
+  it('se rende, rola com a chance e corre; o alvo da missão é marcado', () => {
+    const marks = previewMarks(
+      {
+        surrender: [{ id: 'a', name: 'A' }],
+        roll: [{ enemy: { id: 'jo', name: 'Jô' }, chance: 0.35 }],
+        flee: [{ id: 'c', name: 'C' }, { id: 'jo2', name: 'Jô 2' }],
+      },
+      new Set(['jo', 'jo2']),
+      (id) => (id === 'a' ? { x: 1, y: 2 } : null),
+    );
+    expect(marks.map((m) => [m.id, m.result, m.note, m.roll])).toEqual([
+      ['a', 'surrender', 'se rende', null],
+      ['jo', 'roll', 'rola d20', '35% de escapar · alvo!'],
+      ['c', 'flee', 'vai correr', null],
+      ['jo2', 'flee', 'vai correr', 'alvo!'],
+    ]);
+    expect(marks[0].at).toEqual({ x: 1, y: 2 });
   });
 });
