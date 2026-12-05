@@ -35,6 +35,8 @@ Um módulo por sistema, reaproveitando as regras puras que já existiam (`enemie
 | `evidence.ts` | investigação: percepção, achados (arma, GPS, rádio), a chave do avião |
 | `talk.ts` | interrogatório: a conversa aberta, cada pergunta, a caderneta, pistas e comparsas |
 | `fire.ts` | queima (quem vê o fogo entra em alerta) e o fim da operação |
+| `setup.ts` | montagem pura da partida: `GameState` inicial e `MatchWorld` a partir do mapa e da escalação |
+| `intent.ts` | intenções do jogador (sem dado sorteado) e `resolveIntent`, que vira ações resolvidas |
 | `index.ts` | junta tudo: `GameAction`, `validateAction`, `applyAction` |
 
 Como já funciona:
@@ -108,7 +110,253 @@ servidor vem depois, quando o jogo inteiro rodar no motor.
     vai inteiro para o motor e `patchEnemy` sai.
 11. **Servidor** (`server/`): Node + `ws`, salas com código curto, dono de cada agente (o dono
     da sala fica com os que sobrarem), reconexão, e o build servido junto. Rodando local é o
-    modo de rede local; publicado, o online (`wss://`).
+    modo de rede local; publicado, o online (`wss://`). A infraestrutura está pronta (ver
+    **Servidor e rede** abaixo); falta ligar as telas.
+
+## Servidor e rede
+
+Tudo o que é regra continua no motor; o servidor só guarda a sala, confere o dono e a vez,
+**sorteia** e transmite. O cliente nunca sorteia: ele manda uma **intenção** e recebe as ações já
+resolvidas, que aplica com `applyAction` e anima.
+
+| Onde | O que tem |
+|---|---|
+| `src/app/game/engine/intent.ts` | `GameIntent`, `resolveIntent`, `intentAgent`, `intentTurnProblem`, `moveReach`/`movePath` |
+| `src/app/game/engine/setup.ts` | `setupMatch`, `buildWorld`, `initialMatchState`, `MatchWorld`, `pointsProblem` |
+| `src/app/game/net/protocol.ts` | mensagens (tipos), `PROTOCOL_VERSION`, validação (`parseClientMessage`, `parseServerMessage`) |
+| `src/app/game/net/net-client.ts` | `NetClient`: cliente puro (socket, armazenamento e relógio injetados) |
+| `src/app/game/net/net.service.ts` | `NetService`: casca Angular com signals (ainda não usada por nenhuma tela) |
+| `src/app/game/net/server-url.ts` | `serverUrl`: a URL do WebSocket (mesma origem, ou a configurada) |
+| `server/room.ts` | `Room`: sala de espera e partida, pura (mensagem entra, `Out[]` sai) |
+| `server/hub.ts` | `Hub`: as salas, o código, a validação do que chega, a expiração |
+| `server/enemy-turn.ts` | `EnemyTurnDriver` e o turno inimigo **provisório** (sem perseguição) |
+| `server/server.ts`, `static.ts`, `main.ts` | HTTP + WebSocket, arquivos do build, variáveis de ambiente |
+
+`maps.ts` deixou de importar o 3D: o catálogo dos modelos (`MODELS`, `ModelDef`, `METER`) mora em
+`model-catalog.ts` (o `character-model.ts` reexporta) e `CoverKind` mora em `maps.ts` (o
+`scenery.ts` reexporta). O `tsc -p server/tsconfig.json` roda **sem** a biblioteca do DOM: se o
+motor, o protocolo ou os mapas passarem a puxar DOM, o teste do servidor quebra.
+
+### Montagem da partida (`setup.ts`)
+
+```ts
+setupMatch({ mapId, points?, captain? }): { state: GameState; world: MatchWorld } | { error: string }
+buildWorld(map: GameMap): MatchWorld
+initialMatchState(map, points = {}, captain = null): GameState
+loadoutFromPoints(id, points, captain): Loadout   // base da classe + pontos (como RosterService.loadout)
+pointsProblem(points, base?): string | null        // a ficha vale?
+```
+
+É o mesmo que `initialCore()`/`initialEnemies()`/`initialDoors()` do `game-screen.ts` (equipe na
+ordem `TEAM` = Helena, Davi, Iara; largadas do mapa; `spawnEnemy`; `spawnDoors`). A escalação
+viaja como os **pontos da ficha** de cada agente (`Stats`), não como atributos prontos: o motor
+soma a base da classe, que depende do Capitão. `MatchWorld` é o `World` do motor mais o que as
+intenções conferem: `mapId`, `burnables`, `hidden`, `keyPanel`, `objectives`. A tela ainda usa a
+montagem dela; trocar por `setupMatch` é um passo à parte.
+
+### Intenções (`intent.ts`)
+
+```ts
+resolveIntent(state, world: MatchWorld, intent: GameIntent, rng):
+  { actions: GameAction[]; enemyTurn: boolean } | { error: string }
+intentAgent(state, intent): string                        // o agente que a intenção exige (hoje: o da vez)
+intentTurnProblem(intent, rolled: boolean): string | null // antes de rolar só vale `roll`; rolar, uma vez
+```
+
+`resolveIntent` reproduz o gesto da tela, na mesma ordem de `dispatch`, e confere cada ação no
+estado em que ela vale (o servidor confere de novo ao aplicar). Não olha o dono nem a fase: isso é
+`intentAgent` e `intentTurnProblem` (quem conduz guarda o `rolled`). Com `state.over`, nada vale;
+com uma conversa aberta, só `ask` e `endTalk`.
+
+| Intenção | Campos | Ações (em ordem) |
+|---|---|---|
+| `roll` | — | `reline` (agrupado: quem joga vai para a frente) e `roll` (2d4 sorteado aqui) |
+| `move` | `to` | `spot` de quem avistou no caminho, `move` (caminho mais curto, o alcance da tela), `notice` |
+| `rally` | `at` | `spot`, `rally`, `notice` |
+| `ungroup` | — | `ungroup` |
+| `door` | `door` (`hexKey`), `action` (`abrir`/`pick`/`arrombar`) | `door`; se o chute abriu, `breakIn`; se abriu, `spot` |
+| `approach` | — | `approach`; cada um que corre (do mais perto): `enemyRan` e `enemyFlee`; o fim da vez |
+| `startTalk` | `enemy` | `startTalk` |
+| `ask` | `key` | `ask` (d20 escondido e sorteio da fala aqui) |
+| `endTalk` | — | `endTalk` (com o lugar do comparsa entregue) |
+| `inspectPlane` | — | `noteClue` (avião trancado), se ainda não anotado; senão nada |
+| `enterPlane` | — | `move` de custo 0 até a porta do avião, `spot`, `notice` da cabine |
+| `take` | `item` (achado, `KEY_PANEL_ID` ou peça da cabine) | `take` |
+| `leaveKey` | — | `leaveKey` |
+| `burn` | `target` | `burn` e o fim da vez |
+| `endTurn` | — | `reline` (quem jogou vai para o fim) e `nextAgent`, ou `enemyTurn: true` |
+| `endOperation` | — | `endOperation` (só com os objetivos que liberam o fim) |
+| `chase` | (livre) | recusada: ponto de extensão da perseguição |
+
+"O fim da vez" é o mesmo do `endTurn`. Ficaram de fora, de propósito, as ações que o jogador não
+dispara: `place`/`setActive`/`patchEnemy` (casos de teste e o que a perseguição ainda faz por fora),
+`enemyCaught`, e as do turno inimigo.
+
+Diferenças conscientes em relação à tela:
+
+- **Avistamento no caminho:** a tela confere a visão a cada passo animado de cada agente; aqui
+  todos dão o passo `i` juntos. Para um agente só é igual; em grupo, pode mudar quem é visto antes.
+- **Voz de prisão:** a tela oferece a perseguição (mapas com Modo Corrida). Aqui quem corre só foge,
+  como nos mapas sem Modo Corrida, até a perseguição migrar.
+- **Fim da vez dentro da intenção:** abordar e queimar já terminam a vez (a tela faz o mesmo depois
+  da animação). Encerrar a conversa não termina (`INTERROGATION_RULES.endsTurn` é `false`; se mudar,
+  acrescente o fim da vez em `endTalk`).
+- **`enemyTurn: true`:** o último da ordem passou e há inimigo agindo; quem resolve conduz o turno
+  inimigo logo depois (no servidor: `EnemyTurnDriver`, que termina com `endEnemyTurn` e `nextAgent`).
+
+**Ponto de extensão da perseguição e do turno inimigo** (para quem migrar a perseguição para
+`engine/chase.ts`): acrescente as intenções dela em `ChaseIntent` (escolher quem perseguir, o
+resultado do reflexo que o cliente de quem corre manda), resolva-as em `resolveChase`, troque
+`flight` (a fuga sem perseguição) pela fila da voz de prisão e, se a intenção puder vir de quem não
+está na vez, ensine `intentAgent`. O formato no protocolo entra em `parseIntent` (hoje `chase`
+passa só com o `type`). O turno inimigo do motor entra no lugar de `provisionalEnemyTurn`
+(`server/server.ts`, opção `enemyTurn` de `startServer`): qualquer função
+`(state, world, rng) => GameAction[]` que termine com `endEnemyTurn` e `nextAgent` serve. Se a
+perseguição no turno inimigo precisar de decisão dos jogadores (o "Perseguir?"), o turno inimigo
+deixa de ser uma função só: o `Room` vai ter de pausar e esperar intenções no meio dele.
+
+### Protocolo (`net/protocol.ts`)
+
+JSON por WebSocket em `/ws`, um objeto por mensagem, com o tipo em `t`. `PROTOCOL_VERSION` (hoje
+`1`) vai em `create`/`join`; versão diferente recebe `error` `version`. Mensagem do cliente: até
+16 KiB (`MAX_CLIENT_MESSAGE`; o `ws` corta antes, com `maxPayload`), validada campo a campo e
+remontada só com os campos conhecidos. Até 3 jogadores por sala (`MAX_PLAYERS`); código de 4
+letras de `ROOM_CODE_ALPHABET` (sem 0/O/1/I/L; o digitado é normalizado por `normalizeRoomCode`).
+
+Cliente → servidor:
+
+| `t` | Campos | Quem / quando |
+|---|---|---|
+| `create` | `v`, `name`, `mapId?` | sem sala: cria e vira o dono |
+| `join` | `v`, `code`, `name`, `token?` | sem sala: entra; com `token`, volta no lugar de antes |
+| `pick` / `release` | `agent` | espera: pega um agente livre / solta um seu |
+| `loadout` | `agent`, `points` (`Stats`) | espera: quem joga com o agente; a ficha tem de valer (`pointsProblem`) |
+| `captain` | `agent` ou `null` | espera: dono da sala |
+| `map` | `mapId` | espera: dono da sala |
+| `start` | — | espera: dono da sala; os agentes sem dono ficam com ele |
+| `intent` | `id`, `intent` (`GameIntent`) | partida: quem joga com o agente da vez |
+| `resync` | — | qualquer hora: devolve `snapshot` (ou `lobby` na espera) |
+| `leave` | — | sai de vez (o token deixa de valer) |
+| `ping` | `at` | qualquer hora: devolve `pong` com o mesmo `at` |
+
+Servidor → cliente:
+
+| `t` | Campos | Quando |
+|---|---|---|
+| `welcome` | `v`, `code`, `playerId`, `token` | entrou (ou voltou): guarde o token |
+| `lobby` | `lobby` (`LobbyView`) | a sala mudou (entrou, saiu, caiu, pegou, ficha, Capitão, mapa, começou) |
+| `snapshot` | `seq`, `mapId`, `state`, `rolled` | começou a partida, voltou, ou pediu `resync` |
+| `actions` | `seq`, `actions`, `cause`, `rolled` | uma leva resolvida; `cause`: `{ kind: 'intent', player, id, intent }` ou `{ kind: 'enemyTurn' }` |
+| `rejected` | `reason`, `ref?`, `id?` | a mensagem (ou a intenção `id`) não valeu; a partida segue |
+| `error` | `code`, `reason` | não entrou: `version`, `room-not-found`, `room-full`, `in-progress`, `server-full` |
+| `presence` | `player`, `connected` | alguém caiu ou voltou |
+| `closed` | `reason` | `left`, `expired`, `shutdown`, ou `replaced` (outra conexão entrou com o mesmo token) |
+| `pong` | `at` | resposta ao `ping` |
+
+`LobbyView`: `code`, `phase` (`lobby`/`playing`), `host` (quem faz as vezes de dono agora),
+`mapId`, `captain`, `players` (`id`, `name`, `connected`, na ordem de entrada) e `agents` (para
+`helena`, `davi`, `iara`: `owner` = quem pegou, `controller` = quem joga com ele agora, `points`).
+
+Sequência: cada leva `actions` tem `seq` uma maior que a anterior; o `snapshot` diz em que `seq`
+o estado está. Uma intenção gera uma leva; se ela terminou a vez do último agente, o turno inimigo
+vem logo depois numa leva própria (`cause.kind === 'enemyTurn'`). `rolled` diz se o agente da vez
+já rolou (a tela usa para saber se mostra os dados ou o movimento).
+
+Regras da sala (`server/room.ts`):
+
+- Dono da sala: quem criou. Se ele **cair**, o primeiro conectado (na ordem de entrada) faz as
+  vezes até ele voltar; se ele **sair** (`leave`), o próximo vira o dono.
+- Cada agente tem um dono (quem pegou). Quem cai continua dono, mas quem joga com o agente
+  (`controller`) passa a ser o dono da sala; se ele também caiu, outro conectado. Ao voltar com
+  o token, recebe `welcome`, `lobby` e `snapshot` e volta a jogar com os seus.
+- Gente nova não entra com a partida andando (`in-progress`); só quem volta com o token.
+- Sala sem ninguém conectado por `ROOM_IDLE_MINUTES` (15) fecha (`closed` `expired`).
+
+### Cliente de rede (`net/net-client.ts` e `NetService`)
+
+```ts
+const client = new NetClient({ url, socket: (url) => new WebSocket(url), storage?, clock?, random?, backoff?, pingMs? });
+client.createRoom(name, mapId?); client.joinRoom(code, name); client.resume(): boolean
+client.pick(agent); client.release(agent); client.setLoadout(agent, points); client.setCaptain(agent | null)
+client.setMap(mapId); client.start(); client.sendIntent(intent): number; client.resync(); client.leave(); client.close()
+client.on('status' | 'welcome' | 'lobby' | 'snapshot' | 'actions' | 'rejected' | 'error' | 'presence' | 'closed' | 'latency', fn): () => void
+client.status   // 'idle' | 'connecting' | 'open' | 'reconnecting' | 'closed'
+client.session  // { code, playerId, token, name } | null
+client.seq; client.storedSession()
+```
+
+- Guarda `{ code, token, name }` em `storage['ibama.net.sessao']`; `resume()` volta para essa sala
+  (depois de recarregar a página, ou depois de um `close()`). `joinRoom` na mesma sala usa o token.
+- Conexão caiu sem querer: reconecta com recuo (0,5 s dobrando até 10 s, com sorteio) e entra de
+  novo com o token; o servidor manda `snapshot`. O que for mandado sem conexão espera numa fila e
+  sai depois do `welcome`.
+- Leva repetida é ignorada; leva que pula a sequência pede `resync` e as seguintes são ignoradas
+  até o `snapshot`.
+- `ping` a cada 10 s (evento `latency`); três pings sem ouvir nada, derruba e reconecta.
+- `error` (qualquer código) e `closed` (menos `replaced`) param a reconexão e apagam o token;
+  `replaced` para sem apagar (outra aba está jogando com ele).
+
+`NetService` (`providedIn: 'root'`): signals `status`, `session`, `lobby`, `mapId`, `state`
+(o snapshot com as levas aplicadas), `rolled`, `lastRejected`, `lastError`, `latency`,
+`connected`, `isHost`, `myAgents` (agentes cujo `controller` sou eu); os mesmos métodos do
+cliente; `onActions(fn(msg, estadoAntes))` e `onSnapshot(fn)` para a tela animar/redesenhar;
+`configure(url | null)` e `url()` para o servidor. URL padrão: a mesma origem da página
+(`ws://<host>/ws`, ou `wss://` em HTTPS); configurada (`localStorage['ibama.servidor']` ou
+`configure`) para o modo online: aceita `wss://host/ws`, `https://host` ou só `host`.
+
+### Rodar o servidor
+
+```sh
+npm ci
+npm run build          # o jogo (dist/ibama-game/browser)
+npm run server:start   # empacota o servidor (dist/server/main.cjs, com esbuild) e sobe
+```
+
+O console mostra os endereços: `http://localhost:8080` neste computador e `http://<ip>:8080`
+na rede local (os outros jogadores abrem esse). `npm run server` sobe com `tsx` e recarrega ao
+salvar o código do servidor (serve o último build; para mexer no jogo junto, rode `npm run watch`
+em outro terminal). Saúde: `GET /saude` (ou `/healthz`) devolve `{ ok, protocol, rooms, connections }`.
+
+Variáveis: `PORT` (8080), `HOST` (0.0.0.0), `STATIC_DIR` (`dist/ibama-game/browser`, a partir de
+onde o comando roda), `ALLOWED_ORIGINS` (origens aceitas no WebSocket, separadas por vírgula,
+`*` = qualquer; sem ela, só a mesma origem e clientes sem `Origin`), `MAX_ROOMS` (200),
+`MAX_CONNECTIONS` (600), `ROOM_IDLE_MINUTES` (15), `DEFAULT_MAP` (aeroporto). Também há limite de
+30 mensagens por segundo por conexão, heartbeat do `ws` a cada 15 s (quem não responde cai) e o
+estático não sai da pasta do build (`safePath`).
+
+Testes: `npm test` roda `npm run test:server` (o `tsc` do servidor sem DOM e os specs de
+`server/` no Vitest, inclusive a integração que sobe o servidor numa porta livre e joga com três
+clientes) e depois o `ng test`. Os specs do servidor ficam fora do `ng test` porque precisam do
+Node (`ws`, `http`).
+
+### Publicar online
+
+O `Dockerfile` da raiz monta o jogo e o servidor e roda só `node dist/server/main.cjs` (porta
+`PORT`, 8080). Qualquer serviço que rode um contêiner e aceite WebSocket serve (Fly.io, Render,
+Railway, uma VPS…); o TLS fica com o serviço (`https://` e `wss://`). Quem abre a página pelo
+próprio servidor publicado não precisa configurar nada. Para a página do GitHub Pages falar com
+ele, configure o servidor no cliente (`NetService.configure('wss://<servidor>/ws')`) e libere a
+origem do Pages no servidor (`ALLOWED_ORIGINS=https://<usuario>.github.io`). As salas ficam na
+memória: um servidor só (sem réplicas), e reiniciar fecha as salas.
+
+### O que falta ligar
+
+1. **Sala de espera** (tela nova, ou a ficha de escalação virando sala): criar/entrar com código,
+   nome, pegar/soltar agente, ficha do próprio agente (`setLoadout`), Capitão e mapa (dono),
+   começar. Lê `NetService.lobby`/`isHost`/`myAgents`; ao chegar o `snapshot`, navega para a tela
+   do jogo no modo online. Mostrar quem caiu (`players[].connected`) e o `lastError`.
+2. **Tela do jogo online:** com `NetService.state` como fonte, em vez de `dispatch` local cada gesto
+   vira `sendIntent` (a tabela acima diz qual), e a animação sai das levas (`onActions`): a tela
+   precisa saber animar a partir da **ação** (caminhos do `move`, `roll.dice`, `door.roll`, rolagens
+   do `approach`, `ask`…), não do `plan*` que ela mesma chamou. Na vez de um agente que não é meu
+   (`myAgents`), só assistir. `onSnapshot`: redesenhar tudo. O estado da tela que não é do motor
+   (fases, menus, cabine do avião, zoom dos móveis) continua local de quem joga.
+3. **Montagem da partida na tela:** trocar `initialCore()` por `initialMatchState`/`buildWorld`.
+4. **Turno inimigo e perseguição no servidor:** quando o motor tiver o laço do turno inimigo e a
+   perseguição (passo 10), trocar `provisionalEnemyTurn` e implementar o `ChaseIntent` (ver o
+   ponto de extensão acima). Até lá, no multiplayer ninguém persegue: quem corre foge.
+5. **Configurar o servidor online** em algum lugar da interface (menu), chamando
+   `NetService.configure`.
 
 ## Ideias para o cooperativo
 
