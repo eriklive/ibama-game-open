@@ -134,7 +134,20 @@ async function openPlayer(browser, name) {
       .catch(async (e) => {
         if (timeout >= 2000) {
           await p.shot(`falha-${name}-${++fails}-${id}.png`);
-          if (process.env.VERBOSE) console.log(`  (${name}: ${id}: ${e.message.split('\n').slice(0, 12).join(' / ')})`);
+          if (process.env.VERBOSE) {
+            console.log(`  (${name}: ${id}: ${e.message.split('\n').slice(0, 12).join(' / ')})`);
+            // o que está por cima do botão (quem pegou o toque)
+            const top = await p.page
+              .evaluate((sel) => {
+                const el = document.querySelector(sel);
+                if (!el) return 'sem o elemento';
+                const r = el.getBoundingClientRect();
+                const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+                return `${r.x | 0},${r.y | 0} ${r.width | 0}x${r.height | 0} → ${hit?.outerHTML.slice(0, 160)}`;
+              }, `[data-testid="${id}"]`)
+              .catch((err) => String(err));
+            console.log(`  (por cima: ${top})`);
+          }
         }
         return false;
       });
@@ -245,7 +258,11 @@ async function setupRoom(players, picks) {
   for (const p of players) {
     const intro = await p.until((v) => v.intro, 60000);
     check(!!intro, `${p.name} vê a abertura da missão`);
-    if (intro) await p.tap('intro-start');
+    // no swiftshader um toque às vezes se perde (a página ocupada com a câmera): tenta de novo
+    for (let i = 0; intro && i < 3; i++) {
+      await p.tap('intro-start');
+      if (await p.until((v) => !v.intro, 15000)) break;
+    }
   }
   for (const p of players)
     check(await p.until((v) => !v.intro && v.phase !== 'over', 60000), `${p.name}: a partida abriu`);
