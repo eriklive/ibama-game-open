@@ -80,7 +80,7 @@ export class LocalDriver implements MatchDriver {
   constructor(
     private readonly match: ConductedMatch,
     private readonly rng: () => number,
-    private readonly defer: (fn: () => void) => void = queueMicrotask,
+    private readonly defer: (fn: () => void) => void = (fn) => queueMicrotask(fn),
   ) {}
 
   /** O estado autoritativo (já com todas as levas, à frente do que a tela mostra). */

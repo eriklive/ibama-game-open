@@ -16,7 +16,7 @@
  * | `ungroup` | `ungroup` |
  * | `door` | `door` e, se o chute abriu, `breakIn`; depois `spot` de quem passou a enxergar |
  * | `approach` | `approach`; se ninguém correu, o fim da vez (senão a voz de prisão: passos do motor) |
- * | `startTalk` / `ask` / `endTalk` | `startTalk` / `ask` / `endTalk` |
+ * | `startTalk` / `ask` / `endTalk` | `startTalk` / `ask` / `endTalk` (e o `spot` do comparsa entregue, se ele já enxerga alguém) |
  * | `inspectPlane` | `noteClue` (avião trancado), se ainda não anotado |
  * | `enterPlane` | `move` de custo 0 até a porta do avião, `spot`, `notice` da cabine |
  * | `take` | `take` (achado, chave do avião ou peça da cabine) |
@@ -535,8 +535,14 @@ export function resolveIntent(
       return done(batch.push({ type: 'startTalk', agent, enemy: intent.enemy }));
     case 'ask':
       return done(batch.push(planAsk(state, intent.key, rng)));
-    case 'endTalk':
-      return done(batch.push(planEndTalk(state, world)));
+    case 'endTalk': {
+      const act = planEndTalk(state, world);
+      const why = batch.push(act);
+      if (why) return fail(why);
+      // o comparsa entregue aparece no mapa: pode já enxergar alguém da equipe
+      if (act.revealAt) spotsAlong(batch, world, {});
+      return done(null);
+    }
     case 'inspectPlane': {
       if (!nearPlane(state, world)) return fail('longe do avião');
       const clue = lockedClue(planeState(state));
