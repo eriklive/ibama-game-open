@@ -130,7 +130,7 @@ servidor vem depois, quando o jogo inteiro rodar no motor.
 8. ~~Interrogatório.~~
 9. ~~Queima e fim da operação.~~
 10. ~~Perseguição (o reflexo da corrida fica no cliente de quem corre); o laço do turno inimigo
-    vai inteiro para o motor e `patchEnemy` sai.~~
+    vai inteiro para o motor.~~
 11. **Servidor** (`server/`): Node + `ws`, salas com código curto, dono de cada agente (o dono
     da sala fica com os que sobrarem), reconexão, e o build servido junto. Rodando local é o
     modo de rede local; publicado, o online (`wss://`). A infraestrutura está pronta (ver
@@ -144,15 +144,15 @@ resolvidas, que aplica com `applyAction` e anima.
 
 | Onde | O que tem |
 |---|---|
-| `src/app/game/engine/intent.ts` | `GameIntent`, `resolveIntent`, `intentAgent`, `intentTurnProblem`, `moveReach`/`movePath` |
+| `src/app/game/engine/intent.ts` | `GameIntent`, `resolveIntent`, `resolveEnemyStep`, `intentAgent`, `intentWaitProblem`, `intentTurnProblem`, `waitingAgent`, `moveReach`/`movePath` |
 | `src/app/game/engine/setup.ts` | `setupMatch`, `buildWorld`, `initialMatchState`, `MatchWorld`, `pointsProblem` |
-| `src/app/game/net/protocol.ts` | mensagens (tipos), `PROTOCOL_VERSION`, validação (`parseClientMessage`, `parseServerMessage`) |
+| `src/app/game/net/protocol.ts` | mensagens (tipos), `PROTOCOL_VERSION`, validação (`parseClientMessage`, `parseServerMessage`), `pendingAnswer` |
 | `src/app/game/net/net-client.ts` | `NetClient`: cliente puro (socket, armazenamento e relógio injetados) |
 | `src/app/game/net/net.service.ts` | `NetService`: casca Angular com signals (ainda não usada por nenhuma tela) |
 | `src/app/game/net/server-url.ts` | `serverUrl`: a URL do WebSocket (mesma origem, ou a configurada) |
-| `server/room.ts` | `Room`: sala de espera e partida, pura (mensagem entra, `Out[]` sai) |
+| `server/room.ts` | `Room`: sala de espera e partida, pura (mensagem entra, `Out[]` sai); conduz os passos do motor |
 | `server/hub.ts` | `Hub`: as salas, o código, a validação do que chega, a expiração |
-| `server/enemy-turn.ts` | `EnemyTurnDriver` e o turno inimigo **provisório** (sem perseguição) |
+| `server/testing.ts` | só para os testes: `chaseSetup` (mapa de teste com Modo Corrida e o suspeito posto) e `maxRng` |
 | `server/server.ts`, `static.ts`, `main.ts` | HTTP + WebSocket, arquivos do build, variáveis de ambiente |
 
 `maps.ts` deixou de importar o 3D: o catálogo dos modelos (`MODELS`, `ModelDef`, `METER`) mora em
@@ -182,14 +182,19 @@ montagem dela; trocar por `setupMatch` é um passo à parte.
 ```ts
 resolveIntent(state, world: MatchWorld, intent: GameIntent, rng):
   { actions: GameAction[]; enemyTurn: boolean } | { error: string }
-intentAgent(state, intent): string                        // o agente que a intenção exige (hoje: o da vez)
+resolveEnemyStep(state, world, rng): IntentResult | null  // um passo do motor (voz de prisão / turno inimigo)
+intentWaitProblem(state, intent): string | null           // a intenção cabe no que o motor está fazendo?
+intentAgent(state, intent): string                        // o agente cujo controller pode mandá-la
 intentTurnProblem(intent, rolled: boolean): string | null // antes de rolar só vale `roll`; rolar, uma vez
+waitingAgent(state): string | null                        // de que agente o motor espera a resposta
+CHASE_INTENT_FOR: Record<EnemyWait, 'pickChaser' | 'pickTarget' | 'chaseResult'>
 ```
 
 `resolveIntent` reproduz o gesto da tela, na mesma ordem de `dispatch`, e confere cada ação no
 estado em que ela vale (o servidor confere de novo ao aplicar). Não olha o dono nem a fase: isso é
 `intentAgent` e `intentTurnProblem` (quem conduz guarda o `rolled`). Com `state.over`, nada vale;
-com uma conversa aberta, só `ask` e `endTalk`.
+com uma conversa aberta, só `ask` e `endTalk`; com o turno inimigo, a voz de prisão ou uma
+perseguição aberta, só a resposta à espera (`intentWaitProblem`, ver abaixo).
 
 | Intenção | Campos | Ações (em ordem) |
 |---|---|---|
@@ -198,7 +203,7 @@ com uma conversa aberta, só `ask` e `endTalk`.
 | `rally` | `at` | `spot`, `rally`, `notice` |
 | `ungroup` | — | `ungroup` |
 | `door` | `door` (`hexKey`), `action` (`abrir`/`pick`/`arrombar`) | `door`; se o chute abriu, `breakIn`; se abriu, `spot` |
-| `approach` | — | `approach`; cada um que corre (do mais perto): `enemyRan` e `enemyFlee`; o fim da vez |
+| `approach` | — | `approach`. Se alguém correu, ela abre a voz de prisão (`arrest`) e para aí: o resto vem em passos do motor, e o último (`endArrest`) traz o fim da vez. Se ninguém correu, o fim da vez vem junto |
 | `startTalk` | `enemy` | `startTalk` |
 | `ask` | `key` | `ask` (d20 escondido e sorteio da fala aqui) |
 | `endTalk` | — | `endTalk` (com o lugar do comparsa entregue) |
@@ -209,34 +214,54 @@ com uma conversa aberta, só `ask` e `endTalk`.
 | `burn` | `target` | `burn` e o fim da vez |
 | `endTurn` | — | `reline` (quem jogou vai para o fim) e `nextAgent`, ou `enemyTurn: true` |
 | `endOperation` | — | `endOperation` (só com os objetivos que liberam o fim) |
-| `chase` | (livre) | recusada: ponto de extensão da perseguição |
+| `pickChaser` | `agent` (um dos oferecidos) ou `null` | `pickChaser` (responde ao "Perseguir?": `null` deixa ir) |
+| `pickTarget` | `enemy` (um da escolha) ou `null` | `pickTarget` (o agente vem da escolha aberta) |
+| `chaseResult` | `result` (`agarrou`/`fugiu`), `agentAt`, `enemyAt` | `chaseResult` (o reflexo da corrida, do cliente de quem corre) |
 
 "O fim da vez" é o mesmo do `endTurn`. Ficaram de fora, de propósito, as ações que o jogador não
-dispara: `place`/`setActive`/`patchEnemy` (casos de teste e o que a perseguição ainda faz por fora),
-`enemyCaught`, e as do turno inimigo.
+dispara: `place`/`setActive` (casos de teste), `enemyCaught`, e as que o motor mesmo resolve no
+turno inimigo e na voz de prisão (`startEnemyTurn`, `enemyPatrol`, `enemyFlee`, `enemyRan`,
+`chaseTargets`, `chaseOffer`, `chaseInitiative`, `endArrest`, `endEnemyTurn`).
+
+**Passos do motor:** `resolveEnemyStep` é **um** passo de `planEnemyStep` já conferido, como
+uma leva; `null` quando não há o que fazer (nenhuma sessão aberta, ou o motor espera um jogador).
+Quem conduz faz o mesmo que a tela em `runEnemySteps`:
+
+```
+res = resolveIntent(...)            // aplica res.actions
+loop:
+  if res.enemyTurn: aplica [startEnemyTurn]
+  res = resolveEnemyStep(...)       // null: acabou ou espera alguém (waitingFor)
+  aplica res.actions
+```
+
+O passo que fecha a sessão traz o que a tela faz logo depois: `endArrest` vem com o fim da vez de
+quem abordou (e pode devolver `enemyTurn: true`, se ele era o último da ordem); `endEnemyTurn` vem
+com `nextAgent`. Tudo o que o laço precisa está no estado (as sessões `arrest`, `enemyTurn` e
+`chase`): ele pode parar numa espera e retomar depois, de qualquer lugar.
+
+**Esperas** (`waitingFor(state)` → `waitingAgent(state)` → a intenção de `CHASE_INTENT_FOR`):
+
+| Espera | Quando | Quem responde (o controller deste agente) | Intenção |
+|---|---|---|---|
+| `oferta` | o carimbo "Perseguir?" (voz de prisão ou turno inimigo, nos mapas com Modo Corrida) | o oferecido mais perto do suspeito (`chase.offers[0]`); ele decide pela equipe: escolhe qualquer oferecido (inclusive o agente de outro jogador, que então corre) ou deixa ir. Na voz de prisão a oferta é de um só (quem abordou, depois cada reforço) | `pickChaser` |
+| `alvo` | começo do turno inimigo: um agente no raio de dois ou mais que vão correr | o agente da escolha (`enemyTurn.target.agent`) | `pickTarget` |
+| `corrida` | a iniciativa passou: a corrida roda no cliente | quem corre (`chase.agent`) | `chaseResult` |
+
+As intenções de perseguição não dependem da vez nem da rolagem (`intentTurnProblem` devolve
+`null`): no turno inimigo ninguém está na vez. A iniciativa (o d20) não é intenção: o motor sorteia
+num passo (`chaseInitiative`) logo depois de `pickChaser`/`pickTarget`. O `chaseResult` é conferido
+pelo motor no que dá (a corrida aberta, `0 <= agentAt < enemyAt <= fim da pista`, quem fugiu chega
+ao fim); a corrida em si não dá para conferir, é a palavra do cliente de quem corre.
 
 Diferenças conscientes em relação à tela:
 
 - **Avistamento no caminho:** a tela confere a visão a cada passo animado de cada agente; aqui
   todos dão o passo `i` juntos. Para um agente só é igual; em grupo, pode mudar quem é visto antes.
-- **Voz de prisão:** a tela oferece a perseguição (mapas com Modo Corrida). Aqui quem corre só foge,
-  como nos mapas sem Modo Corrida, até a perseguição migrar.
-- **Fim da vez dentro da intenção:** abordar e queimar já terminam a vez (a tela faz o mesmo depois
-  da animação). Encerrar a conversa não termina (`INTERROGATION_RULES.endsTurn` é `false`; se mudar,
+- **Fim da vez dentro da intenção:** queimar já termina a vez (a tela faz o mesmo depois da
+  animação); abordar termina com a voz de prisão (no passo `endArrest`, ou na hora se ninguém
+  correu). Encerrar a conversa não termina (`INTERROGATION_RULES.endsTurn` é `false`; se mudar,
   acrescente o fim da vez em `endTalk`).
-- **`enemyTurn: true`:** o último da ordem passou e há inimigo agindo; quem resolve conduz o turno
-  inimigo logo depois (no servidor: `EnemyTurnDriver`, que termina com `endEnemyTurn` e `nextAgent`).
-
-**Ponto de extensão da perseguição e do turno inimigo** (para quem migrar a perseguição para
-`engine/chase.ts`): acrescente as intenções dela em `ChaseIntent` (escolher quem perseguir, o
-resultado do reflexo que o cliente de quem corre manda), resolva-as em `resolveChase`, troque
-`flight` (a fuga sem perseguição) pela fila da voz de prisão e, se a intenção puder vir de quem não
-está na vez, ensine `intentAgent`. O formato no protocolo entra em `parseIntent` (hoje `chase`
-passa só com o `type`). O turno inimigo do motor entra no lugar de `provisionalEnemyTurn`
-(`server/server.ts`, opção `enemyTurn` de `startServer`): qualquer função
-`(state, world, rng) => GameAction[]` que termine com `endEnemyTurn` e `nextAgent` serve. Se a
-perseguição no turno inimigo precisar de decisão dos jogadores (o "Perseguir?"), o turno inimigo
-deixa de ser uma função só: o `Room` vai ter de pausar e esperar intenções no meio dele.
 
 ### Protocolo (`net/protocol.ts`)
 
@@ -257,7 +282,7 @@ Cliente → servidor:
 | `captain` | `agent` ou `null` | espera: dono da sala |
 | `map` | `mapId` | espera: dono da sala |
 | `start` | — | espera: dono da sala; os agentes sem dono ficam com ele |
-| `intent` | `id`, `intent` (`GameIntent`) | partida: quem joga com o agente da vez |
+| `intent` | `id`, `intent` (`GameIntent`) | partida: quem joga com o agente da vez; numa espera do motor, só a resposta, de quem joga com `waitingAgent` |
 | `resync` | — | qualquer hora: devolve `snapshot` (ou `lobby` na espera) |
 | `leave` | — | sai de vez (o token deixa de valer) |
 | `ping` | `at` | qualquer hora: devolve `pong` com o mesmo `at` |
@@ -269,7 +294,7 @@ Servidor → cliente:
 | `welcome` | `v`, `code`, `playerId`, `token` | entrou (ou voltou): guarde o token |
 | `lobby` | `lobby` (`LobbyView`) | a sala mudou (entrou, saiu, caiu, pegou, ficha, Capitão, mapa, começou) |
 | `snapshot` | `seq`, `mapId`, `state`, `rolled` | começou a partida, voltou, ou pediu `resync` |
-| `actions` | `seq`, `actions`, `cause`, `rolled` | uma leva resolvida; `cause`: `{ kind: 'intent', player, id, intent }` ou `{ kind: 'enemyTurn' }` |
+| `actions` | `seq`, `actions`, `cause`, `rolled` | uma leva resolvida; `cause`: `{ kind: 'intent', player, id, intent }` ou `{ kind: 'enemyTurn' }` (um passo do motor: turno inimigo **ou voz de prisão**) |
 | `rejected` | `reason`, `ref?`, `id?` | a mensagem (ou a intenção `id`) não valeu; a partida segue |
 | `error` | `code`, `reason` | não entrou: `version`, `room-not-found`, `room-full`, `in-progress`, `server-full` |
 | `presence` | `player`, `connected` | alguém caiu ou voltou |
@@ -281,9 +306,22 @@ Servidor → cliente:
 `helena`, `davi`, `iara`: `owner` = quem pegou, `controller` = quem joga com ele agora, `points`).
 
 Sequência: cada leva `actions` tem `seq` uma maior que a anterior; o `snapshot` diz em que `seq`
-o estado está. Uma intenção gera uma leva; se ela terminou a vez do último agente, o turno inimigo
-vem logo depois numa leva própria (`cause.kind === 'enemyTurn'`). `rolled` diz se o agente da vez
-já rolou (a tela usa para saber se mostra os dados ou o movimento).
+o estado está. Uma intenção gera uma leva (pode ser vazia: o `endTurn` do último agente). Depois
+dela vêm os passos do motor, **uma leva por passo** (`cause.kind === 'enemyTurn'`), na hora e em
+ordem: o começo do turno inimigo é uma leva só com `startEnemyTurn`; cada inimigo que age é uma
+leva (`enemyPatrol` ou `enemyFlee`; `chaseOffer`/`chaseTargets`; `chaseInitiative`); na voz de
+prisão, `enemyRan` e depois a oferta ou a fuga de cada um; o fim é `[endArrest, (reline), nextAgent]`
+ou `[endEnemyTurn, nextAgent]`. Assim a tela anima leva por leva (uma fila: anima a leva, depois
+a próxima), sem ter de cortar o turno inteiro. Se o motor espera um jogador, as levas param ali e
+voltam depois da leva da resposta. `rolled` diz se o agente da vez já rolou (a tela usa para
+saber se mostra os dados ou o movimento).
+
+**Quem o servidor espera:** não há mensagem própria; sai do estado e da sala com
+`pendingAnswer(state, lobby)` (`net/protocol.ts`, puro): `{ wait, agent, player }` ou `null`.
+Quem é o `player` mostra o carimbo, a escolha de alvo ou a corrida e manda a intenção de
+`CHASE_INTENT_FOR[wait]`; os outros assistem. Vale igual depois de um `snapshot` (quem volta no
+meio de uma espera ou de uma corrida vê a mesma coisa: as sessões `chase`/`enemyTurn`/`arrest`
+estão no `GameState`).
 
 Regras da sala (`server/room.ts`):
 
@@ -293,6 +331,15 @@ Regras da sala (`server/room.ts`):
   (`controller`) passa a ser o dono da sala; se ele também caiu, outro conectado. Ao voltar com
   o token, recebe `welcome`, `lobby` e `snapshot` e volta a jogar com os seus.
 - Gente nova não entra com a partida andando (`in-progress`); só quem volta com o token.
+- Depois de cada intenção a sala conduz os passos do motor (`Room.drive`: `resolveEnemyStep` em
+  laço, no máximo 500 por vez) até ele parar. Numa espera, só vale a intenção esperada, de quem
+  joga com `waitingAgent` agora (as outras voltam `rejected`: `esperando o "Perseguir?" de helena
+  (Ana)`, `quem responde é helena (Ana)`). Se esse jogador cai, o agente passa a outro pelas regras
+  acima e a espera continua valendo para o novo controller (numa `corrida`, o novo controller
+  corre de novo, do começo da pista, que está no estado). Ninguém responde, a partida espera (a
+  sala só fecha se todos caírem por `ROOM_IDLE_MINUTES`).
+- Os testes trocam a montagem da partida (`RoomOptions.setupMatch`, também em `startServer`) e o
+  sorteio (`rng`) para começar de uma cena preparada (`server/testing.ts`).
 - Sala sem ninguém conectado por `ROOM_IDLE_MINUTES` (15) fecha (`closed` `expired`).
 
 ### Cliente de rede (`net/net-client.ts` e `NetService`)
@@ -369,15 +416,31 @@ memória: um servidor só (sem réplicas), e reiniciar fecha as salas.
    começar. Lê `NetService.lobby`/`isHost`/`myAgents`; ao chegar o `snapshot`, navega para a tela
    do jogo no modo online. Mostrar quem caiu (`players[].connected`) e o `lastError`.
 2. **Tela do jogo online:** com `NetService.state` como fonte, em vez de `dispatch` local cada gesto
-   vira `sendIntent` (a tabela acima diz qual), e a animação sai das levas (`onActions`): a tela
-   precisa saber animar a partir da **ação** (caminhos do `move`, `roll.dice`, `door.roll`, rolagens
-   do `approach`, `ask`…), não do `plan*` que ela mesma chamou. Na vez de um agente que não é meu
-   (`myAgents`), só assistir. `onSnapshot`: redesenhar tudo. O estado da tela que não é do motor
-   (fases, menus, cabine do avião, zoom dos móveis) continua local de quem joga.
-3. **Montagem da partida na tela:** trocar `initialCore()` por `initialMatchState`/`buildWorld`.
-4. **Turno inimigo e perseguição no servidor:** quando o motor tiver o laço do turno inimigo e a
-   perseguição (passo 10), trocar `provisionalEnemyTurn` e implementar o `ChaseIntent` (ver o
-   ponto de extensão acima). Até lá, no multiplayer ninguém persegue: quem corre foge.
+   vira `sendIntent` (a tabela de intenções diz qual), e a animação sai das levas (`onActions`): a
+   tela precisa saber animar a partir da **ação** (caminhos do `move`, `roll.dice`, `door.roll`,
+   rolagens do `approach`, `ask`…), não do `plan*` que ela mesma chamou. Na vez de um agente que não
+   é meu (`myAgents`), só assistir. `onSnapshot`: redesenhar tudo. O estado da tela que não é do
+   motor (fases, menus, cabine do avião, zoom dos móveis) continua local de quem joga.
+3. **Turno inimigo, voz de prisão e perseguição na tela online.** O servidor já conduz tudo; a tela
+   só anima e responde:
+   - As levas com `cause.kind === 'enemyTurn'` são os passos que hoje `runEnemySteps` aplica um a
+     um com `playEnemyStep`: a tela online anima cada leva com o mesmo código (o `enemyPatrol` com
+     `patrol`/`lookUp`, o `enemyFlee` com `flee`, o `chaseOffer` com o susto e o carimbo, o
+     `chaseInitiative` com `initiative`), mas **sem** `dispatch` (a ação já veio aplicada pelo
+     `NetService`) e sem `planEnemyStep` local. Uma fila: a próxima leva espera a animação da
+     anterior. `startEnemyTurn` é o aviso "Turno inimigo"; `[endEnemyTurn, nextAgent]` é o
+     `nextCharacter` do fim.
+   - A abordagem: a leva da intenção traz só `approach` (a onda, o auto); a voz de prisão chega nas
+     levas seguintes (o que hoje é `approachFlight`), e a vez passa na leva `[endArrest, …]`.
+   - Esperas: depois de cada leva, `pendingAnswer(NetService.state(), NetService.lobby())`. Se o
+     `player` sou eu: `oferta` abre o carimbo (`offerChase`) e manda `pickChaser`; `alvo` abre a
+     escolha (`chooseTarget`) e manda `pickTarget`; `corrida` roda a corrida (`runChase`, com o
+     reflexo e os dados locais) e, no fim, manda `chaseResult` com `session.tacticalIndices()` em
+     vez de `dispatch`. Se não sou eu, mostrar "esperando <nome>" (e, na `corrida`, assistir: a
+     posição final chega na leva do `chaseResult`, que a tela anima com `endChaseRun`).
+   - Quem volta no meio (`onSnapshot`) com `pendingAnswer` apontando para ele reabre o carimbo, a
+     escolha ou a corrida do começo.
+4. **Montagem da partida na tela:** trocar `initialCore()` por `initialMatchState`/`buildWorld`.
 5. **Configurar o servidor online** em algum lugar da interface (menu), chamando
    `NetService.configure`.
 
