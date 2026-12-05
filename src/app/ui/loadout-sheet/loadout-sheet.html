@@ -22,7 +22,7 @@
 
   <ul class="stats">
     @for (r of rows(); track r.key; let i = $index) {
-      <li class="stat" [class.pad-on]="agent().canEdit && padStat() === i" [attr.data-testid]="'sala-stat-' + r.key">
+      <li class="stat" [class.pad-on]="padFocus() && agent().canEdit && padStat() === i" [attr.data-testid]="'sala-stat-' + r.key">
         <div class="stat-head">
           <span class="stat-name">{{ r.name }}</span>
           <span class="stat-effect">{{ r.effect }}@if (r.fromClass) {<span class="from"> ({{ r.fromClass }})</span>}</span>

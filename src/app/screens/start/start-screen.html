@@ -75,7 +75,7 @@
 @if (coopOpen()) {
   <app-coop-entry
     class="coop"
-    [name]="playerName()"
+    [name]="playerName() || stored()?.name || ''"
     [code]="inviteCode"
     [stored]="stored()"
     [status]="coopStatus()"

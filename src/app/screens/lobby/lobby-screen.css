@@ -444,11 +444,28 @@ h1 {
     max-height: none;
     transform: none;
   }
+  .lobby.online {
+    justify-content: flex-end;
+  }
+  /* o rodapé fica embaixo da coluna da sala, longe do menu (à direita) */
   .lobby.online .actions {
-    align-items: flex-end;
+    align-items: stretch;
+    width: calc(306px + var(--safe-left));
+    padding-left: calc(10px + var(--safe-left));
+    padding-right: 6px;
+  }
+  .lobby.online .start-btn,
+  .lobby.online .waiting {
+    max-width: none;
+    min-height: 52px;
+    font-size: 20px;
+  }
+  .lobby.online .actions {
+    gap: 4px;
   }
   .lobby.online .actions .hint {
-    display: none;
+    font-size: 12px;
+    text-align: center;
   }
 }
 

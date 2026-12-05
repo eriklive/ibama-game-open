@@ -36,6 +36,8 @@ export class LoadoutSheet {
   readonly agent = input.required<RoomAgent>();
   /** Símbolos do controle (vazios sem controle). */
   readonly backGlyph = input('');
+  /** Há controle ligado: mostra o atributo destacado por ele. */
+  readonly padFocus = input(false);
   readonly change = output<Stats>();
   readonly closed = output<void>();
 

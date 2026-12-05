@@ -127,7 +127,7 @@ input:disabled {
 
 .choices {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 1fr auto 1.3fr;
   gap: 12px;
   align-items: stretch;
 }
@@ -167,12 +167,13 @@ input:disabled {
 .join-row .btn {
   flex: none;
   width: auto;
-  padding: 0 16px;
+  padding: 0 12px;
 }
 .code-input {
+  padding: 0 8px;
   font-family: var(--display);
-  font-size: 26px;
-  letter-spacing: 6px;
+  font-size: 24px;
+  letter-spacing: 4px;
   text-transform: uppercase;
   text-align: center;
 }

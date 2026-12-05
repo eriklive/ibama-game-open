@@ -247,7 +247,14 @@ svg {
     padding: 10px 12px;
   }
   .stats {
-    gap: 2px;
+    gap: 0;
+  }
+  .step {
+    width: 34px;
+    height: 34px;
+  }
+  h2 {
+    font-size: 22px;
   }
   .note {
     display: none;
