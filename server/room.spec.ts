@@ -20,18 +20,7 @@ import {
 import { Hub } from './hub';
 import { ConnId, Out, RoomOptions } from './room';
 import { SUSPECT, chaseSetup, maxRng } from './testing';
-
-/** Sorteio previsível (mulberry32). */
-function seeded(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a |= 0;
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { seededRng as seeded } from './seeded';
 
 /** Um hub de teste e o que cada conexão recebeu. */
 function setup(

@@ -12,13 +12,15 @@
  * - `MAX_ROOMS` (200), `MAX_CONNECTIONS` (600), `ROOM_IDLE_MINUTES` (15);
  * - `DEFAULT_MAP` (aeroporto);
  * - `TEST_CASE`: só para os testes de ponta a ponta (`tools/e2e-coop.mjs`): toda partida começa
- *   nas posições de um caso de teste (`game/test-cases.ts`, `testCaseStart`), se o mapa for o dele.
+ *   nas posições de um caso de teste (`game/test-cases.ts`, `testCaseStart`), se o mapa for o dele;
+ * - `TEST_SEED`: só para testes: os dados saem de um sorteio previsível com essa semente.
  */
 import { networkInterfaces } from 'node:os';
 import { resolve } from 'node:path';
 import { DEFAULT_OPTIONS, startServer } from './server';
 import { setupMatch } from '../src/app/game/engine/setup';
 import { findTestCase, testCaseStart } from '../src/app/game/test-cases';
+import { seededRng } from './seeded';
 
 const env = process.env;
 const num = (v: string | undefined, fallback: number): number => {
@@ -48,7 +50,15 @@ const options = {
   idleMs: num(env['ROOM_IDLE_MINUTES'], DEFAULT_OPTIONS.idleMs / 60_000) * 60_000,
   defaultMapId: env['DEFAULT_MAP'] || DEFAULT_OPTIONS.defaultMapId,
   setupMatch: testCaseSetup(env['TEST_CASE']),
+  rng: testSeed(env['TEST_SEED']),
 };
+
+/** `TEST_SEED`: dados previsíveis (só para testes). */
+function testSeed(seed: string | undefined): (() => number) | undefined {
+  if (!seed) return undefined;
+  console.log(`  TEST_SEED: dados previsíveis (semente ${seed})`);
+  return seededRng(Number(seed) || 1);
+}
 
 /** `TEST_CASE`: a partida começa na situação do caso de teste (só para testes). */
 function testCaseSetup(id: string | undefined): typeof setupMatch | undefined {

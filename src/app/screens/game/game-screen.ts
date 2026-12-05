@@ -51,6 +51,7 @@ import {
 } from '../../game/engine';
 import { Batch, BatchPlayer, LocalDriver, MatchDriver, NetDriver } from '../../game/match-driver';
 import { NetService } from '../../game/net/net.service';
+import { e2eProbe } from '../../game/e2e-probe';
 import { controllerName, presenceNotices, turnBanner } from '../../game/coop';
 import { LobbyView } from '../../game/net/protocol';
 import { TurnBanner } from '../../ui/turn-banner/turn-banner';
@@ -474,6 +475,28 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       const mine = this.canAct();
       if (!this.online || !this.player) return;
       queueMicrotask(() => this.controlChanged(mine));
+    });
+    // só nos testes de ponta a ponta (ver `game/e2e-probe.ts`): leituras para o roteiro conferir
+    e2eProbe('jogo', {
+      view: () => {
+        const c = this.core();
+        return {
+          turn: c.turn, active: this.active().id, positions: c.positions, over: c.over,
+          enemies: c.enemies.map((e) => [e.id, e.status, e.hex.col, e.hex.row]),
+          chase: c.chase?.stage ?? null, talk: c.talk?.enemy ?? null, enemyTurn: !!c.enemyTurn,
+          phase: this.phase(), canAct: this.canAct(), banner: this.banner()?.text ?? null,
+          rolled: this.rolled(), dice: c.dice, movesLeft: c.movesLeft, busy: !!this.player?.busy,
+          destinations: [...this.destinations()], checks: this.checks().map((k) => !!k.waiting),
+          offer: !!this.chaseOffer(), target: !!this.targetPrompt(), runner: this.runnerOn(),
+          interrogation: !!this.interrogation(),
+          notice: this.notice()?.text ?? null, intro: !!this.intro(), lesson: this.lesson(),
+        };
+      },
+      hexPoint: (col: number, row: number) => {
+        const p = this.board?.hexOnScreen({ col, row });
+        const r = this.canvasRef().nativeElement.getBoundingClientRect();
+        return p ? { x: r.left + p.x, y: r.top + p.y } : null;
+      },
     });
     // a partida ouve a entrada pelo `InputService` enquanto está na tela (ver `inputLayers`)
     inputScope({
