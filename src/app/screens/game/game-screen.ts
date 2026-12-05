@@ -12,6 +12,11 @@ import {
 import { ActivatedRoute, Router } from '@angular/router';
 import { Rng, rollDice, rollDie, sum } from '../../game/dice';
 import {
+  ChaseAction,
+  ChaseOffer,
+  ChaseSession,
+  EnemyAction,
+  EnemyWait,
   FieldNoteData,
   GameAction,
   GameState,
@@ -26,8 +31,11 @@ import {
   initialGameState,
   isGrouped,
   isLed,
+  chaseAgentsOf,
+  chaseStatsOf,
+  chaseTrack,
+  findEnemy,
   lineOf,
-  planFleeAct,
   planApproach,
   planAsk,
   planBreakIn,
@@ -35,31 +43,24 @@ import {
   planDoor,
   planEndTalk,
   planMove,
+  planEnemyStep,
   planNotice,
-  planPatrolAct,
   planRally,
   planReline,
   rallyFree,
   rallyOptions,
+  runningChase,
   sightBlockers,
   solidOf,
   validateAction,
+  waitingFor,
 } from '../../game/engine';
 import {
   CHASE_RULES,
-  ChaseAgent,
-  ChaseCandidate,
-  ChaseStats,
   Side,
-  agentSight,
   arrestQueue,
-  type ArrestEscort,
-  chaseCandidates,
-  targetChoices,
   initiativeChance,
   initiativeCheck,
-  lockRoute,
-  ChaseRoute,
   agentRate,
   resolveSprint,
   sprintRate,
@@ -94,7 +95,6 @@ import {
   lineOfSight,
   onBoard,
   spawnEnemy,
-  looksUp,
   stationary,
   visionHexes,
   visionRangeOf,
@@ -165,7 +165,7 @@ import { HexCoord, hexDistance, hexKey, hexToWorld, hexesInRange, pathTo, reacha
 import { CHARACTERS, Character, GameMap, HexRect, MOVE_DICE, blockedHexes, findMap, lowCoverHexes, playArea } from '../../game/maps';
 import { RosterService } from '../../game/roster.service';
 import { SLOT_COUNT, SAVE_VERSION, SaveGames, SaveId, SaveState, restoreCore } from '../../game/save-game';
-import { TestCase, findTestCase } from '../../game/test-cases';
+import { TestCase, findTestCase, testCaseState } from '../../game/test-cases';
 import {
   Clues,
   DialogueMemory,
@@ -199,6 +199,10 @@ const SLOW_GRACE_MS = 300;
  * `interrogating`: interrogatório em close-up (balões e cartões de pergunta na tela).
  * `over`: a operação foi encerrada (fica o relatório na tela).
  */
+type EnemyPatrolAct = Extract<EnemyAction, { type: 'enemyPatrol' }>;
+type EnemyFleeAct = Extract<EnemyAction, { type: 'enemyFlee' }>;
+type InitiativeAct = Extract<ChaseAction, { type: 'chaseInitiative' }>;
+
 type Phase = 'rolling' | 'moving-choice' | 'walking' | 'checking' | 'door' | 'plane' | 'cabin' | 'interrogating' | 'ending' | 'chase' | 'enemy' | 'over';
 
 /**
@@ -602,7 +606,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   // ---------- percepção e esconderijos ----------
 
   /** Teste de d20 na ficha da lateral (percepção ao entrar no cômodo, inspecionar o móvel). */
-  /** Carimbo "Perseguir?" do turno inimigo (ver `tryChase`). */
+  /** Carimbo "Perseguir?" (ver `askEnemyStep`). */
   protected readonly chaseOffer = signal<{
     /** Linha de cima do carimbo ("Ele vai correr", "Voz de prisão", "Reforço"). */
     kicker: string;
@@ -640,9 +644,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       },
     ];
   });
-  /** Fuga da voz de prisão que roda quando o auto de abordagem fecha (ver `approachFlight`). */
-  /** Voz de prisão pendente: quem abordou, o alcance do grito dele (só quem está nele vai de reforço) e quem foge. */
-  private flight: { agentId: string; escort: ArrestEscort; enemies: string[] } | null = null;
   /** Placar da perseguição em curso: distância e quanto da rota dele já foi. */
   protected readonly chaseHud = signal<ChaseHud | null>(null);
   /** Modo Corrida: o mapa de corrida está na tela (por cima do tabuleiro). */
@@ -654,7 +655,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   protected readonly runnerHint = signal<HintView | null>(null);
   /** Corrida da perseguição em curso (ver `sprint`): `null` fora da perseguição. */
   protected readonly chaseSprint = signal<SprintView | null>(null);
-  /** Dá o gás na perseguição em curso, sem parar a corrida (ver `chaseSteps`). */
+  /** Dá o gás na perseguição em curso, sem parar a corrida (ver `runnerSteps`). */
   private sprintStart?: () => void;
   /** Escolha de alvo (`decisao:alvo`): os suspeitos, da esquerda para a direita, e o em prévia. */
   protected readonly targetPrompt = signal<{
@@ -1488,7 +1489,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- turno inimigo ----------
 
-  /** Cada inimigo age em sequência: quem está em alerta corre para a borda, os outros patrulham. */
+  /**
+   * O turno inimigo: o motor diz cada passo (quem age, a escolha de alvo, a perseguição; ver
+   * `planEnemyStep`) e a tela anima.
+   */
   private async enemyTurn(): Promise<void> {
     const map = this.map;
     const board = this.board;
@@ -1499,50 +1503,96 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     board.setSelected(null);
     board.setReachable([]);
     const epoch = this.epoch;
-    const stale = () => this.destroyed || this.epoch !== epoch;
     this.say('Turno inimigo', 'info');
     this.sound.play('ui.vez-inimigo');
     await this.wait(700);
-
-    // perseguição: quem já correu nesta rodada não vai de novo; quem foi agarrado agora fica abalado
-    const chased = new Set<string>();
-    // um agente no raio de dois que vão correr escolhe antes qual perseguir; quem já fugiu na
-    // hora da abordagem não corre de novo nesta rodada
-    const handled = new Set<string>(this.core().ranThisRound);
-    await this.resolveTargetChoices(epoch, chased, handled);
-    for (const { id } of this.enemies()) {
-      if (stale()) return;
-      const enemy = this.enemy(id);
-      if (!enemy || !canAct(enemy) || handled.has(id)) continue;
-      // parado no lugar (o Jô comendo, o vigia fumando): não anda nem gira, então nem chama a
-      // câmera. O do celular levanta o rosto e olha em volta.
-      if (enemy.status === 'patrol' && stationary(enemy)) {
-        if (looksUp(enemy) && (await this.lookUp(enemy, epoch))) await this.wait(300);
-        continue;
-      }
-      // em alerta: antes de correr, quem está perto pode ir atrás dele
-      if (enemy.status === 'alert' && (await this.tryChase(enemy, epoch, chased))) {
-        if (stale()) return;
-        await this.wait(300);
-        continue;
-      }
-      if (stale()) return;
-      // debaixo de um telhado que o jogador não enxerga, o inimigo age sem câmera nem animação
-      const shown = enemy.status === 'alert' ? await this.flee(enemy, epoch) : await this.patrol(enemy, epoch);
-      if (shown) await this.wait(300);
-    }
-    if (stale()) return;
-    // o abalado de uma rodada atrás passa
-    this.dispatch({ type: 'endEnemyTurn' });
+    if (this.destroyed || this.epoch !== epoch || !this.dispatch({ type: 'startEnemyTurn' })) return;
+    // o abalado de uma rodada atrás passa no `endEnemyTurn`, o último passo
+    if (!(await this.runEnemySteps(epoch))) return;
     this.announceIfOver();
     this.nextCharacter();
   }
 
-  /** Patrulha um trecho. Devolve se o jogador viu alguma coisa (câmera, animação, aviso). */
-  private async patrol(enemy: EnemyState, epoch: number): Promise<boolean> {
-    // o motor decide o trecho inteiro (e em que passo ele avista alguém); a tela só anima
-    const act = planPatrolAct(this.core(), enemy.id, this.world(), this.rng);
-    if (!this.dispatch(act)) return false;
+  /**
+   * Conduz o turno inimigo (ou a voz de prisão) pelo motor: planeja, aplica e anima, até ele não
+   * ter mais o que fazer. Quando ele espera o jogador (o alvo, o "Perseguir?", a corrida), a tela
+   * pergunta e manda a resposta. Devolve `false` se a partida recomeçou no meio.
+   */
+  private async runEnemySteps(epoch: number): Promise<boolean> {
+    const alive = () => !this.destroyed && this.epoch === epoch;
+    for (;;) {
+      if (!alive()) return false;
+      const act = planEnemyStep(this.core(), this.world(), this.rng);
+      const wait = act ? null : waitingFor(this.core());
+      if (!act && !wait) return true;
+      const ok = act ? await this.playEnemyStep(act, epoch) : await this.askEnemyStep(wait!, epoch);
+      if (!ok) return false;
+    }
+  }
+
+  /** Aplica um passo do motor e anima. Devolve `false` se não deu (recusado ou recomeço). */
+  private async playEnemyStep(act: EnemyAction | ChaseAction, epoch: number): Promise<boolean> {
+    const before = this.core();
+    const enemyOf = (id: string) => findEnemy(before, id)!;
+    switch (act.type) {
+      case 'enemyPatrol': {
+        const enemy = enemyOf(act.enemy);
+        // parado no lugar, o do celular levanta o rosto e olha em volta
+        const shown = stationary(enemy) ? await this.lookUp(enemy, act, epoch) : await this.patrol(enemy, act, epoch);
+        if (shown === null) return false;
+        if (shown) await this.wait(300);
+        return true;
+      }
+      case 'enemyFlee': {
+        // debaixo de um telhado que o jogador não enxerga, o inimigo age sem câmera nem animação
+        const shown = await this.flee(enemyOf(act.enemy), act, epoch);
+        if (shown === null) return false;
+        // na voz de prisão, cada um que fugiu dá um respiro antes do próximo
+        if (shown || before.arrest) await this.wait(300);
+        return true;
+      }
+      case 'chaseOffer': {
+        if (!this.dispatch(act)) return false;
+        const enemy = enemyOf(act.enemy);
+        this.board?.focusHex(enemy.hex);
+        this.board?.startleEnemy(enemy.id);
+        this.sound.play('abo.carimbo');
+        return true;
+      }
+      case 'chaseInitiative':
+        return this.initiative(act, before, epoch);
+      default:
+        return this.dispatch(act);
+    }
+  }
+
+  /** O motor espera o jogador: pergunta e manda a resposta. */
+  private async askEnemyStep(wait: EnemyWait, epoch: number): Promise<boolean> {
+    const alive = () => !this.destroyed && this.epoch === epoch;
+    const core = this.core();
+    if (wait === 'alvo') {
+      const t = core.enemyTurn!.target!;
+      const enemy = await this.chooseTarget(t.agent, t.options.map((o) => o.enemy));
+      return alive() && this.dispatch({ type: 'pickTarget', agent: t.agent, enemy });
+    }
+    const chase = core.chase!;
+    if (wait === 'oferta') {
+      const kicker =
+        chase.cause !== 'prisao' ? 'Ele vai correr' : chase.offers[0].agent === core.arrest?.leader ? 'Voz de prisão' : 'Reforço';
+      const agent = await this.offerChase(findEnemy(core, chase.enemy)!, chase.offers, kicker);
+      return alive() && this.dispatch({ type: 'pickChaser', agent });
+    }
+    await this.runChase(chase, epoch);
+    // a corrida manda o resultado (`chaseResult`); sem ele, a partida recomeçou
+    if (!alive() || this.core().chase?.stage === 'corrida') return false;
+    await this.wait(300);
+    return true;
+  }
+
+  /** Patrulha um trecho. Devolve se o jogador viu alguma coisa (câmera, animação, aviso); `null` se não deu. */
+  private async patrol(enemy: EnemyState, act: EnemyPatrolAct, epoch: number): Promise<boolean | null> {
+    // o motor já decidiu o trecho inteiro (e em que passo ele avista alguém); a tela só anima
+    if (!this.dispatch(act)) return null;
     if (!act.path.length) {
       // parado no lugar, olhou de onde está e avistou alguém
       if (act.spotted) {
@@ -1567,11 +1617,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
    * Vigia do celular na vez dele: levanta o rosto e olha em volta (o cone cresce até o alcance
    * normal); se avistar alguém, entra em alerta. Depois volta ao celular. Devolve se o jogador viu.
    */
-  private async lookUp(enemy: EnemyState, epoch: number): Promise<boolean> {
+  private async lookUp(enemy: EnemyState, act: EnemyPatrolAct, epoch: number): Promise<boolean | null> {
     const board = this.board!;
-    const act = planPatrolAct(this.core(), enemy.id, this.world(), this.rng);
     if (board.isCovered(enemy.hex)) {
-      if (this.dispatch(act) && act.spotted) this.showSpotted(enemy.id, act.spotted);
+      if (!this.dispatch(act)) return null;
+      if (act.spotted) this.showSpotted(enemy.id, act.spotted);
       return false;
     }
     board.focusHex(enemy.hex);
@@ -1583,10 +1633,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     await this.wait(900);
     if (this.epoch !== epoch) return true;
     this.lookingUp = null;
+    // o motor já decidiu; o estado muda quando ele termina de olhar
     if (!this.dispatch(act)) {
       board.setEnemyLookingUp(enemy.id, false);
       this.refreshVision();
-      return true;
+      return null;
     }
     if (act.spotted) {
       board.setEnemyLookingUp(enemy.id, false);
@@ -1600,10 +1651,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     return true;
   }
 
-  /** Foge para a borda. Devolve se o jogador viu alguma coisa (câmera, animação, aviso). */
-  private async flee(enemy: EnemyState, epoch: number): Promise<boolean> {
-    const act = planFleeAct(this.core(), enemy.id, this.world());
-    if (!this.dispatch(act)) return false;
+  /** Foge para a borda. Devolve se o jogador viu alguma coisa (câmera, animação, aviso); `null` se não deu. */
+  private async flee(enemy: EnemyState, act: EnemyFleeAct, epoch: number): Promise<boolean | null> {
+    if (!this.dispatch(act)) return null;
     const covered = this.board!.isCovered(enemy.hex);
     if (act.cornered) {
       if (!covered) {
@@ -1627,68 +1677,17 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     return shown;
   }
 
-  // ---------- perseguição (ver `chase.ts`) ----------
-
-
-  /** Atributos de perseguição do agente: os da ficha (o grupo não soma). */
-  private chaseStats(id: string): ChaseStats {
-    const loadout = this.roster.loadout(id);
-    const { vigor, iniciativa } = loadout.attributes;
-    return { vigor, iniciativa };
-  }
+  // ---------- perseguição (regra em `engine/chase.ts`) ----------
 
   /**
-   * Antes de um suspeito em alerta correr: os agentes no raio de perseguição podem ir atrás.
-   * O jogador escolhe quem (ou deixa fugir), o agente rola a iniciativa e, se arrancar, a
-   * perseguição roda inteira. Devolve se houve perseguição (`false`: ele foge como sempre).
-   */
-  private async tryChase(enemy: EnemyState, epoch: number, chased: Set<string>): Promise<boolean> {
-    const board = this.board!;
-    // debaixo de um telhado que o jogador não enxerga, ninguém vê ele arrancar
-    if (!this.hasChase || board.isCovered(enemy.hex)) return false;
-    const offers = chaseCandidates(enemy.hex, this.chaseAgents(), this.area, this.enemyWalls(), chased);
-    if (!offers.length) return false;
-    board.focusHex(enemy.hex);
-    board.startleEnemy(enemy.id);
-    this.sound.play('abo.carimbo');
-    const agentId = await this.offerChase(enemy, offers);
-    if (this.destroyed || this.epoch !== epoch) return true;
-    if (!agentId) return false;
-    return this.startChase(enemy, agentId, offers.find((o) => o.id === agentId)!.path, epoch, chased);
-  }
-
-  /** Agentes no tabuleiro, com os atributos de perseguição. */
-  private chaseAgents(): ChaseAgent[] {
-    return CHARACTERS.flatMap((c) => {
-      const hex = this.positions().get(c.id);
-      return hex ? [{ id: c.id, hex, stats: this.chaseStats(c.id) }] : [];
-    });
-  }
-
-  /**
-   * Voz de prisão: depois do auto de abordagem, quem não se rendeu foge na hora, um por vez
-   * (sempre depois de terminar a perseguição do anterior). Para cada um, a fila da voz de
-   * prisão (`arrestQueue`); ninguém foi, ele corre como no turno inimigo. Depois passa a vez.
+   * Voz de prisão: depois do auto de abordagem, quem não se rendeu foge na hora, um por vez (o
+   * motor conduz a fila de quem vai atrás; ver `planEnemyStep`). Depois passa a vez.
    */
   private async approachFlight(): Promise<void> {
-    const flight = this.flight;
-    this.flight = null;
     const epoch = this.epoch;
-    const alive = () => !this.destroyed && this.epoch === epoch;
-    if (flight?.enemies.length) {
+    if (this.core().arrest) {
       this.phase.set('chase');
-      // quem arrancou atrás de um não vai atrás do próximo
-      const ran = new Set<string>();
-      for (const id of flight.enemies) {
-        const enemy = this.enemy(id);
-        if (!enemy || enemy.status !== 'alert') continue;
-        this.dispatch({ type: 'enemyRan', enemy: id });
-        const went = await this.runArrestQueue(enemy, flight.agentId, flight.escort, epoch, ran);
-        if (!alive()) return;
-        if (!went) await this.flee(this.enemy(id)!, epoch);
-        if (!alive()) return;
-        await this.wait(300);
-      }
+      if (!(await this.runEnemySteps(epoch))) return;
       this.phase.set('ending');
     }
     if (!this.actingEnemies().length) this.announceIfOver();
@@ -1696,107 +1695,36 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * A fila da voz de prisão de um suspeito, um agente por vez: carimbo "Perseguir?" só com o
-   * da vez, iniciativa e, se arrancar, a perseguição. Hesitou: o próximo. Devolve se houve
-   * perseguição (`false`: ninguém foi). Quem arrancou entra em `ran`.
+   * A iniciativa de quem vai atrás: o d20 já veio do motor e a ficha cai nele. Arrancou, a corrida
+   * vem a seguir; hesitou, ele foge (ou vai o próximo da fila).
    */
-  private async runArrestQueue(
-    enemy: EnemyState,
-    leaderId: string,
-    escort: ArrestEscort,
-    epoch: number,
-    ran: Set<string>,
-  ): Promise<boolean> {
-    const board = this.board!;
-    // quem já rolou para este (ou já correu atrás de outro) fica de fora
-    if (!this.hasChase) return false;
-    const tried = new Set(ran);
-    for (;;) {
-      if (this.destroyed || this.epoch !== epoch) return true;
-      const now = this.enemy(enemy.id) ?? enemy;
-      const queue = arrestQueue(now.hex, leaderId, this.chaseAgents(), this.area, this.enemyWalls(), tried, escort);
-      const [next] = queue;
-      if (!next) return false;
-      board.focusHex(now.hex);
-      board.startleEnemy(enemy.id);
-      this.sound.play('abo.carimbo');
-      const agentId = await this.offerChase(now, [next], next.id === leaderId ? 'Voz de prisão' : 'Reforço');
-      if (this.destroyed || this.epoch !== epoch) return true;
-      if (!agentId) return false;
-      if (await this.startChase(now, next.id, next.path, epoch, tried, queue.length > 1)) {
-        ran.add(next.id);
-        return true;
-      }
-    }
-  }
-
-  /**
-   * O agente escolhido rola a iniciativa e, se arrancar, corre. Devolve se houve perseguição
-   * (`false`: ele hesitou e o suspeito foge como sempre).
-   */
-  private async startChase(
-    enemy: EnemyState,
-    agentId: string,
-    path: HexCoord[],
-    epoch: number,
-    chased: Set<string>,
-    /** Ainda tem gente na fila da voz de prisão depois dele. */
-    backup = false,
-  ): Promise<boolean> {
-    chased.add(agentId);
-    const stats = this.chaseStats(agentId);
+  private async initiative(act: InitiativeAct, before: GameState, epoch: number): Promise<boolean> {
+    if (!this.dispatch(act)) return false;
+    const chase = before.chase!;
+    const who = this.nameOf(act.agent);
+    const stats = chaseStatsOf(before, act.agent);
     const need = CHASE_RULES.initiativeDC - (stats.iniciativa ?? 0);
     const ini = await this.rollD20(
-      { kicker: 'Iniciativa', who: this.nameOf(agentId), need: `precisa de ${need} ou mais`, passText: 'Arrancou!', failText: 'Hesitou' },
-      (roll) => initiativeCheck(roll, stats).go,
+      { value: act.roll, kicker: 'Iniciativa', who, need: `precisa de ${need} ou mais`, passText: 'Arrancou!', failText: 'Hesitou' },
+      () => !!act.route,
       900,
     );
-    if (!ini) return true;
-    if (!ini.pass) {
+    if (!ini || this.destroyed || this.epoch !== epoch) return false;
+    if (!act.route) {
       this.resetSlow();
       this.sound.chaseEnd();
       this.board?.setChaseCamera(null);
-      this.say(backup ? `${this.nameOf(agentId)} hesitou! Quem vai?` : `${this.nameOf(agentId)} hesitou. ${enemy.name} corre!`, 'alert');
-      return false;
+      const name = findEnemy(before, chase.enemy)!.name;
+      this.say(chase.backup ? `${who} hesitou! Quem vai?` : `${who} hesitou. ${name} corre!`, 'alert');
+      // na escolha de alvo, um respiro antes da próxima
+      if (chase.cause === 'alvo') await this.wait(300);
+      return true;
     }
     // d20 natural 20 ou 1 na iniciativa: muda a velocidade dele a corrida inteira
-    const { crit, permanent } = initiativeCheck(ini.roll, stats);
-    if (crit === 'critico') this.say(`Acerto crítico! ${this.nameOf(agentId)} arranca ${permanent}% mais rápido nesta corrida.`, 'alert');
-    else if (crit === 'falha') this.say(`Falha crítica! ${this.nameOf(agentId)} arranca ${-permanent}% mais lento nesta corrida.`, 'alert');
-    await this.runChase(enemy.id, agentId, path, epoch, permanent);
+    const { crit, permanent } = initiativeCheck(act.roll, stats);
+    if (crit === 'critico') this.say(`Acerto crítico! ${who} arranca ${permanent}% mais rápido nesta corrida.`, 'alert');
+    else if (crit === 'falha') this.say(`Falha crítica! ${who} arranca ${-permanent}% mais lento nesta corrida.`, 'alert');
     return true;
-  }
-
-  /**
-   * Escolha de alvo (`decisao:alvo`): um agente no raio de dois ou mais suspeitos que vão
-   * correr escolhe qual perseguir. Roda no começo do turno inimigo; quem foi escolhido (e
-   * perseguido) entra em `handled` e não age de novo no turno. O outro segue a fila normal:
-   * é oferecido aos agentes que ainda não correram.
-   */
-  private async resolveTargetChoices(epoch: number, chased: Set<string>, handled: Set<string>): Promise<void> {
-    const board = this.board!;
-    if (!this.hasChase) return;
-    const alive = () => !this.destroyed && this.epoch === epoch;
-    const agents = () => this.chaseAgents();
-    const runners = () =>
-      this.enemies().filter((e) => e.status === 'alert' && !handled.has(e.id) && !board.isCovered(e.hex));
-    for (;;) {
-      if (!alive()) return;
-      const offers = new Map(runners().map((e) => [e.id, chaseCandidates(e.hex, agents(), this.area, this.enemyWalls(), chased)]));
-      const [choice] = targetChoices(offers);
-      if (!choice) return;
-      const [agentId, enemyIds] = choice;
-      const enemyId = await this.chooseTarget(agentId, enemyIds);
-      if (!alive()) return;
-      // desistiu dos dois: ele não vai atrás de ninguém nesta rodada (os outros ainda podem)
-      chased.add(agentId);
-      if (!enemyId) continue;
-      const enemy = this.enemy(enemyId)!;
-      const path = offers.get(enemyId)!.find((o) => o.id === agentId)!.path;
-      if (await this.startChase(enemy, agentId, path, epoch, chased)) handled.add(enemyId);
-      if (!alive()) return;
-      await this.wait(300);
-    }
   }
 
   /**
@@ -1899,17 +1827,17 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   }
 
   /** Mostra o carimbo "Perseguir?" com os agentes que podem ir. Resolve com o escolhido (ou `null`). */
-  private offerChase(enemy: EnemyState, offers: readonly ChaseCandidate[], kicker = 'Ele vai correr'): Promise<string | null> {
+  private offerChase(enemy: EnemyState, offers: readonly ChaseOffer[], kicker: string): Promise<string | null> {
     return new Promise((done) => {
       this.chaseOfferDone = done;
       this.chaseOffer.set({
         kicker,
         enemy: enemy.name,
         options: offers.map((o) => ({
-          id: o.id,
-          name: this.nameOf(o.id),
+          id: o.agent,
+          name: this.nameOf(o.agent),
           steps: o.path.length,
-          chance: this.percent(initiativeChance(this.chaseStats(o.id))),
+          chance: this.percent(initiativeChance(chaseStatsOf(this.core(), o.agent))),
         })),
       });
     });
@@ -1926,19 +1854,13 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   }
 
   /**
-   * A perseguição: trava a rota de fuga e a corrida roda no mapa de corrida (Modo Corrida, ver
-   * `runnerSteps`). Distância 0: agarrou, ele se rende abalado. Rota no fim: ele escapa (e foge do
-   * mapa, se chegou à borda).
+   * A perseguição: a rota já veio travada do motor e a corrida roda no mapa de corrida (Modo
+   * Corrida, ver `runnerSteps`). O resultado volta para o motor (`chaseResult`): distância 0,
+   * agarrou; ele no fim da pista, escapou (e fugiu do mapa, se a rota chega à borda).
    */
-  private async runChase(
-    enemyId: string,
-    agentId: string,
-    agentPath: HexCoord[],
-    epoch: number,
-    startPct = 0,
-  ): Promise<void> {
+  private async runChase(chase: ChaseSession, epoch: number): Promise<void> {
     try {
-      await this.chaseSteps(enemyId, agentId, agentPath, epoch, startPct);
+      await this.runnerSteps(chase, () => !this.destroyed && this.epoch === epoch);
     } finally {
       // terminou, ou a partida recomeçou no meio: a câmera sobe, a faixa some e o placar sai
       this.resetSlow();
@@ -1950,51 +1872,20 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     }
   }
 
-  private async chaseSteps(
-    enemyId: string,
-    agentId: string,
-    agentPath: HexCoord[],
-    epoch: number,
-    startPct: number,
-  ): Promise<void> {
-    const alive = () => !this.destroyed && this.epoch === epoch;
-    const enemy = this.enemy(enemyId)!;
-    const agentFrom = this.positions().get(agentId)!;
-    const others = [...this.positions()].filter(([id]) => id !== agentId).map(([, h]) => h);
-    const blocked = new Set([
-      ...this.fixedWalls,
-      ...this.lowCover,
-      ...this.onBoardEnemies().filter((e) => e.id !== enemyId).map((e) => hexKey(e.hex)),
-    ]);
-    // ele foge do que os agentes enxergam (todos, inclusive quem corre atrás dele)
-    const sight = agentSight([...this.positions().values()], this.area, this.walls());
-    const route = lockRoute(enemy.hex, this.area, blocked, this.doors(), others, sight);
-    // a pista: do agente até ele e, dali, a rota de fuga travada
-    const track = [agentFrom, ...agentPath, ...route.flee];
-    const n = agentPath.length;
-    // a perseguição troca o tabuleiro pelo mapa de corrida (ver game/runner-session.ts)
-    return this.runnerSteps(enemyId, agentId, route, track, n, alive, startPct);
-  }
-
   /**
    * Modo Corrida: a câmera desce nas costas do agente, as peças viram e a perseguição corre no mapa
-   * de corrida (três faixas, obstáculos). No fim, a onda volta e os dois aparecem no tabuleiro
-   * onde a corrida os deixou (ver `RunnerSession`).
+   * de corrida (três faixas, obstáculos). No fim, o resultado vai para o motor, a onda volta e os
+   * dois aparecem no tabuleiro onde a corrida os deixou (ver `RunnerSession`).
    */
-  private async runnerSteps(
-    enemyId: string,
-    agentId: string,
-    route: ChaseRoute,
-    track: HexCoord[],
-    n: number,
-    alive: () => boolean,
-    startPct: number,
-  ): Promise<void> {
+  private async runnerSteps(chase: ChaseSession, alive: () => boolean): Promise<void> {
     const board = this.board!;
+    const enemyId = chase.enemy;
+    const agentId = chase.agent!;
+    const { track, n, flee } = chaseTrack(chase);
     const enemy = this.enemy(enemyId)!;
     const who = this.nameOf(agentId);
     const character = CHARACTERS.find((c) => c.id === agentId)!;
-    const start = runnerStart(enemy.hex, route.flee, this.map!);
+    const start = runnerStart(enemy.hex, flee, this.map!);
     this.say(`${who} persegue ${enemy.name}!`, 'alert');
     board.setChaseCamera(agentId, enemyId);
 
@@ -2002,7 +1893,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     let sprintAt = 0;
     let sprintPct = 0;
     // críticos (d20 natural 20 na iniciativa ou no gás, 1 na iniciativa): mudam a velocidade até o fim da corrida
-    let permanentPct = startPct;
+    let permanentPct = chase.boost;
     const boost = () => agentRate(sprintPct ? sprintRate(sprintPct, performance.now() - sprintAt) : 1, permanentPct);
     let shown = -1;
     const session = new RunnerSession({
@@ -2016,13 +1907,14 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         hex: enemy.hex,
         agilidade: enemy.agilidade,
       },
-      track,
+      track: [...track],
       n,
       profile: this.renderSettings.profile(),
       boost,
       alive,
       instant: reducedMotion(),
-      rollEnemy: () => rollDie(CHASE_RULES.die),
+      // o reflexo roda no cliente de quem corre: os dados dele (o tropeço dele, o gás) ficam aqui
+      rollEnemy: () => rollDie(CHASE_RULES.die, this.rng),
       onEvent: (ev) => this.runnerEvent(ev, who, enemy.name),
       coach: new RunnerCoach(readHints(), (kind) => markHint(kind), this.curveArrow()),
       onHint: (h) => this.runnerHint.set(h),
@@ -2047,8 +1939,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       this.say('← → vira nas curvas · ↑ pula · ↓ desliza (ou arraste na tela)', 'info');
       this.chaseSprint.set({ state: 'ready', roll: null, vigor: 0, percent: 0, ms: 0 });
       this.sprintStart = () => {
-        const roll = rollDie(CHASE_RULES.sprintDie);
-        const vigor = this.chaseStats(agentId).vigor ?? 0;
+        const roll = rollDie(CHASE_RULES.sprintDie, this.rng);
+        const vigor = chaseStatsOf(this.core(), agentId).vigor ?? 0;
         const { percent, crit, permanent, trip } = resolveSprint(roll, { vigor });
         // tropeço: sem gás, o selo fica só o tempo de ler e a recarga começa
         const ms = crit === 'tropeco' ? 1200 : sprintTotalMs();
@@ -2098,18 +1990,19 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       if (!alive() || !over) return;
       await this.wait(300);
       if (!alive()) return;
-      // onde a corrida os deixou, no tabuleiro
-      const at = session.tacticalResult();
-      this.dispatch({ type: 'place', positions: { [agentId]: at.agent } });
-      this.updateEnemy(enemyId, { hex: at.enemy, facing: facingBetween(at.agent, at.enemy) });
-      board.endChaseRun(agentId, at.agent, enemyId, at.enemy);
+      // onde a corrida os deixou: o resultado do reflexo vai para o motor
+      const at = session.tacticalIndices();
+      if (!this.dispatch({ type: 'chaseResult', result: over, agentAt: at.agent, enemyAt: at.enemy })) return;
+      const agentHex = track[at.agent];
+      const enemyHex = track[at.enemy];
+      board.endChaseRun(agentId, agentHex, enemyId, enemyHex);
       board.setChaseCamera(agentId, enemyId);
       this.sound.play('ui.hex');
-      await session.leave(at.agent, at.enemy);
+      await session.leave(agentHex, enemyHex);
       this.runnerOn.set(false);
       session.dispose();
       if (!alive()) return;
-      await this.chaseOutcome(over, route.escapes, enemyId, agentId, alive);
+      await this.chaseOutcome(over, chase.escapes, enemyId, agentId, alive);
     } finally {
       this.runnerOn.set(false);
       this.runnerHint.set(null);
@@ -2152,11 +2045,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     agentId: string,
     alive: () => boolean,
   ): Promise<void> {
+    // o motor já aplicou (`chaseResult`): aqui só o que se vê e se ouve
     if (over === 'agarrou') {
       const e = this.enemy(enemyId)!;
-      const facing = facingBetween(e.hex, this.positions().get(agentId)!);
-      this.dispatch({ type: 'enemyCaught', enemy: enemyId, facing });
-      this.board?.setEnemyFacing(enemyId, facing);
+      this.board?.setEnemyFacing(enemyId, e.facing);
       this.board?.setEnemyAlert(enemyId, false);
       this.board?.setEnemySurrendered(enemyId, true);
       this.sound.play('ini.rende', { at: e.hex });
@@ -2164,7 +2056,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       this.say(`${this.nameOf(agentId)} agarrou ${e.name}! Rendido e abalado: +${CHASE_RULES.shakenBonus} no interrogatório.`, 'alert');
     } else if (escapes) {
       const e = this.enemy(enemyId)!;
-      this.updateEnemy(enemyId, { status: 'fled' });
       this.say(`${e.name} escapou de ${this.nameOf(agentId)} e fugiu do mapa!`, 'alert');
       this.sound.play('ini.foge', { at: e.hex });
       await this.board?.removeEnemy(enemyId);
@@ -3696,12 +3587,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.paintApproachZones();
     this.phase.set('ending');
     const motion = !reducedMotion();
-    // voz de prisão: quem não se rendeu foge na hora, depois do auto (o mais perto de quem abordou primeiro)
-    this.flight = {
-      agentId: this.active().id,
-      escort: { from, range: this.activeApproach().radius, walls: this.walls() },
-      enemies: [...flee].sort((a, b) => hexDistance(from, a.hex) - hexDistance(from, b.hex)).map((e) => e.id),
-    };
+    // voz de prisão: quem não se rendeu foge na hora, depois do auto (o motor abriu a fila: `arrest`)
     this.refreshVision();
     this.gamepad.rumble(1, 0.6, 320);
     this.haptics.vibrate(APPROACH_PATTERN);
@@ -4209,7 +4095,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.passing = false;
     this.closeGrouping();
     this.board?.placeUnits(this.positions());
-    this.flight = null;
     this.board?.setSeenAgents(this.core().spottedAgents);
     this.clearChecks();
     this.dropProp();
@@ -4352,16 +4237,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private async runTestCase(testCase: TestCase): Promise<void> {
     this.resetMatch();
     const epoch = this.epoch;
-    const positions = new Map(this.positions());
-    for (const [id, hex] of Object.entries(testCase.agents ?? {})) positions.set(id, { ...hex });
-    this.dispatch({ type: 'place', positions: Object.fromEntries(positions) });
-    this.board?.placeUnits(positions);
+    // a partida já começa na situação do caso (agentes e inimigos no lugar)
+    this.core.set(testCaseState(this.core(), testCase));
+    this.board?.placeUnits(this.positions());
     const { agent } = testCase.start;
-    const agentHex = positions.get(agent)!;
-    for (const [id, { hex, status }] of Object.entries(testCase.enemies ?? {})) {
-      // em fuga, de costas para quem abordou
-      this.updateEnemy(id, { hex: { ...hex }, ...(status ? { status } : {}), facing: facingBetween(agentHex, hex) });
-    }
     this.board?.placeEnemies(
       this.enemies().map((e) => ({
         ...e,
@@ -4401,16 +4280,16 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const enemyId = testCase.start.enemy;
     const enemy = this.enemy(enemyId);
     const path = enemy
-      ? arrestQueue(enemy.hex, agent, this.chaseAgents(), this.area, this.enemyWalls()).find((c) => c.id === agent)?.path
+      ? arrestQueue(enemy.hex, agent, chaseAgentsOf(this.core()), this.area, this.enemyWalls()).find((c) => c.id === agent)?.path
       : undefined;
-    if (!enemy || !path) {
+    const chase = path && runningChase(this.core(), this.world(), enemyId, agent, path);
+    if (!chase || !this.dispatch({ type: 'enemyRan', enemy: enemyId })) {
       this.startTurn();
       return;
     }
+    this.core.update((s) => ({ ...s, chase }));
     this.phase.set('chase');
-    this.dispatch({ type: 'enemyRan', enemy: enemyId });
-    await this.runChase(enemyId, agent, path, epoch);
-    if (this.destroyed || this.epoch !== epoch) return;
+    if (!(await this.runEnemySteps(epoch))) return;
     this.phase.set('ending');
     if (!this.actingEnemies().length) this.announceIfOver();
     this.endTurn();
@@ -4722,11 +4601,6 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     );
   }
 
-  /** Muda um inimigo direto: só para os sistemas que ainda não migraram para o motor. */
-  private updateEnemy(id: string, patch: Partial<EnemyState>): void {
-    this.dispatch({ type: 'patchEnemy', enemy: id, patch });
-  }
-
   /** O mapa como o motor precisa dele (as portas ainda vivem aqui). */
   /** O que é fixo no mapa, como o motor precisa (as portas vêm do estado). */
   private worldMap?: World;
@@ -4737,6 +4611,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       lowCover: this.lowCover,
       roomWalls: new Set((this.map?.walls ?? []).map(hexKey)),
       structures: (this.map?.structures ?? []).map((st) => st.rect),
+      mapDoors: this.map?.doors ?? [],
+      chase: this.hasChase,
     });
   }
 

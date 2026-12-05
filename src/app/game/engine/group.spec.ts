@@ -24,6 +24,8 @@ const world = (solid: string[] = []): World => ({
   lowCover: new Set(),
   roomWalls: new Set(),
   structures: [],
+  mapDoors: [],
+  chase: false,
 });
 
 const team = (positions: Record<string, HexCoord>, captain: string | null = 'helena'): GameState =>

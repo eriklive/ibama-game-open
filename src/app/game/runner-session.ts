@@ -9,7 +9,7 @@
  *    (`entra`). Atrás da onda, corrida; à frente, ainda o tático. Pronto: o tático dorme.
  * 2. **Corrida** (`run`): o relógio anda, o jogador vira nas curvas, pula e desliza (teclado,
  *    toque ou controle) e o garimpeiro se vira sozinho. Os dois correm sempre no meio da pista.
- * 3. **Volta** (`tacticalResult` e `leave`): onde cada um parou na corrida vira um hexágono da pista
+ * 3. **Volta** (`tacticalIndices` e `leave`): onde cada um parou na corrida vira um hexágono da pista
  *    tática (`tacticalIndex`); a onda volta, de longe até os pés, e o mapa de corrida some.
  */
 import { HexBoard } from './hex-board';
@@ -416,9 +416,10 @@ export class RunnerSession {
   // ---------- volta ao tático ----------
 
   /**
-   * Onde cada um parou, na pista tática. Agarrado, o agente fica no hexágono antes do dele.
+   * Onde cada um parou, como índice na pista tática (`track`). Agarrado, o agente fica no hexágono
+   * antes do dele. É o resultado que vai para o motor (`chaseResult`).
    */
-  tacticalResult(): { agent: HexCoord; enemy: HexCoord } {
+  tacticalIndices(): { agent: number; enemy: number } {
     const { track, n } = this.o;
     const total = track.length - 1;
     const len = this.race.span;
@@ -426,8 +427,7 @@ export class RunnerSession {
     let ie = tacticalIndex(this.race.progress('garimpeiro'), this.gap0, len, n, total);
     if (this.race.over === 'fugiu') ie = total;
     ie = Math.max(ie, Math.min(total, 1));
-    const agent = track[Math.min(ia, ie - 1)];
-    return { agent: { ...agent }, enemy: { ...track[ie] } };
+    return { agent: Math.min(ia, ie - 1), enemy: ie };
   }
 
   dispose(): void {

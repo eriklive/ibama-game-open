@@ -20,6 +20,8 @@ const world = (blocked: string[] = []): World => ({
   lowCover: new Set(),
   roomWalls: new Set(),
   structures: [],
+  mapDoors: [],
+  chase: false,
 });
 
 const guard = (id: string, hex: HexCoord): EnemySpawn => ({ id, name: id, patrol: [hex] });

@@ -52,7 +52,7 @@ export interface SaveState {
 /**
  * O estado do motor de um save, pronto para jogar: vem tudo do save, menos o que sai da escalação
  * e da equipe atual (`fresh`, uma partida nova já com a escalação do save) e o que é do meio de
- * uma vez (dados, movimento, Comando, conversa), que recomeça porque o save é sempre um começo de vez.
+ * uma vez (dados, movimento, Comando, conversa, perseguição), que recomeça porque o save é sempre um começo de vez.
  */
 export function restoreCore(saved: GameState, fresh: GameState): GameState {
   return {
@@ -68,6 +68,10 @@ export function restoreCore(saved: GameState, fresh: GameState): GameState {
     movesLeft: fresh.movesLeft,
     commandsUsed: fresh.commandsUsed,
     talk: null,
+    // começo de vez: nenhum turno inimigo, voz de prisão ou perseguição pela metade
+    enemyTurn: null,
+    arrest: null,
+    chase: null,
     over: false,
   };
 }

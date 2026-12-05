@@ -3,8 +3,9 @@
  * menu de pausa (Debug › Casos de teste). Cada caso diz o mapa, onde cada um está e o que começa
  * na hora: uma perseguição já em curso, ou o turno inimigo com dois fugindo (a escolha de alvo).
  */
-import type { EnemyStatus } from './enemies';
+import { EnemyStatus, facingBetween } from './enemies';
 import type { HexCoord } from './hex';
+import type { GameState } from './engine/state';
 
 export interface TestCase {
   id: string;
@@ -175,3 +176,23 @@ export const TEST_CASES: readonly TestCase[] = [
 
 export const findTestCase = (id: string | null | undefined): TestCase | undefined =>
   TEST_CASES.find((c) => c.id === id);
+
+/**
+ * O estado do começo do caso: a partida nova (`fresh`) com os agentes e os inimigos mexidos. Os
+ * inimigos mexidos ficam de costas para o agente do caso (em fuga, de costas para quem abordou).
+ */
+export function testCaseState(fresh: GameState, testCase: TestCase): GameState {
+  const positions = { ...fresh.positions };
+  for (const [id, hex] of Object.entries(testCase.agents ?? {})) positions[id] = { ...hex };
+  const from = positions[testCase.start.agent];
+  const moved = testCase.enemies ?? {};
+  return {
+    ...fresh,
+    positions,
+    enemies: fresh.enemies.map((e) => {
+      const m = moved[e.id];
+      if (!m) return e;
+      return { ...e, hex: { ...m.hex }, ...(m.status ? { status: m.status } : {}), facing: facingBetween(from, m.hex) };
+    }),
+  };
+}

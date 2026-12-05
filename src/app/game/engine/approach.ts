@@ -4,10 +4,12 @@
  *
  * As regras continuam em `../enemies.ts` (`resolveApproach`, `rollEscape`) e `../stats.ts`
  * (`approachRulesFor`); aqui viram uma ação sobre o `GameState`. Os d20 do teste de fuga vêm
- * sorteados dentro da ação, e quem se rendeu ou vai correr já sai decidido. A voz de prisão
- * que vem depois (perseguição) ainda é do componente e migra com a perseguição.
+ * sorteados dentro da ação, e quem se rendeu ou vai correr já sai decidido. Quem vai correr
+ * abre a voz de prisão (`GameState.arrest`, ver `chase.ts`): foge na hora, um por vez.
  */
 import { rollDie } from '../dice';
+import { hexDistance } from '../hex';
+import type { ArrestSession } from './chase';
 import {
   APPROACH_RULES,
   ApproachZones,
@@ -108,12 +110,35 @@ export function validateApproach(state: GameState, action: ApproachAction): stri
   return null;
 }
 
+/**
+ * A voz de prisão que a abordagem abre: quem vai correr foge na hora, um por vez (o mais perto de
+ * quem abordou primeiro), e só quem está no alcance do grito dele vai de reforço.
+ */
+export function openArrest(
+  state: GameState,
+  agent: string,
+  flee: readonly string[],
+): ArrestSession | null {
+  const from = state.positions[agent];
+  if (!from || !flee.length) return null;
+  const hexOf = (id: string) => findEnemy(state, id)?.hex ?? from;
+  return {
+    leader: agent,
+    from: { ...from },
+    range: approachZonesFor(state).radius,
+    queue: [...flee].sort((a, b) => hexDistance(from, hexOf(a)) - hexDistance(from, hexOf(b))),
+    ran: [],
+    tried: [],
+  };
+}
+
 export function applyApproach(state: GameState, action: ApproachAction): GameState {
   const from = state.positions[action.agent];
   const surrender = new Set(action.surrender);
   const flee = new Set(action.flee);
   return {
     ...state,
+    arrest: openArrest(state, action.agent, action.flee),
     // todos viram para quem abordou
     enemies: state.enemies.map((e) => {
       if (surrender.has(e.id))

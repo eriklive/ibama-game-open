@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMY_RULES, EnemySpawn, spawnEnemy, spotted } from '../enemies';
+import { ENEMY_RULES, EnemySpawn, EnemyState, spawnEnemy, spotted } from '../enemies';
 import { HexCoord, hexDistance, hexKey, hexNeighbors, rectArea } from '../hex';
 import {
   World,
@@ -21,6 +21,8 @@ const world = (walls: string[] = []): World => ({
   lowCover: new Set(),
   roomWalls: new Set(),
   structures: [],
+  mapDoors: [],
+  chase: false,
 });
 
 const game = (agents: Record<string, HexCoord>, ...spawns: EnemySpawn[]): GameState =>
@@ -35,6 +37,12 @@ const run = (state: GameState, ...actions: GameAction[]): GameState =>
     expect(validateAction(s, a)).toBeNull();
     return applyAction(s, a);
   }, state);
+
+/** Monta o estado com um inimigo já mexido (alerta, abalado…): o começo certo do teste. */
+const tweak = (state: GameState, id: string, patch: Partial<EnemyState>): GameState => ({
+  ...state,
+  enemies: state.enemies.map((e) => (e.id === id ? { ...e, ...patch } : e)),
+});
 
 /** Sempre o mesmo "sorteio": o teste não depende de sorte. */
 const fixed = (v: number) => () => v;
@@ -155,8 +163,7 @@ describe('motor: vigia do celular', () => {
 
 describe('motor: fuga', () => {
   const runner = (hex: HexCoord): EnemySpawn => ({ id: 'r', name: 'Piloto', patrol: [hex] });
-  const alert = (s: GameState) =>
-    run(s, { type: 'patchEnemy', enemy: 'r', patch: { status: 'alert' } });
+  const alert = (s: GameState) => tweak(s, 'r', { status: 'alert' });
 
   it('perto da borda: corre até ela e sai do mapa', () => {
     const s0 = alert(game({ helena: { col: 6, row: 6 } }, runner({ col: 2, row: 6 })));
@@ -208,16 +215,6 @@ describe('motor: avistar e fim da rodada', () => {
     expect(seen).toEqual({ enemy: 'g', sighting: { agent: 'helena', at: { col: 1, row: 3 } } });
   });
 
-  it('agarrado: se rende abalado, virado para quem pegou, e fica marcado na rodada', () => {
-    const s0 = run(game({ helena: { col: 10, row: 10 } }, guard), { type: 'patchEnemy', enemy: 'g', patch: { status: 'alert' } });
-    const s1 = run(s0, { type: 'enemyCaught', enemy: 'g', facing: 1 });
-    expect(findEnemy(s1, 'g')).toMatchObject({ status: 'surrendered', shaken: true, facing: 1 });
-    expect(s1.caughtThisRound).toEqual(['g']);
-    // quem já fugiu do mapa não é agarrado
-    const fled = run(s0, { type: 'patchEnemy', enemy: 'g', patch: { status: 'fled' } });
-    expect(validateAction(fled, { type: 'enemyCaught', enemy: 'g', facing: 0 })).toMatch(/fugiu/);
-  });
-
   it('quem já correu na rodada fica marcado (sem repetir)', () => {
     const s0 = game({ helena: { col: 10, row: 10 } }, guard);
     const s1 = run(s0, { type: 'enemyRan', enemy: 'g' }, { type: 'enemyRan', enemy: 'g' });
@@ -226,11 +223,13 @@ describe('motor: avistar e fim da rodada', () => {
 
   it('fim do turno inimigo: o abalado passa (menos o agarrado na rodada) e a rodada zera', () => {
     const other: EnemySpawn = { ...guard, id: 'h' };
+    const base = game({ helena: { col: 10, row: 10 } }, guard, other);
+    // h foi agarrado nesta rodada (ver `chase.spec.ts`); g, numa rodada atrás
     const s0 = run(
-      game({ helena: { col: 10, row: 10 } }, guard, other),
-      { type: 'patchEnemy', enemy: 'g', patch: { shaken: true } },
-      { type: 'patchEnemy', enemy: 'h', patch: { status: 'alert' } },
-      { type: 'enemyCaught', enemy: 'h', facing: 0 },
+      {
+        ...tweak(tweak(base, 'g', { shaken: true }), 'h', { status: 'surrendered', shaken: true }),
+        caughtThisRound: ['h'],
+      },
       { type: 'enemyRan', enemy: 'h' },
     );
     const s1 = run(s0, { type: 'endEnemyTurn' });

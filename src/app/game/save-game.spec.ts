@@ -83,6 +83,8 @@ describe('saves da sessão', () => {
     expect(out.activeIndex).toBe(1);
     expect(out).toMatchObject({ dice: [], movesLeft: 0, commandsUsed: 0, captain: 'helena', over: false, talk: null });
     expect(out.loadouts).toBe(fresh.loadouts);
+    // turno inimigo, voz de prisão e perseguição nunca ficam pela metade num save
+    expect(out).toMatchObject({ enemyTurn: null, arrest: null, chase: null });
   });
 
   it('mostra quando foi salvo em dia/mês hora:minuto', () => {

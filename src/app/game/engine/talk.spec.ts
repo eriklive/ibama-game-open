@@ -24,6 +24,8 @@ const WORLD: World = {
   lowCover: new Set(),
   roomWalls: new Set(),
   structures: [],
+  mapDoors: [],
+  chase: false,
 };
 
 const suspect = (id: string, npc: string, extra: Partial<EnemySpawn> = {}): EnemySpawn => ({
