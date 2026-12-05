@@ -27,6 +27,7 @@ function setup(
   opts: {
     maxRooms?: number;
     idleMs?: number;
+    lobbyIdleMs?: number;
     rng?: () => number;
     setupMatch?: RoomOptions['setupMatch'];
   } = {},
@@ -41,6 +42,7 @@ function setup(
     makeToken: () => `token-${++tokens}`,
     maxRooms: opts.maxRooms ?? 10,
     idleMs: opts.idleMs ?? 1000,
+    lobbyIdleMs: opts.lobbyIdleMs,
     defaultMapId: 'teste-12x12',
   });
   const inbox = new Map<ConnId, ServerMessage[]>();
@@ -346,6 +348,27 @@ describe('Hub e Room: partida', () => {
     t.deliver(t.hub.tick(1200));
     expect(t.hub.room(t.code)).toBeUndefined();
     expect(t.hub.roomCount).toBe(0);
+  });
+
+  it('o último a sair de vez fecha a sala na hora', () => {
+    const t = playing();
+    for (const c of [3, 2]) t.send(c, { t: 'leave' });
+    expect(t.hub.room(t.code)).toBeDefined();
+    t.send(1, { t: 'leave' });
+    expect(t.hub.room(t.code)).toBeUndefined();
+  });
+
+  it('a sala de espera vazia fecha antes da partida vazia', () => {
+    const t = setup({ idleMs: 10_000, lobbyIdleMs: 500 });
+    t.send(1, create);
+    const lobby = t.last(1, 'welcome')!.code;
+    t.deliver(t.hub.disconnect(1, 0));
+    const p = playing({ idleMs: 10_000, lobbyIdleMs: 500 });
+    for (const c of [1, 2, 3]) p.deliver(p.hub.disconnect(c, 0));
+    t.deliver(t.hub.tick(600));
+    p.deliver(p.hub.tick(600));
+    expect(t.hub.room(lobby)).toBeUndefined();
+    expect(p.hub.room(p.code)).toBeDefined();
   });
 });
 

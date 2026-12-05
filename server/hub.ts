@@ -18,11 +18,19 @@ export interface HubOptions extends RoomOptions {
   readonly maxRooms: number;
   /** Sala sem ninguém conectado por mais que isto (ms) é fechada. */
   readonly idleMs: number;
+  /**
+   * Sala ainda na espera (sem partida) e sem ninguém conectado fecha antes, depois disto (ms;
+   * padrão: 2 minutos, ou `idleMs` se for menor). Quem recarrega a página volta em segundos.
+   */
+  readonly lobbyIdleMs?: number;
   /** Mapa de quem cria a sala sem escolher. */
   readonly defaultMapId: string;
   /** Sorteio do código da sala (não precisa ser o mesmo dos dados). */
   readonly codeRng: () => number;
 }
+
+/** Ver `HubOptions.lobbyIdleMs`. */
+export const LOBBY_IDLE_MS = 2 * 60_000;
 
 export class Hub {
   private readonly rooms = new Map<string, Room>();
@@ -45,7 +53,12 @@ export class Hub {
     if (!parsed.ok) return [{ to: conn, msg: { t: 'rejected', reason: parsed.reason } }];
     const msg = parsed.msg;
     const room = this.where.get(conn);
-    if (room) return this.track(room.handle(conn, msg, now));
+    if (room) {
+      const out = this.track(room.handle(conn, msg, now));
+      // o último saiu de vez (`leave`): a sala não serve para mais ninguém
+      if (!room.playerCount) this.rooms.delete(room.code);
+      return out;
+    }
     if (msg.t === 'ping') return [{ to: conn, msg: { t: 'pong', at: msg.at } }];
     if (msg.t !== 'create' && msg.t !== 'join') {
       return [{ to: conn, msg: { t: 'rejected', reason: 'entre numa sala primeiro', ref: msg.t } }];
@@ -81,7 +94,11 @@ export class Hub {
   tick(now: number): Out[] {
     const out: Out[] = [];
     for (const [code, room] of this.rooms) {
-      if (room.emptySince === null || now - room.emptySince < this.opts.idleMs) continue;
+      const idle =
+        room.phase === 'lobby'
+          ? Math.min(this.opts.idleMs, this.opts.lobbyIdleMs ?? LOBBY_IDLE_MS)
+          : this.opts.idleMs;
+      if (room.emptySince === null || now - room.emptySince < idle) continue;
       out.push(...this.closeRoom(code, 'expired'));
     }
     return out;

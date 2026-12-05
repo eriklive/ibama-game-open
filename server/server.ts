@@ -39,6 +39,13 @@ export interface ServerOptions {
   readonly setupMatch?: RoomOptions['setupMatch'];
   /** Mensagens por segundo por conexão antes de recusar. */
   readonly messagesPerSecond: number;
+  /** Conexões abertas ao mesmo tempo vindas do mesmo endereço (0: sem limite). */
+  readonly maxConnectionsPerIp: number;
+  /**
+   * Atrás de um proxy (o serviço que publica o servidor): o endereço de quem conecta vem do
+   * primeiro `X-Forwarded-For`, não do socket (que seria sempre o do proxy).
+   */
+  readonly trustProxy: boolean;
 }
 
 export const DEFAULT_OPTIONS: Omit<ServerOptions, 'staticDir'> = {
@@ -50,6 +57,8 @@ export const DEFAULT_OPTIONS: Omit<ServerOptions, 'staticDir'> = {
   idleMs: 15 * 60_000,
   defaultMapId: 'aeroporto',
   messagesPerSecond: 30,
+  maxConnectionsPerIp: 20,
+  trustProxy: false,
 };
 
 export interface RunningServer {
@@ -79,6 +88,13 @@ export function originAllowed(
   }
 }
 
+/** O endereço de quem pediu (ver `ServerOptions.trustProxy`). */
+export function clientAddress(req: IncomingMessage, trustProxy: boolean): string {
+  const forwarded = req.headers['x-forwarded-for'];
+  const first = (Array.isArray(forwarded) ? forwarded[0] : forwarded)?.split(',')[0]?.trim();
+  return (trustProxy && first) || req.socket.remoteAddress || '?';
+}
+
 export function startServer(opts: ServerOptions): Promise<RunningServer> {
   const rng = opts.rng ?? cryptoRng;
   let nextId = 1;
@@ -93,7 +109,19 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
     defaultMapId: opts.defaultMapId,
   });
   const sockets = new Map<ConnId, WebSocket>();
+  /** Conexões abertas por endereço (ver `maxConnectionsPerIp`). */
+  const perIp = new Map<string, number>();
   let nextConn = 1;
+
+  /** Chama o hub sem deixar um erro inesperado derrubar o servidor (a sala segue). */
+  const safely = (what: string, fn: () => Out[]): Out[] => {
+    try {
+      return fn();
+    } catch (e) {
+      console.error(`erro ao tratar ${what}:`, e);
+      return [];
+    }
+  };
 
   const deliver = (out: readonly Out[]) => {
     for (const o of out) {
@@ -142,12 +170,16 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
     if (!originAllowed(req.headers.origin, req.headers.host, opts.allowedOrigins))
       return refuse('403 Forbidden');
     if (sockets.size >= opts.maxConnections) return refuse('503 Service Unavailable');
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+    const ip = clientAddress(req, opts.trustProxy);
+    if (opts.maxConnectionsPerIp && (perIp.get(ip) ?? 0) >= opts.maxConnectionsPerIp)
+      return refuse('429 Too Many Requests');
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req, ip));
   });
 
-  wss.on('connection', (ws: WebSocket) => {
+  wss.on('connection', (ws: WebSocket, _req: IncomingMessage, ip: string) => {
     const conn = nextConn++;
     sockets.set(conn, ws);
+    perIp.set(ip, (perIp.get(ip) ?? 0) + 1);
     let alive = true;
     let budget = opts.messagesPerSecond;
     let windowStart = Date.now();
@@ -170,11 +202,14 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
           ws.send(encode({ t: 'rejected', reason: 'mensagens demais; vá mais devagar' }));
         return;
       }
-      deliver(hub.receive(conn, isBinary ? null : data.toString(), now));
+      deliver(safely('mensagem', () => hub.receive(conn, isBinary ? null : data.toString(), now)));
     });
     ws.on('close', () => {
       sockets.delete(conn);
-      deliver(hub.disconnect(conn, Date.now()));
+      const left = (perIp.get(ip) ?? 1) - 1;
+      if (left > 0) perIp.set(ip, left);
+      else perIp.delete(ip);
+      deliver(safely('desconexão', () => hub.disconnect(conn, Date.now())));
     });
     ws.on('error', () => ws.terminate());
   });
@@ -185,7 +220,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
       const beat = (ws as WebSocket & { heartbeat?: () => boolean }).heartbeat;
       if (beat && !beat()) ws.terminate();
     }
-    deliver(hub.tick(Date.now()));
+    deliver(safely('expiração', () => hub.tick(Date.now())));
   }, 15_000);
   timer.unref();
 

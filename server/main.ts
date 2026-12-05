@@ -9,7 +9,9 @@
  * - `STATIC_DIR`: pasta do build (`dist/ibama-game/browser`, a partir de onde o comando roda);
  * - `ALLOWED_ORIGINS`: origens aceitas no WebSocket, separadas por vírgula (`*` = qualquer);
  *   sem ela, só a mesma origem da página;
- * - `MAX_ROOMS` (200), `MAX_CONNECTIONS` (600), `ROOM_IDLE_MINUTES` (15);
+ * - `MAX_ROOMS` (200), `MAX_CONNECTIONS` (600), `MAX_CONNECTIONS_PER_IP` (20; 0 = sem limite),
+ *   `ROOM_IDLE_MINUTES` (15; a sala de espera vazia fecha em 2);
+ * - `TRUST_PROXY=1`: atrás do proxy do serviço que publica, o endereço vem do `X-Forwarded-For`;
  * - `DEFAULT_MAP` (aeroporto);
  * - `TEST_CASE`: só para os testes de ponta a ponta (`tools/e2e-coop.mjs`): toda partida começa
  *   nas posições de um caso de teste (`game/test-cases.ts`, `testCaseStart`), se o mapa for o dele;
@@ -49,6 +51,8 @@ const options = {
   maxConnections: num(env['MAX_CONNECTIONS'], DEFAULT_OPTIONS.maxConnections),
   idleMs: num(env['ROOM_IDLE_MINUTES'], DEFAULT_OPTIONS.idleMs / 60_000) * 60_000,
   defaultMapId: env['DEFAULT_MAP'] || DEFAULT_OPTIONS.defaultMapId,
+  maxConnectionsPerIp: num(env['MAX_CONNECTIONS_PER_IP'], DEFAULT_OPTIONS.maxConnectionsPerIp),
+  trustProxy: env['TRUST_PROXY'] === '1',
   setupMatch: testCaseSetup(env['TEST_CASE']),
   rng: testSeed(env['TEST_SEED']),
 };
