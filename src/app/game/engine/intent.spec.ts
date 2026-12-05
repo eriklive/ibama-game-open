@@ -18,8 +18,12 @@ import {
   intentAgent,
   intentTurnProblem,
   movePath,
+  intentWaitProblem,
+  resolveEnemyStep,
   resolveIntent,
   validateAction,
+  waitingAgent,
+  waitingFor,
 } from '.';
 
 const DOOR = { col: 4, row: 5 };
@@ -97,6 +101,30 @@ const apply = (state: GameState, actions: readonly GameAction[]): GameState =>
     return applyAction(s, a);
   }, state);
 
+/**
+ * Conduz os passos do motor como o servidor: `resolveEnemyStep` em laço (com `startEnemyTurn`
+ * quando pedem o turno inimigo), até ele parar. Devolve os tipos de cada leva, o estado e a espera.
+ */
+function drive(start: GameState, w: MatchWorld, rng: () => number, startTurn = false) {
+  let state = start;
+  const steps: string[][] = [];
+  let open = startTurn;
+  for (let i = 0; i < 100; i++) {
+    if (open) {
+      state = apply(state, [{ type: 'startEnemyTurn' }]);
+      steps.push(['startEnemyTurn']);
+      open = false;
+    }
+    const step = resolveEnemyStep(state, w, rng);
+    if (!step) break;
+    const r = ok(step);
+    state = apply(state, r.actions);
+    steps.push(r.actions.map((a) => a.type));
+    open = r.enemyTurn;
+  }
+  return { state, steps, wait: waitingFor(state) };
+}
+
 describe('intenções: dono e fase da vez', () => {
   it('toda intenção exige o agente da vez', () => {
     const s = scene();
@@ -122,10 +150,22 @@ describe('intenções: dono e fase da vez', () => {
     });
   });
 
-  it('a perseguição ainda não roda no motor (ponto de extensão)', () => {
-    expect(resolveIntent(scene(), world(), { type: 'chase' }, always(1))).toEqual({
-      error: 'a perseguição ainda não roda no motor',
-    });
+  it('sem espera do motor, as intenções de perseguição não valem', () => {
+    const s = scene();
+    for (const intent of [
+      { type: 'pickChaser', agent: 'helena' },
+      { type: 'pickTarget', enemy: null },
+      { type: 'chaseResult', result: 'agarrou', agentAt: 0, enemyAt: 1 },
+    ] as GameIntent[]) {
+      expect(intentWaitProblem(s, intent)).toBe('ninguém está esperando resposta da perseguição');
+      expect(resolveIntent(s, world(), intent, always(1))).toEqual({
+        error: 'ninguém está esperando resposta da perseguição',
+      });
+      // a resposta não depende da vez (nem da rolagem)
+      expect(intentTurnProblem(intent, false)).toBeNull();
+    }
+    expect(waitingAgent(s)).toBeNull();
+    expect(intentWaitProblem(s, { type: 'endTurn' })).toBeNull();
   });
 });
 
@@ -257,17 +297,24 @@ describe('intenções: portas, abordagem, conversa', () => {
     });
   });
 
-  it('abordar: rende os de perto, quem corre foge na hora (sem perseguição) e a vez passa', () => {
+  it('abordar sem Modo Corrida: rende os de perto, a voz de prisão faz quem corre fugir e a vez passa', () => {
     const s = scene([guard('perto', { col: 4, row: 8 }), guard('longe', { col: 4, row: 10 })]);
     const r = ok(resolveIntent(s, world(), { type: 'approach' }, always(20)));
-    expect(r.actions.map((a) => a.type)).toEqual([
-      'approach',
-      'enemyRan',
-      'enemyFlee',
-      'nextAgent',
-    ]);
-    const after = apply(s, r.actions);
-    expect(findEnemy(after, 'perto')!.status).toBe('surrendered');
+    // a abordagem só abre a voz de prisão; os passos dela vêm do motor, uma leva por passo
+    expect(r).toMatchObject({ enemyTurn: false });
+    expect(r.actions.map((a) => a.type)).toEqual(['approach']);
+    const opened = apply(s, r.actions);
+    expect(findEnemy(opened, 'perto')!.status).toBe('surrendered');
+    expect(opened.arrest?.queue).toEqual(['longe']);
+    // enquanto a voz de prisão roda, as outras intenções esperam
+    expect(resolveIntent(opened, world(), { type: 'endTurn' }, always(1))).toEqual({
+      error: 'a voz de prisão ainda não acabou',
+    });
+    const run = drive(opened, world(), always(20));
+    expect(run.steps).toEqual([['enemyRan'], ['enemyFlee'], ['endArrest', 'nextAgent']]);
+    expect(run.wait).toBeNull();
+    const after = run.state;
+    expect(after.arrest).toBeNull();
     expect(after.ranThisRound).toEqual(['longe']);
     expect(after.activeIndex).toBe(1);
     expect(resolveIntent(scene(), world(), { type: 'approach' }, always(1))).toEqual({
@@ -290,6 +337,157 @@ describe('intenções: portas, abordagem, conversa', () => {
     });
     const s3 = apply(s2, ok(resolveIntent(s2, world(), { type: 'endTalk' }, always(1))).actions);
     expect(s3.talk).toBeNull();
+  });
+});
+
+describe('intenções: perseguição (voz de prisão e turno inimigo)', () => {
+  const runway = () => world({ chase: true });
+  const fleeing = () =>
+    scene([guard('perto', { col: 4, row: 8 }), guard('longe', { col: 4, row: 10 })]);
+
+  /** A abordagem com Modo Corrida, até o "Perseguir?" da voz de prisão. */
+  const offered = () => {
+    const s = fleeing();
+    const r = ok(resolveIntent(s, runway(), { type: 'approach' }, always(20)));
+    expect(r.actions.map((a) => a.type)).toEqual(['approach']);
+    return drive(apply(s, r.actions), runway(), always(20));
+  };
+
+  it('abordar com Modo Corrida: a voz de prisão oferece a perseguição a quem abordou e espera', () => {
+    const run = offered();
+    expect(run.steps).toEqual([['enemyRan'], ['chaseOffer']]);
+    expect(run.wait).toBe('oferta');
+    const s = run.state;
+    expect(s.chase).toMatchObject({ enemy: 'longe', cause: 'prisao', stage: 'oferta' });
+    expect(waitingAgent(s)).toBe('helena');
+    expect(intentAgent(s, { type: 'pickChaser', agent: null })).toBe('helena');
+    // só a resposta esperada vale
+    expect(intentWaitProblem(s, { type: 'endTurn' })).toBe('esperando o "Perseguir?" de helena');
+    expect(resolveIntent(s, runway(), { type: 'pickTarget', enemy: null }, always(1))).toEqual({
+      error: 'esperando o "Perseguir?" de helena',
+    });
+    expect(resolveIntent(s, runway(), { type: 'pickChaser', agent: 'iara' }, always(1))).toEqual({
+      error: 'iara não pode ir',
+    });
+  });
+
+  it('perseguir: quem vai rola a iniciativa (passo do motor), corre e manda o resultado', () => {
+    const offer = offered().state;
+    const go = ok(
+      resolveIntent(offer, runway(), { type: 'pickChaser', agent: 'helena' }, always(1)),
+    );
+    expect(go.actions).toEqual([{ type: 'pickChaser', agent: 'helena' }]);
+    const run = drive(apply(offer, go.actions), runway(), always(20));
+    expect(run.steps).toEqual([['chaseInitiative']]);
+    expect(run.wait).toBe('corrida');
+    const s = run.state;
+    expect(waitingAgent(s)).toBe('helena');
+    expect(intentAgent(s, { type: 'chaseResult', result: 'agarrou', agentAt: 0, enemyAt: 1 })).toBe(
+      'helena',
+    );
+    const chase = s.chase!;
+    const n = chase.path.length;
+    const last = chase.track.length - 1;
+    // o motor confere o resultado: posições na pista, quem fugiu chega ao fim dela
+    expect(n).toBeLessThan(last);
+    expect(
+      resolveIntent(
+        s,
+        runway(),
+        { type: 'chaseResult', result: 'fugiu', agentAt: 0, enemyAt: n },
+        always(1),
+      ),
+    ).toEqual({ error: 'quem fugiu chega ao fim da pista' });
+    expect(
+      resolveIntent(
+        s,
+        runway(),
+        { type: 'chaseResult', result: 'agarrou', agentAt: 3, enemyAt: 2 },
+        always(1),
+      ),
+    ).toEqual({ error: 'posições fora da pista' });
+    const caught = ok(
+      resolveIntent(
+        s,
+        runway(),
+        { type: 'chaseResult', result: 'agarrou', agentAt: n - 1, enemyAt: n },
+        always(1),
+      ),
+    );
+    expect(caught.actions.map((a) => a.type)).toEqual(['chaseResult']);
+    const end = drive(apply(s, caught.actions), runway(), always(20));
+    // acabou a fila: a voz de prisão fecha e a vez de quem abordou acaba
+    expect(end.steps).toEqual([['endArrest', 'nextAgent']]);
+    expect(end.wait).toBeNull();
+    expect(findEnemy(end.state, 'longe')).toMatchObject({ status: 'surrendered', shaken: true });
+    expect(end.state.positions['helena']).toEqual(chase.track[n - 1]);
+    expect(end.state.activeIndex).toBe(1);
+  });
+
+  it('deixar ir: ele foge como nos mapas sem Modo Corrida e a vez passa', () => {
+    const offer = offered().state;
+    const let_ = ok(resolveIntent(offer, runway(), { type: 'pickChaser', agent: null }, always(1)));
+    const run = drive(apply(offer, let_.actions), runway(), always(20));
+    expect(run.steps).toEqual([['enemyFlee'], ['endArrest', 'nextAgent']]);
+    expect(run.state.chase).toBeNull();
+    expect(run.state.activeIndex).toBe(1);
+  });
+
+  it('turno inimigo: a escolha de alvo e a corrida esperam quem joga com o agente, fora da vez', () => {
+    const alert = (e: GameState['enemies'][number]) => ({ ...e, status: 'alert' as const });
+    const s0 = scene([guard('a', { col: 9, row: 9 }), guard('b', { col: 7, row: 11 })]);
+    const s = { ...s0, activeIndex: 1, enemies: s0.enemies.map(alert) };
+    const w = world({ chase: true, structures: [] });
+    const end = ok(resolveIntent(s, w, { type: 'endTurn' }, always(1)));
+    expect(end.enemyTurn).toBe(true);
+    let run = drive(apply(s, end.actions), w, always(20), true);
+    expect(run.steps).toEqual([['startEnemyTurn'], ['chaseTargets']]);
+    expect(run.wait).toBe('alvo');
+    const target = run.state.enemyTurn!.target!;
+    expect(waitingAgent(run.state)).toBe(target.agent);
+    expect(intentAgent(run.state, { type: 'pickTarget', enemy: null })).toBe(target.agent);
+    expect(
+      resolveIntent(run.state, w, { type: 'pickTarget', enemy: 'ninguem' }, always(1)),
+    ).toEqual({ error: 'alvo fora da escolha' });
+    const pick = ok(
+      resolveIntent(
+        run.state,
+        w,
+        { type: 'pickTarget', enemy: target.options[0].enemy },
+        always(1),
+      ),
+    );
+    expect(pick.actions).toEqual([
+      { type: 'pickTarget', agent: target.agent, enemy: target.options[0].enemy },
+    ]);
+    run = drive(apply(run.state, pick.actions), w, always(20));
+    expect(run.steps).toEqual([['chaseInitiative']]);
+    expect(waitingAgent(run.state)).toBe(target.agent);
+    // responde cada espera até a vez voltar aos agentes
+    const steps: string[][] = [];
+    for (let i = 0; run.wait && i < 10; i++) {
+      const c = run.state.chase!;
+      const intent: GameIntent =
+        run.wait === 'corrida'
+          ? {
+              type: 'chaseResult',
+              result: 'agarrou',
+              agentAt: c.path.length - 1,
+              enemyAt: c.path.length,
+            }
+          : run.wait === 'oferta'
+            ? { type: 'pickChaser', agent: null }
+            : { type: 'pickTarget', enemy: null };
+      expect(intentAgent(run.state, intent)).toBe(waitingAgent(run.state));
+      const r = ok(resolveIntent(run.state, w, intent, always(1)));
+      run = drive(apply(run.state, r.actions), w, always(20));
+      steps.push(...run.steps);
+    }
+    expect(run.wait).toBeNull();
+    expect(steps.at(-1)).toEqual(['endEnemyTurn', 'nextAgent']);
+    expect(run.state.enemyTurn).toBeNull();
+    expect(run.state.activeIndex).toBe(0);
+    expect(findEnemy(run.state, target.options[0].enemy)!.status).toBe('surrendered');
   });
 });
 

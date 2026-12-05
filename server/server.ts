@@ -13,9 +13,8 @@ import {
   WS_PATH,
   encode,
 } from '../src/app/game/net/protocol';
-import { EnemyTurnDriver, provisionalEnemyTurn } from './enemy-turn';
 import { Hub } from './hub';
-import type { ConnId, Out } from './room';
+import type { ConnId, Out, RoomOptions } from './room';
 import { serveStatic } from './static';
 
 export interface ServerOptions {
@@ -36,8 +35,8 @@ export interface ServerOptions {
   readonly defaultMapId: string;
   /** Sorteio dos dados (padrão: `crypto.randomInt`). */
   readonly rng?: () => number;
-  /** Turno inimigo (padrão: o provisório, sem perseguição). */
-  readonly enemyTurn?: EnemyTurnDriver;
+  /** Montagem da partida (padrão: `setupMatch` do motor; ver `RoomOptions.setupMatch`). */
+  readonly setupMatch?: RoomOptions['setupMatch'];
   /** Mensagens por segundo por conexão antes de recusar. */
   readonly messagesPerSecond: number;
 }
@@ -88,7 +87,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
     codeRng: cryptoRng,
     makeId: () => `j${(nextId++).toString(36)}`,
     makeToken: () => randomBytes(18).toString('base64url'),
-    enemyTurn: opts.enemyTurn ?? provisionalEnemyTurn,
+    setupMatch: opts.setupMatch,
     maxRooms: opts.maxRooms,
     idleMs: opts.idleMs,
     defaultMapId: opts.defaultMapId,

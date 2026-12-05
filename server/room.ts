@@ -12,22 +12,32 @@
  * - quem cair continua dono dos agentes, mas quem joga com eles (`controller`) passa a ser o
  *   dono da sala até ele voltar (com o mesmo token); se o dono da sala também caiu, outro
  *   conectado;
- * - na partida, cada intenção passa por: dono do agente que ela exige (`intentAgent`), fase da
- *   vez (`intentTurnProblem`), `resolveIntent` com o `rng` da sala. As ações vão para todos numa
- *   leva com `seq` crescente; se a vez acabou no último agente, o turno inimigo vem logo depois,
- *   em outra leva.
+ * - na partida, cada intenção passa por: a espera do motor (`intentWaitProblem`), quem joga com
+ *   o agente que ela exige (`intentAgent`), fase da vez (`intentTurnProblem`) e `resolveIntent`
+ *   com o `rng` da sala. As ações vão para todos numa leva com `seq` crescente;
+ * - depois de cada intenção, a sala conduz os passos do motor (`drive`): a voz de prisão e o
+ *   turno inimigo, **uma leva por passo** (`resolveEnemyStep`, `cause.kind === 'enemyTurn'`), até
+ *   o motor não ter mais o que fazer. Se ele espera um jogador (`waitingFor`: o "Perseguir?", a
+ *   escolha de alvo, o resultado da corrida), a sala para ali: só a intenção esperada, de quem
+ *   joga com `waitingAgent`, vale; ela vem numa leva própria e a sala retoma. A espera está no
+ *   estado (sessões `chase`/`enemyTurn`/`arrest`), então vale para quem passar a jogar com o
+ *   agente se o jogador cair, e o `snapshot` basta para quem volta no meio dela.
  */
 import {
+  CHASE_INTENT_FOR,
   GameAction,
   GameState,
   MatchWorld,
   applyAction,
   intentAgent,
   intentTurnProblem,
+  intentWaitProblem,
   pointsProblem,
+  resolveEnemyStep,
   resolveIntent,
   setupMatch,
   validateAction,
+  waitingAgent,
 } from '../src/app/game/engine';
 import { classBaseStats, classOf } from '../src/app/game/agent-class';
 import { findMap } from '../src/app/game/maps';
@@ -41,7 +51,12 @@ import {
   PROTOCOL_VERSION,
   ServerMessage,
 } from '../src/app/game/net/protocol';
-import type { EnemyTurnDriver } from './enemy-turn';
+
+/** Passos do motor seguidos, no máximo, numa condução (proteção contra laço sem fim). */
+const MAX_ENEMY_STEPS = 500;
+
+type Cause = Extract<ServerMessage, { t: 'actions' }>['cause'];
+const ENEMY_STEP: Cause = { kind: 'enemyTurn' };
 
 /** Identifica uma conexão (o `main.ts` dá um número a cada socket). */
 export type ConnId = number;
@@ -60,8 +75,11 @@ export interface RoomOptions {
   readonly makeId: () => string;
   /** Token novo de reconexão (secreto, só o jogador sabe). */
   readonly makeToken: () => string;
-  /** Quem conduz o turno inimigo (ver `enemy-turn.ts`). */
-  readonly enemyTurn: EnemyTurnDriver;
+  /**
+   * Monta a partida (padrão: `setupMatch` do motor). Os testes trocam para começar de um estado
+   * preparado (um suspeito colado, um mapa com Modo Corrida).
+   */
+  readonly setupMatch?: typeof setupMatch;
 }
 
 interface Player {
@@ -240,7 +258,7 @@ export class Room {
 
   private start(p: Player, no: (reason: string) => Out[]): Out[] {
     if (this.actingHost() !== p.id) return no('só o dono da sala começa a partida');
-    const setup = setupMatch({
+    const setup = (this.opts.setupMatch ?? setupMatch)({
       mapId: this.mapId,
       captain: this.captain,
       points: Object.fromEntries([...this.agents].map(([a, s]) => [a, s.points])),
@@ -260,11 +278,15 @@ export class Room {
   ): Out[] {
     const m = this.match;
     if (!m) return no('a partida ainda não começou', id);
+    const busy = intentWaitProblem(m.state, intent);
+    if (busy) return no(this.withPlayer(busy, m.state), id);
     const agent = intentAgent(m.state, intent);
     const controller = this.controllerOf(agent as AgentId);
     if (controller !== p.id) {
       const owner = this.agents.get(agent as AgentId)?.owner;
-      return no(`é a vez de ${agent}${owner ? ` (${this.nameOf(owner)})` : ''}`, id);
+      const who = `${agent}${owner ? ` (${this.nameOf(owner)})` : ''}`;
+      const answer = (Object.values(CHASE_INTENT_FOR) as string[]).includes(intent.type);
+      return no(answer ? `quem responde é ${who}` : `é a vez de ${who}`, id);
     }
     const why = intentTurnProblem(intent, m.rolled);
     if (why) return no(why, id);
@@ -275,14 +297,27 @@ export class Room {
       { kind: 'intent', player: p.id, id, intent },
       intent.type === 'roll',
     );
-    if (res.enemyTurn) {
-      out.push(
-        ...this.commit(
-          this.opts.enemyTurn(m.state, m.world, this.opts.rng),
-          { kind: 'enemyTurn' },
-          false,
-        ),
-      );
+    return [...out, ...this.drive(res.enemyTurn)];
+  }
+
+  /**
+   * Conduz os passos do motor (voz de prisão e turno inimigo), uma leva por passo, até ele não
+   * ter mais o que fazer ou esperar um jogador. `startTurn`: a intenção abriu o turno inimigo
+   * (a primeira leva é só `startEnemyTurn`).
+   */
+  private drive(startTurn: boolean): Out[] {
+    const m = this.match!;
+    const out: Out[] = [];
+    let start = startTurn;
+    for (let i = 0; i < MAX_ENEMY_STEPS; i++) {
+      if (start) {
+        out.push(...this.commit([{ type: 'startEnemyTurn' }], ENEMY_STEP, false));
+        start = false;
+      }
+      const step = resolveEnemyStep(m.state, m.world, this.opts.rng);
+      if (!step || 'error' in step) break;
+      out.push(...this.commit(step.actions, ENEMY_STEP, false));
+      start = step.enemyTurn;
     }
     return out;
   }
@@ -304,6 +339,14 @@ export class Room {
     if (applied.some((a) => a.type === 'nextAgent' || a.type === 'setActive')) m.rolled = false;
     m.seq++;
     return this.toAll({ t: 'actions', seq: m.seq, actions: applied, cause, rolled: m.rolled });
+  }
+
+  /** O motivo da espera com o nome de quem joga com o agente esperado. */
+  private withPlayer(reason: string, state: GameState): string {
+    const agent = waitingAgent(state);
+    if (!agent) return reason;
+    const controller = this.controllerOf(agent as AgentId);
+    return controller ? `${reason} (${this.nameOf(controller)})` : reason;
   }
 
   private snapshot(): ServerMessage {

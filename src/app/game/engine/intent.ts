@@ -1,8 +1,9 @@
 /**
  * Intenções: o que o jogador **quer** fazer, sem nenhum dado sorteado. No multiplayer o cliente
- * manda uma `GameIntent`; o servidor confere o dono (`intentAgent`) e a fase da vez
- * (`intentTurnProblem`), resolve com o próprio `rng` (`resolveIntent`: chama o `plan*` certo) e
- * transmite as `GameAction` já resolvidas, que todos aplicam no mesmo motor.
+ * manda uma `GameIntent`; o servidor confere a espera do motor (`intentWaitProblem`), o dono
+ * (`intentAgent`) e a fase da vez (`intentTurnProblem`), resolve com o próprio `rng`
+ * (`resolveIntent`: chama o `plan*` certo) e transmite as `GameAction` já resolvidas, que todos
+ * aplicam no mesmo motor.
  *
  * `resolveIntent` reproduz o que a tela do jogo (`game-screen.ts`) faz em cada gesto do
  * jogador, na mesma ordem de `dispatch`:
@@ -14,7 +15,7 @@
  * | `rally` | `spot`, `rally`, `notice` |
  * | `ungroup` | `ungroup` |
  * | `door` | `door` e, se o chute abriu, `breakIn`; depois `spot` de quem passou a enxergar |
- * | `approach` | `approach`; cada um que corre: `enemyRan` e `enemyFlee`; depois o fim da vez |
+ * | `approach` | `approach`; se ninguém correu, o fim da vez (senão a voz de prisão: passos do motor) |
  * | `startTalk` / `ask` / `endTalk` | `startTalk` / `ask` / `endTalk` |
  * | `inspectPlane` | `noteClue` (avião trancado), se ainda não anotado |
  * | `enterPlane` | `move` de custo 0 até a porta do avião, `spot`, `notice` da cabine |
@@ -23,18 +24,20 @@
  * | `burn` | `burn` e o fim da vez |
  * | `endTurn` | `reline` (quem jogou vai para o fim da fila) e `nextAgent`, ou o turno inimigo |
  * | `endOperation` | `endOperation` |
+ * | `pickChaser` / `pickTarget` / `chaseResult` | a resposta à espera do motor (ver abaixo) |
  *
- * **Fim da vez e turno inimigo:** quando o último da ordem passa e ainda há inimigo agindo, a
- * tela roda o turno inimigo em vez de `nextAgent`. Aqui isso volta como `enemyTurn: true`: quem
- * resolve (o servidor) conduz o turno inimigo logo depois (ver `EnemyTurnDriver` em
- * `server/enemy-turn.ts`), que termina em `endEnemyTurn` e `nextAgent`.
+ * **Passos do motor (turno inimigo e voz de prisão):** quando o último da ordem passa e ainda há
+ * inimigo agindo, `resolveIntent` devolve `enemyTurn: true`: quem conduz aplica
+ * `startEnemyTurn` e repete `resolveEnemyStep` (cada chamada é **um** passo de `planEnemyStep`,
+ * uma leva) até ele devolver `null`. A abordagem em que alguém corre abre a voz de prisão
+ * (`arrest`), conduzida do mesmo jeito. O passo que fecha a sessão já traz o que vem depois, como
+ * na tela: `endArrest` com o fim da vez de quem abordou; `endEnemyTurn` com `nextAgent`.
  *
- * **Perseguição (ponto de extensão):** a perseguição está migrando para o motor em outro
- * trabalho (`engine/chase.ts`). Até lá, quem corre na voz de prisão só foge (como nos mapas sem
- * Modo Corrida) e a intenção `chase` é recusada. Quando a perseguição migrar: (1) acrescente as
- * intenções dela em `ChaseIntent` (escolher quem perseguir, o resultado do reflexo que o cliente
- * de quem corre manda); (2) resolva-as em `resolveChase`; (3) troque `flight` (a fuga sem
- * perseguição) pela fila da voz de prisão do motor.
+ * **Espera:** `resolveEnemyStep` devolve `null` também quando o motor espera um jogador
+ * (`waitingFor`: `oferta`, `alvo` ou `corrida`). A resposta é uma intenção de perseguição
+ * (`ChaseIntent`) que só o controller de `waitingAgent` pode mandar, mesmo fora da vez dele;
+ * depois dela, quem conduz volta a repetir `resolveEnemyStep`. Enquanto uma sessão está aberta,
+ * as outras intenções são recusadas (`intentWaitProblem`).
  */
 import { BURN_RULES, canBurn } from '../burn';
 import { doorOutcome, planBreakIn, planDoor } from './doors';
@@ -42,7 +45,7 @@ import type { DoorAction } from '../door';
 import { canAct, onBoard } from '../enemies';
 import { rollDice } from '../dice';
 import { toBack, toFront } from '../group';
-import { HexCoord, hexDistance, hexKey, pathTo, reachableHexes, sameHex } from '../hex';
+import { HexCoord, hexKey, pathTo, reachableHexes, sameHex } from '../hex';
 import { canEndMission } from '../mission';
 import { KEY_PANEL_ID, lockedClue, nextToPanel } from '../plane';
 import {
@@ -55,7 +58,9 @@ import {
 import { canReach, needsNoticeRoll } from '../search';
 import { MOVE_DICE, type HexRect } from '../maps';
 import { planApproach } from './approach';
-import { firstSighting, planFleeAct } from './enemy-turn';
+import type { RunnerEnd } from '../runner';
+import { EnemyWait, planEnemyStep, waitingFor } from './enemy-step';
+import { firstSighting } from './enemy-turn';
 import { noticeKey, planNotice } from './evidence';
 import { planBurn } from './fire';
 import { planMove, planRally, planReline } from './group';
@@ -64,7 +69,6 @@ import type { MatchWorld } from './setup';
 import {
   GameState,
   activeAgent,
-  findEnemy,
   isGrouped,
   lineOf,
   positionsOf,
@@ -73,10 +77,41 @@ import {
 import { planAsk, planEndTalk } from './talk';
 
 /**
- * Ponto de extensão da perseguição: as intenções dela entram aqui quando `engine/chase.ts`
- * existir. Hoje toda `chase` é recusada.
+ * As respostas à espera do motor no turno inimigo e na voz de prisão (ver `waitingFor`). Cada
+ * uma vira a ação de mesmo nome em `engine/chase.ts`, conferida pelo motor.
  */
-export type ChaseIntent = { readonly type: 'chase'; readonly [key: string]: unknown };
+export type ChaseIntent =
+  /**
+   * O carimbo "Perseguir?" (`oferta`): quem vai atrás, um dos oferecidos (`ChaseSession.offers`),
+   * ou `null`, deixa ir.
+   */
+  | { readonly type: 'pickChaser'; readonly agent: string | null }
+  /**
+   * A escolha de alvo (`alvo`): qual dos suspeitos o agente da escolha (`TargetChoice.agent`)
+   * persegue, ou `null`, nenhum.
+   */
+  | { readonly type: 'pickTarget'; readonly enemy: string | null }
+  /**
+   * O resultado do reflexo da corrida (`corrida`), que roda no cliente de quem corre: agarrou ou
+   * fugiu, e onde cada um parou, como índice na pista (`ChaseSession.track`). O motor confere o
+   * que dá (a corrida aberta, as posições na pista, quem fugiu no fim dela).
+   */
+  | {
+      readonly type: 'chaseResult';
+      readonly result: RunnerEnd;
+      readonly agentAt: number;
+      readonly enemyAt: number;
+    };
+
+/** Qual intenção responde a cada espera do motor. */
+export const CHASE_INTENT_FOR: Readonly<Record<EnemyWait, ChaseIntent['type']>> = {
+  oferta: 'pickChaser',
+  alvo: 'pickTarget',
+  corrida: 'chaseResult',
+};
+
+const isChaseIntent = (intent: GameIntent): intent is ChaseIntent =>
+  intent.type === 'pickChaser' || intent.type === 'pickTarget' || intent.type === 'chaseResult';
 
 export type GameIntent =
   /** Começar a vez: arruma a fila do grupo e rola o movimento. */
@@ -133,7 +168,9 @@ export const INTENT_TYPES: readonly IntentType[] = [
   'burn',
   'endTurn',
   'endOperation',
-  'chase',
+  'pickChaser',
+  'pickTarget',
+  'chaseResult',
 ];
 
 export type IntentResult =
@@ -141,26 +178,76 @@ export type IntentResult =
       /** Ações já resolvidas, na ordem em que valem (pode ser vazia: nada a mudar). */
       readonly actions: GameAction[];
       /**
-       * Depois destas ações começa o turno inimigo: quem resolve conduz (e termina com
-       * `endEnemyTurn` e `nextAgent`).
+       * Depois destas ações começa o turno inimigo: quem conduz aplica `startEnemyTurn` e repete
+       * `resolveEnemyStep` (o último passo traz `endEnemyTurn` e `nextAgent`).
        */
       readonly enemyTurn: boolean;
     }
   | { readonly error: string };
 
 /**
- * O agente que a intenção exige: quem pode mandá-la é o dono dele. Hoje é sempre o agente da
- * vez; a perseguição (que pode chamar quem não está na vez) entra aqui quando migrar.
+ * O agente de quem o motor espera a resposta agora (ver `waitingFor`), ou `null` se ele não
+ * espera ninguém:
+ * - `oferta` ("Perseguir?"): o oferecido mais perto do suspeito (`offers[0]`). A decisão é da
+ *   equipe, e quem decide é quem joga com ele: escolhe qualquer um dos oferecidos (inclusive o
+ *   agente de outro jogador, que então corre) ou deixa ir. Na voz de prisão a oferta é de um só;
+ * - `alvo`: o agente da escolha (`TargetChoice.agent`);
+ * - `corrida`: quem corre (`ChaseSession.agent`); o reflexo roda no cliente de quem joga com ele.
  */
-export function intentAgent(state: GameState, _intent: GameIntent): string {
+export function waitingAgent(state: GameState): string | null {
+  switch (waitingFor(state)) {
+    case 'oferta':
+      return state.chase!.offers[0]?.agent ?? null;
+    case 'alvo':
+      return state.enemyTurn!.target!.agent;
+    case 'corrida':
+      return state.chase!.agent;
+    default:
+      return null;
+  }
+}
+
+/**
+ * O agente que a intenção exige: quem pode mandá-la é quem joga com ele. As intenções da vez
+ * exigem o agente da vez; as de perseguição, o agente de quem o motor espera a resposta
+ * (`waitingAgent`), que pode não ser o da vez (no turno inimigo, ninguém está na vez).
+ */
+export function intentAgent(state: GameState, intent: GameIntent): string {
+  if (isChaseIntent(intent)) return waitingAgent(state) ?? activeAgent(state);
   return activeAgent(state);
+}
+
+const WAIT_TEXT: Readonly<Record<EnemyWait, string>> = {
+  oferta: 'o "Perseguir?"',
+  alvo: 'a escolha de alvo',
+  corrida: 'o resultado da corrida',
+};
+
+/**
+ * A intenção cabe no que o motor está fazendo? Com o turno inimigo, a voz de prisão ou uma
+ * perseguição aberta, só vale a resposta à espera (`CHASE_INTENT_FOR`); sem espera, as de
+ * perseguição não valem. `null` se cabe.
+ */
+export function intentWaitProblem(state: GameState, intent: GameIntent): string | null {
+  const wait = waitingFor(state);
+  if (wait) {
+    if (intent.type === CHASE_INTENT_FOR[wait]) return null;
+    return `esperando ${WAIT_TEXT[wait]} de ${waitingAgent(state)}`;
+  }
+  if (isChaseIntent(intent)) return 'ninguém está esperando resposta da perseguição';
+  if (state.chase) return 'há uma perseguição em andamento';
+  if (state.arrest) return 'a voz de prisão ainda não acabou';
+  if (state.enemyTurn) return 'é o turno inimigo';
+  return null;
 }
 
 /**
  * A vez começa pela rolagem: antes dela só vale `roll`; depois, tudo menos `roll`. `rolled` é
- * se o agente da vez já rolou nesta vez (quem conduz a partida guarda isso).
+ * se o agente da vez já rolou nesta vez (quem conduz a partida guarda isso). As intenções de
+ * perseguição não dependem da vez (ver `intentWaitProblem`).
  */
 export function intentTurnProblem(intent: GameIntent, rolled: boolean): string | null {
+  if (isChaseIntent(intent)) return null;
   if (!rolled && intent.type !== 'roll') return 'role o movimento primeiro';
   if (rolled && intent.type === 'roll') return 'já rolou nesta vez';
   return null;
@@ -294,33 +381,6 @@ function thenEndTurn(batch: Batch, world: MatchWorld): IntentResult {
   return 'error' in end ? fail(end.error) : { actions: batch.actions, enemyTurn: end.enemyTurn };
 }
 
-/**
- * Voz de prisão sem perseguição: quem não se rendeu corre na hora, do mais perto de quem abordou
- * para o mais longe (`enemyRan` e a fuga). Ponto de extensão: com a perseguição no motor, cada
- * um passa antes pela fila da voz de prisão.
- */
-function flight(
-  batch: Batch,
-  world: MatchWorld,
-  agent: string,
-  flee: readonly string[],
-): string | null {
-  const from = batch.state.positions[agent];
-  const order = [...flee].sort(
-    (a, b) =>
-      hexDistance(from, findEnemy(batch.state, a)!.hex) -
-      hexDistance(from, findEnemy(batch.state, b)!.hex),
-  );
-  for (const id of order) {
-    if (findEnemy(batch.state, id)?.status !== 'alert') continue;
-    const why =
-      batch.push({ type: 'enemyRan', enemy: id }) ??
-      batch.push(planFleeAct(batch.state, id, world));
-    if (why) return why;
-  }
-  return null;
-}
-
 /** O avião (o alvo com `inspect`) ainda inteiro e colado no agente da vez. */
 function nearPlane(state: GameState, world: MatchWorld) {
   const from = state.positions[activeAgent(state)];
@@ -346,9 +406,62 @@ function nearPanel(state: GameState, world: MatchWorld): boolean {
   );
 }
 
-/** Intenções da perseguição (ponto de extensão; ver o comentário do módulo). */
-function resolveChase(_state: GameState, _world: MatchWorld, _intent: ChaseIntent): IntentResult {
-  return fail('a perseguição ainda não roda no motor');
+/**
+ * As respostas à espera do motor (a tela: `askEnemyStep`). Cada uma vira a ação de mesmo nome;
+ * o motor confere (é a espera certa, o agente foi oferecido, o alvo está na escolha, as posições
+ * cabem na pista).
+ */
+function resolveChase(batch: Batch, intent: ChaseIntent): IntentResult {
+  const s = batch.state;
+  let why: string | null;
+  switch (intent.type) {
+    case 'pickChaser':
+      why = batch.push({ type: 'pickChaser', agent: intent.agent });
+      break;
+    case 'pickTarget':
+      why = batch.push({
+        type: 'pickTarget',
+        agent: s.enemyTurn?.target?.agent ?? '',
+        enemy: intent.enemy,
+      });
+      break;
+    case 'chaseResult':
+      why = batch.push({
+        type: 'chaseResult',
+        result: intent.result,
+        agentAt: intent.agentAt,
+        enemyAt: intent.enemyAt,
+      });
+      break;
+  }
+  return why ? fail(why) : { actions: batch.actions, enemyTurn: false };
+}
+
+/**
+ * O próximo passo do turno inimigo ou da voz de prisão, já resolvido, como uma leva (a tela:
+ * `runEnemySteps`, um passo por volta). `null`: nada a fazer agora (nenhuma sessão aberta, ou o
+ * motor espera um jogador; ver `waitingFor`/`waitingAgent`).
+ *
+ * O passo que fecha a sessão traz o que a tela faz logo depois: `endArrest` vem com o fim da vez
+ * de quem abordou (e pode devolver `enemyTurn: true`, se ele era o último da ordem);
+ * `endEnemyTurn` vem com `nextAgent`.
+ */
+export function resolveEnemyStep(
+  state: GameState,
+  world: MatchWorld,
+  rng: () => number,
+): IntentResult | null {
+  const act = planEnemyStep(state, world, rng);
+  if (!act) return null;
+  const batch = new Batch(state);
+  const why = batch.push(act);
+  if (why) return fail(why);
+  if (act.type === 'endArrest') return thenEndTurn(batch, world);
+  if (act.type === 'endEnemyTurn') {
+    const w = batch.push({ type: 'nextAgent' });
+    if (w) return fail(w);
+  }
+  return { actions: batch.actions, enemyTurn: false };
 }
 
 /**
@@ -366,6 +479,8 @@ export function resolveIntent(
   if (state.talk && intent.type !== 'ask' && intent.type !== 'endTalk') {
     return fail('encerre a conversa primeiro');
   }
+  const busy = intentWaitProblem(state, intent);
+  if (busy) return fail(busy);
   const batch = new Batch(state);
   const done = (why: string | null): IntentResult =>
     why ? fail(why) : { actions: batch.actions, enemyTurn: false };
@@ -416,9 +531,12 @@ export function resolveIntent(
       return done(null);
     }
     case 'approach': {
+      // quem corre abre a voz de prisão (`arrest`): os passos dela vêm de `resolveEnemyStep`, e
+      // o último (`endArrest`) traz o fim da vez; se ninguém correu, a vez acaba aqui
       const { act } = planApproach(state, world, rng);
-      const why = batch.push(act) ?? flight(batch, world, agent, act.flee);
-      return why ? fail(why) : thenEndTurn(batch, world);
+      const why = batch.push(act);
+      if (why) return fail(why);
+      return batch.state.arrest ? done(null) : thenEndTurn(batch, world);
     }
     case 'startTalk':
       return done(batch.push({ type: 'startTalk', agent, enemy: intent.enemy }));
@@ -502,7 +620,9 @@ export function resolveIntent(
         return fail('os objetivos ainda não liberam o fim');
       return done(batch.push({ type: 'endOperation' }));
     }
-    case 'chase':
-      return resolveChase(state, world, intent);
+    case 'pickChaser':
+    case 'pickTarget':
+    case 'chaseResult':
+      return resolveChase(batch, intent);
   }
 }

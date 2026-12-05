@@ -8,7 +8,6 @@ import {
   ServerMessage,
   encode,
 } from '../src/app/game/net/protocol';
-import { provisionalEnemyTurn } from './enemy-turn';
 import { Hub } from './hub';
 import { ConnId, Out } from './room';
 
@@ -33,7 +32,6 @@ function setup(opts: { maxRooms?: number; idleMs?: number } = {}) {
     codeRng: seeded(1),
     makeId: () => `p${++ids}`,
     makeToken: () => `token-${++tokens}`,
-    enemyTurn: provisionalEnemyTurn,
     maxRooms: opts.maxRooms ?? 10,
     idleMs: opts.idleMs ?? 1000,
     defaultMapId: 'teste-12x12',

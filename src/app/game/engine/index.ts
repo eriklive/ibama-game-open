@@ -118,11 +118,15 @@ export {
 } from './setup';
 export type { ChaseIntent, GameIntent, IntentResult, IntentType } from './intent';
 export {
+  CHASE_INTENT_FOR,
   INTENT_TYPES,
   intentAgent,
   intentTurnProblem,
+  intentWaitProblem,
   moveBlocked,
   movePath,
   moveReach,
+  resolveEnemyStep,
   resolveIntent,
+  waitingAgent,
 } from './intent';

@@ -241,9 +241,22 @@ export function parseIntent(v: unknown): Parsed<GameIntent> {
       return isStr(v['item']) ? good({ type, item: v['item'] }) : bad('item inválido');
     case 'burn':
       return isStr(v['target']) ? good({ type, target: v['target'] }) : bad('alvo inválido');
-    case 'chase':
-      // ponto de extensão: a perseguição ainda não tem formato; o motor recusa
-      return good({ type });
+    case 'pickChaser':
+      return v['agent'] === null || isAgent(v['agent'])
+        ? good({ type, agent: v['agent'] as AgentId | null })
+        : bad('agente inválido');
+    case 'pickTarget':
+      return v['enemy'] === null || isStr(v['enemy'])
+        ? good({ type, enemy: v['enemy'] as string | null })
+        : bad('suspeito inválido');
+    case 'chaseResult': {
+      const result = v['result'];
+      if (result !== 'agarrou' && result !== 'fugiu') return bad('resultado da corrida inválido');
+      const { agentAt, enemyAt } = v;
+      if (!isInt(agentAt, 10_000) || !isInt(enemyAt, 10_000) || agentAt < 0 || enemyAt < 0)
+        return bad('posições da corrida inválidas');
+      return good({ type, result, agentAt, enemyAt });
+    }
     default:
       return good({ type } as GameIntent);
   }
