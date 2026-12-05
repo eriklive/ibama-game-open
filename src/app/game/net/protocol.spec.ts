@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { INTENT_TYPES, TEAM } from '../engine';
+import { INTENT_TYPES, TEAM, initialGameState } from '../engine';
+import { ZERO_STATS } from '../stats';
 import {
   AGENTS,
+  LobbyView,
   MAX_CLIENT_MESSAGE,
   PROTOCOL_VERSION,
   ROOM_CODE_ALPHABET,
@@ -12,6 +14,7 @@ import {
   parseClientMessage,
   parseIntent,
   parseServerMessage,
+  pendingAnswer,
 } from './protocol';
 import { serverUrl } from './server-url';
 
@@ -165,5 +168,29 @@ describe('endereço do servidor', () => {
     expect(serverUrl(page, 'https://ibama.fly.dev/')).toBe('wss://ibama.fly.dev/ws');
     expect(serverUrl(page, 'ibama.fly.dev')).toBe('wss://ibama.fly.dev/ws');
     expect(serverUrl(page, '  ')).toBe('wss://usuario.github.io/ws');
+  });
+});
+
+describe('protocolo: quem o servidor espera', () => {
+  it('sem espera do motor, ninguém; numa espera, o agente e quem joga com ele', () => {
+    const lobby = {
+      agents: {
+        helena: { owner: 'p1', controller: 'p2', points: ZERO_STATS },
+        davi: { owner: 'p2', controller: 'p2', points: ZERO_STATS },
+        iara: { owner: 'p3', controller: 'p3', points: ZERO_STATS },
+      },
+    } as unknown as LobbyView;
+    const s = initialGameState({
+      order: ['helena', 'davi', 'iara'],
+      positions: { helena: { col: 0, row: 0 }, davi: { col: 1, row: 0 }, iara: { col: 2, row: 0 } },
+      captain: null,
+      doors: {},
+      enemies: [],
+    });
+    expect(pendingAnswer(s, lobby)).toBeNull();
+    const target = { agent: 'helena', options: [] };
+    const waiting = { ...s, enemyTurn: { acted: [], chasers: [], targeting: true, target } };
+    expect(pendingAnswer(waiting, lobby)).toEqual({ wait: 'alvo', agent: 'helena', player: 'p2' });
+    expect(pendingAnswer(waiting, null)).toEqual({ wait: 'alvo', agent: 'helena', player: null });
   });
 });

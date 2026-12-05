@@ -9,7 +9,8 @@
  * só com o que conhecem.
  */
 import type { GameAction } from '../engine';
-import { INTENT_TYPES, type GameIntent } from '../engine/intent';
+import { EnemyWait, waitingFor } from '../engine/enemy-step';
+import { INTENT_TYPES, waitingAgent, type GameIntent } from '../engine/intent';
 import type { GameState } from '../engine/state';
 import { STAT_KEYS, Stats } from '../stats';
 
@@ -171,6 +172,27 @@ export type ServerMessage =
   | { readonly t: 'pong'; readonly at: number };
 
 export type ServerMessageType = ServerMessage['t'];
+
+/** O que o servidor espera, de quem: a espera do motor, o agente e o jogador que responde. */
+export interface PendingAnswer {
+  readonly wait: EnemyWait;
+  readonly agent: string;
+  /** Quem joga com o agente agora (`AgentSlot.controller`); `null` se ninguém pode. */
+  readonly player: string | null;
+}
+
+/**
+ * O que o servidor espera agora, de quem, derivado só do estado e da sala (não há mensagem
+ * própria para isso): o turno inimigo ou a voz de prisão parados no "Perseguir?" (`oferta`), na
+ * escolha de alvo (`alvo`) ou no resultado da corrida (`corrida`). `null`: ninguém. Quem é o
+ * `player` manda a intenção de `CHASE_INTENT_FOR[wait]`; os outros só assistem.
+ */
+export function pendingAnswer(state: GameState, lobby: LobbyView | null): PendingAnswer | null {
+  const wait = waitingFor(state);
+  const agent = waitingAgent(state);
+  if (!wait || !agent) return null;
+  return { wait, agent, player: (isAgent(agent) && lobby?.agents[agent].controller) || null };
+}
 
 // ---------- validação ----------
 

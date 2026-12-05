@@ -20,7 +20,7 @@ import {
 } from '../src/app/game/engine';
 import { findMap } from '../src/app/game/maps';
 import { NetClient, SocketLike } from '../src/app/game/net/net-client';
-import { AgentId, LobbyView, ServerMessage } from '../src/app/game/net/protocol';
+import { AgentId, LobbyView, ServerMessage, pendingAnswer } from '../src/app/game/net/protocol';
 import { DEFAULT_OPTIONS, RunningServer, startServer } from './server';
 import { chaseSetup, maxRng } from './testing';
 
@@ -343,7 +343,12 @@ describe('servidor (integração): perseguição e turno inimigo', () => {
     expect(waitingFor(ana.state!)).toBe('oferta');
     expect(waitingAgent(ana.state!)).toBe('helena');
     // os clientes sabem quem o servidor espera só pelo estado (e pelo `controller` da sala)
-    for (const p of all) expect(waitingFor(p.state!)).toBe('oferta');
+    for (const p of all)
+      expect(pendingAnswer(p.state!, p.lobby)).toEqual({
+        wait: 'oferta',
+        agent: 'helena',
+        player: ana.id,
+      });
     await send(bia, { type: 'pickChaser', agent: 'davi' });
     expect(bia.rejected.at(-1)!.reason).toContain('quem responde é helena');
     // a Ana persegue: a iniciativa vem do servidor; a corrida roda no cliente dela
