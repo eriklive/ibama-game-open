@@ -310,7 +310,13 @@ export class LobbyScreen implements AfterViewInit, OnDestroy {
     this.viewer?.select(i, this.menuInset());
     // guarda no endereço, para o "voltar" da ficha (e do navegador) cair no mesmo agente
     const agente = i === null ? null : CHARACTERS[i].id;
-    this.router.navigate([], { relativeTo: this.route, queryParams: { agente }, replaceUrl: true });
+    // (`merge`: no cooperativo, o `?sala=` fica)
+    this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { agente },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   private initialSelection(): number | null {
