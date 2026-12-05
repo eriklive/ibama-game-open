@@ -8,6 +8,7 @@ import {
   GameState,
   MatchSetup,
   MatchWorld,
+  approachZonesFor,
   chaseAgentsOf,
   enemyWalls,
   planApproach,
@@ -30,22 +31,37 @@ export const SUSPECT = 'garimpeiro';
  */
 export type ChaseScene = 'abordagem' | 'alerta';
 
-/** `setupMatch` com Modo Corrida e só o `SUSPECT` no mapa, na posição da cena. */
+/**
+ * `setupMatch` com Modo Corrida e o `SUSPECT` na posição da cena. `others`: os outros suspeitos
+ * do mapa continuam (patrulham no turno inimigo); sem ele, o `SUSPECT` fica sozinho.
+ */
 export function chaseSetup(
   scene: ChaseScene,
+  others = false,
 ): (input: MatchSetup) => ReturnType<typeof setupMatch> {
   return (input) => {
     const setup = setupMatch(input);
     if ('error' in setup) return setup;
     const world: MatchWorld = { ...setup.world, chase: true };
-    const base: GameState = {
+    let base: GameState = {
       ...setup.state,
-      enemies: setup.state.enemies.filter((e) => e.id === SUSPECT),
+      enemies: setup.state.enemies.filter((e) => others || e.id === SUSPECT),
     };
     const leader = base.order[base.activeIndex];
     const from = base.positions[leader];
+    // os outros vão para longe, fora do alcance da abordagem (seguem patrulhando no turno inimigo)
+    const far = world.area.hexes
+      .filter((h) => hexDistance(from, h) > approachZonesFor(base).radius)
+      .filter((h) => !world.blocked.has(hexKey(h)) && !world.lowCover.has(hexKey(h)));
+    base = {
+      ...base,
+      enemies: base.enemies.map((e, i) =>
+        e.id === SUSPECT || !far.length ? e : { ...e, hex: far[(i * 7) % far.length] },
+      ),
+    };
     const taken = new Set([
       ...Object.values(base.positions).map(hexKey),
+      ...base.enemies.filter((e) => e.id !== SUSPECT).map((e) => hexKey(e.hex)),
       ...world.blocked,
       ...world.lowCover,
     ]);
@@ -54,7 +70,11 @@ export function chaseSetup(
       .sort((a, b) => hexDistance(from, a) - hexDistance(from, b));
     for (const hex of free) {
       const enemies = base.enemies.map((e) =>
-        scene === 'alerta' ? { ...e, hex, status: 'alert' as const } : { ...e, hex },
+        e.id !== SUSPECT
+          ? e
+          : scene === 'alerta'
+            ? { ...e, hex, status: 'alert' as const }
+            : { ...e, hex },
       );
       const state: GameState = { ...base, enemies };
       if (scene === 'alerta') {
