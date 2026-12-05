@@ -5,3 +5,4 @@ dist
 .claude
 tmp
 out-tsc
+e2e-out
