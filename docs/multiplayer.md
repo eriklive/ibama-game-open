@@ -249,7 +249,7 @@ não derruba o servidor.
 
 ```sh
 npm test            # tsc do servidor sem DOM + specs do servidor + ng test (o jogo)
-npm run e2e:coop    # ponta a ponta: build, servidor e 2 e depois 3 navegadores (uns 15 min)
+npm run e2e:coop    # ponta a ponta: build, servidor e 2 e depois 3 navegadores (30 a 45 min)
 ```
 
 - `npm run test:server`: a sala e o hub (puros), a integração (sobe o servidor numa porta livre e
@@ -265,13 +265,16 @@ npm run e2e:coop    # ponta a ponta: build, servidor e 2 e depois 3 navegadores 
   inicial com a mensagem (3 jogadores). Os gestos são cliques nos `data-testid` e no tabuleiro; para
   conferir, a tela publica leituras em `window.__ibama.jogo` só com `localStorage['ibama.e2e']`
   igual a `'1'` (`game/e2e-probe.ts`). Sai com código ≠ 0 se algo falhar; capturas em `e2e-out/`.
-  Não entra no `npm test` (precisa do Playwright e leva minutos).
+  Não entra no `npm test` (precisa do Playwright e leva minutos). Sem GPU, a página fica ocupada
+  com a câmera e um toque às vezes se perde: o roteiro tenta de novo onde isso já aconteceu;
+  `VERBOSE=1` mostra o que estava por cima de um botão que não respondeu.
 
 ## O que ainda falta
 
 - **Perseguição pela interface no e2e:** a abordagem, o "Perseguir?" e a corrida em rede estão
   cobertos pela integração do servidor (`server/integration.spec.ts`), mas não pelo roteiro de
-  navegador (a corrida no swiftshader leva minutos).
+  navegador (a corrida no swiftshader leva minutos). Os d20 da porta e da percepção em quem assiste
+  vêm da mesma ação (spec em `match-flow.spec.ts`), mas o roteiro de navegador não passa por eles.
 - **Quem assiste a corrida** não vê o Modo Corrida, só o aviso, a câmera no suspeito e o
   resultado. **A cabine do avião** é só de quem entrou.
 - **Servidor padrão do build do GitHub Pages:** hoje cada jogador escreve o endereço uma vez.
