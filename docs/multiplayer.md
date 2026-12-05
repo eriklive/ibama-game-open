@@ -133,8 +133,9 @@ servidor vem depois, quando o jogo inteiro rodar no motor.
     vai inteiro para o motor.~~
 11. **Servidor** (`server/`): Node + `ws`, salas com código curto, dono de cada agente (o dono
     da sala fica com os que sobrarem), reconexão, e o build servido junto. Rodando local é o
-    modo de rede local; publicado, o online (`wss://`). A infraestrutura está pronta (ver
-    **Servidor e rede** abaixo); falta ligar as telas.
+    modo de rede local; publicado, o online (`wss://`). Ver **Servidor e rede** abaixo.
+12. ~~**Tela do jogo online**: o solo e o cooperativo pelo mesmo caminho (intenção → condutor →
+    levas → animação), ver **Tela do jogo** abaixo.~~
 
 ## Servidor e rede
 
@@ -148,7 +149,7 @@ resolvidas, que aplica com `applyAction` e anima.
 | `src/app/game/engine/setup.ts` | `setupMatch`, `buildWorld`, `initialMatchState`, `MatchWorld`, `pointsProblem` |
 | `src/app/game/net/protocol.ts` | mensagens (tipos), `PROTOCOL_VERSION`, validação (`parseClientMessage`, `parseServerMessage`), `pendingAnswer` |
 | `src/app/game/net/net-client.ts` | `NetClient`: cliente puro (socket, armazenamento e relógio injetados) |
-| `src/app/game/net/net.service.ts` | `NetService`: casca Angular com signals (ainda não usada por nenhuma tela) |
+| `src/app/game/net/net.service.ts` | `NetService`: casca Angular com signals (a tela do jogo online e a sala de espera) |
 | `src/app/game/net/server-url.ts` | `serverUrl`: a URL do WebSocket (mesma origem, ou a configurada) |
 | `server/room.ts` | `Room`: sala de espera e partida, pura (mensagem entra, `Out[]` sai); conduz os passos do motor |
 | `server/hub.ts` | `Hub`: as salas, o código, a validação do que chega, a expiração |
@@ -206,7 +207,7 @@ perseguição aberta, só a resposta à espera (`intentWaitProblem`, ver abaixo)
 | `approach` | — | `approach`. Se alguém correu, ela abre a voz de prisão (`arrest`) e para aí: o resto vem em passos do motor, e o último (`endArrest`) traz o fim da vez. Se ninguém correu, o fim da vez vem junto |
 | `startTalk` | `enemy` | `startTalk` |
 | `ask` | `key` | `ask` (d20 escondido e sorteio da fala aqui) |
-| `endTalk` | — | `endTalk` (com o lugar do comparsa entregue) |
+| `endTalk` | — | `endTalk` (com o lugar do comparsa entregue) e o `spot` de quem já o enxerga |
 | `inspectPlane` | — | `noteClue` (avião trancado), se ainda não anotado; senão nada |
 | `enterPlane` | — | `move` de custo 0 até a porta do avião, `spot`, `notice` da cabine |
 | `take` | `item` (achado, `KEY_PANEL_ID` ou peça da cabine) | `take` |
@@ -256,8 +257,7 @@ ao fim); a corrida em si não dá para conferir, é a palavra do cliente de quem
 
 Diferenças conscientes em relação à tela:
 
-- **Avistamento no caminho:** a tela confere a visão a cada passo animado de cada agente; aqui
-  todos dão o passo `i` juntos. Para um agente só é igual; em grupo, pode mudar quem é visto antes.
+- **Avistamento no caminho:** o motor confere a visão com todos dando o passo `i` juntos; a tela (que agora só anima a leva) mostra cada avistamento quando o agente chega ao passo dele. Para um agente só é igual; em grupo, pode mudar quem é visto antes.
 - **Fim da vez dentro da intenção:** queimar já termina a vez (a tela faz o mesmo depois da
   animação); abordar termina com a voz de prisão (no passo `endArrest`, ou na hora se ninguém
   correu). Encerrar a conversa não termina (`INTERROGATION_RULES.endsTurn` é `false`; se mudar,
@@ -331,7 +331,7 @@ Regras da sala (`server/room.ts`):
   (`controller`) passa a ser o dono da sala; se ele também caiu, outro conectado. Ao voltar com
   o token, recebe `welcome`, `lobby` e `snapshot` e volta a jogar com os seus.
 - Gente nova não entra com a partida andando (`in-progress`); só quem volta com o token.
-- Depois de cada intenção a sala conduz os passos do motor (`Room.drive`: `resolveEnemyStep` em
+- Depois de cada intenção a sala conduz os passos do motor (`conductIntent` em `engine/conductor.ts`: `resolveEnemyStep` em
   laço, no máximo 500 por vez) até ele parar. Numa espera, só vale a intenção esperada, de quem
   joga com `waitingAgent` agora (as outras voltam `rejected`: `esperando o "Perseguir?" de helena
   (Ana)`, `quem responde é helena (Ana)`). Se esse jogador cai, o agente passa a outro pelas regras
@@ -369,7 +369,8 @@ client.seq; client.storedSession()
 `NetService` (`providedIn: 'root'`): signals `status`, `session`, `lobby`, `mapId`, `state`
 (o snapshot com as levas aplicadas), `rolled`, `lastRejected`, `lastError`, `latency`,
 `connected`, `isHost`, `myAgents` (agentes cujo `controller` sou eu); os mesmos métodos do
-cliente; `onActions(fn(msg, estadoAntes))` e `onSnapshot(fn)` para a tela animar/redesenhar;
+cliente; `onActions(fn(msg, estadoAntes))`, `onSnapshot(fn)` e `onRejected(fn)` para a tela
+animar/redesenhar/avisar; `closedReason` (por que a sala fechou, limpo no `welcome`);
 `configure(url | null)` e `url()` para o servidor. URL padrão: a mesma origem da página
 (`ws://<host>/ws`, ou `wss://` em HTTPS); configurada (`localStorage['ibama.servidor']` ou
 `configure`) para o modo online: aceita `wss://host/ws`, `https://host` ou só `host`.
@@ -390,7 +391,8 @@ em outro terminal). Saúde: `GET /saude` (ou `/healthz`) devolve `{ ok, protocol
 Variáveis: `PORT` (8080), `HOST` (0.0.0.0), `STATIC_DIR` (`dist/ibama-game/browser`, a partir de
 onde o comando roda), `ALLOWED_ORIGINS` (origens aceitas no WebSocket, separadas por vírgula,
 `*` = qualquer; sem ela, só a mesma origem e clientes sem `Origin`), `MAX_ROOMS` (200),
-`MAX_CONNECTIONS` (600), `ROOM_IDLE_MINUTES` (15), `DEFAULT_MAP` (aeroporto). Também há limite de
+`MAX_CONNECTIONS` (600), `ROOM_IDLE_MINUTES` (15), `DEFAULT_MAP` (aeroporto), `TEST_CASE` (só
+para testes: as partidas começam num caso de teste, ver **Teste de ponta a ponta**). Também há limite de
 30 mensagens por segundo por conexão, heartbeat do `ws` a cada 15 s (quem não responde cai) e o
 estático não sai da pasta do build (`safePath`).
 
@@ -409,40 +411,91 @@ ele, configure o servidor no cliente (`NetService.configure('wss://<servidor>/ws
 origem do Pages no servidor (`ALLOWED_ORIGINS=https://<usuario>.github.io`). As salas ficam na
 memória: um servidor só (sem réplicas), e reiniciar fecha as salas.
 
-### O que falta ligar
+### Tela do jogo (solo e online pelo mesmo caminho)
 
-1. **Sala de espera** (tela nova, ou a ficha de escalação virando sala): criar/entrar com código,
-   nome, pegar/soltar agente, ficha do próprio agente (`setLoadout`), Capitão e mapa (dono),
-   começar. Lê `NetService.lobby`/`isHost`/`myAgents`; ao chegar o `snapshot`, navega para a tela
-   do jogo no modo online. Mostrar quem caiu (`players[].connected`) e o `lastError`.
-2. **Tela do jogo online:** com `NetService.state` como fonte, em vez de `dispatch` local cada gesto
-   vira `sendIntent` (a tabela de intenções diz qual), e a animação sai das levas (`onActions`): a
-   tela precisa saber animar a partir da **ação** (caminhos do `move`, `roll.dice`, `door.roll`,
-   rolagens do `approach`, `ask`…), não do `plan*` que ela mesma chamou. Na vez de um agente que não
-   é meu (`myAgents`), só assistir. `onSnapshot`: redesenhar tudo. O estado da tela que não é do
-   motor (fases, menus, cabine do avião, zoom dos móveis) continua local de quem joga.
-3. **Turno inimigo, voz de prisão e perseguição na tela online.** O servidor já conduz tudo; a tela
-   só anima e responde:
-   - As levas com `cause.kind === 'enemyTurn'` são os passos que hoje `runEnemySteps` aplica um a
-     um com `playEnemyStep`: a tela online anima cada leva com o mesmo código (o `enemyPatrol` com
-     `patrol`/`lookUp`, o `enemyFlee` com `flee`, o `chaseOffer` com o susto e o carimbo, o
-     `chaseInitiative` com `initiative`), mas **sem** `dispatch` (a ação já veio aplicada pelo
-     `NetService`) e sem `planEnemyStep` local. Uma fila: a próxima leva espera a animação da
-     anterior. `startEnemyTurn` é o aviso "Turno inimigo"; `[endEnemyTurn, nextAgent]` é o
-     `nextCharacter` do fim.
-   - A abordagem: a leva da intenção traz só `approach` (a onda, o auto); a voz de prisão chega nas
-     levas seguintes (o que hoje é `approachFlight`), e a vez passa na leva `[endArrest, …]`.
-   - Esperas: depois de cada leva, `pendingAnswer(NetService.state(), NetService.lobby())`. Se o
-     `player` sou eu: `oferta` abre o carimbo (`offerChase`) e manda `pickChaser`; `alvo` abre a
-     escolha (`chooseTarget`) e manda `pickTarget`; `corrida` roda a corrida (`runChase`, com o
-     reflexo e os dados locais) e, no fim, manda `chaseResult` com `session.tacticalIndices()` em
-     vez de `dispatch`. Se não sou eu, mostrar "esperando <nome>" (e, na `corrida`, assistir: a
-     posição final chega na leva do `chaseResult`, que a tela anima com `endChaseRun`).
-   - Quem volta no meio (`onSnapshot`) com `pendingAnswer` apontando para ele reabre o carimbo, a
-     escolha ou a corrida do começo.
-4. **Montagem da partida na tela:** trocar `initialCore()` por `initialMatchState`/`buildWorld`.
-5. **Configurar o servidor online** em algum lugar da interface (menu), chamando
+`#/jogo/:mapId?sala=<código>` abre a tela do jogo no modo online: tudo vem do `NetService`. Sem
+`sala`, é o solo. Nos dois, **um caminho só**:
+
+```
+gesto → intenção (GameIntent) → condutor → levas (Batch) → BatchPlayer → a tela anima cada ação
+```
+
+| Onde | O que tem |
+|---|---|
+| `engine/conductor.ts` | `conductIntent`, `driveSteps`, `commitActions`: resolve a intenção, aplica e segue os passos do motor até ele esperar alguém. A `Room` do servidor e o `LocalDriver` usam o mesmo código. |
+| `game/match-driver.ts` | `MatchDriver` com dois condutores: `LocalDriver` (solo: resolve na hora com o `rng` da partida, levas num microtask) e `NetDriver` (cooperativo: `sendIntent`, levas de `onActions`, `onSnapshot`, `onRejected`). `BatchPlayer`: a fila de levas, uma animação por vez; `act(intent)` espera a leva do gesto animar (ou a recusa). |
+| `game/coop.ts` | Textos puros: `turnBanner` ("Vez de Davi (Bia)", "Esperando Bia escolher o alvo"), `presenceNotices` ("Bia caiu: Davi passa para Ana", "Bia voltou"), `controllerName`. |
+| `ui/turn-banner/` | O aviso de quem não está agindo (`data-testid="turn-banner"`). |
+| `ui/net-status/` | A faixa "Reconectando…" (`net-reconnecting`) e o aviso de sala encerrada com o Voltar ao início (`net-closed`, `net-home`). |
+| `ui/pause-menu/` | `online`: sem Saves, Recomeçar e Debug; "Sair" vira "Sair da sala" (`leave`). |
+
+- O estado que a tela mostra (`core`) anda **atrás** do autoritativo: cada ação da leva vira
+  estado (`dispatch`) na hora em que aparece na animação; o que a animação não aplicou entra no fim
+  da leva (`batchLeft`). A tela não chama mais `plan*` nem sorteia: tira tudo da ação (os dados do
+  `roll`, o caminho do `move`, os d20 da porta, inclusive os de quem reage ao arrombamento
+  (`BreakInReaction.roll`), as rolagens do `approach`, a resposta do `ask`…).
+- A partida começa por `initialMatchState`/`buildWorld` (o mesmo que o servidor monta), com os
+  pontos e o Capitão da ficha. Save, `?caso=` e recomeço montam o estado e recarregam o `LocalDriver`.
+- **De quem é a vez:** só quem controla o agente da vez (`NetService.myAgents`) age (`canAct`): rola,
+  vê as ferramentas, o Confirmar da rolagem, os menus de ação. Os outros assistem (fase `watching`):
+  a câmera segue, as levas animam igual, e o `turn-banner` diz de quem é a vez. Os retratos mostram
+  o nome de quem joga com cada agente (`chip-player-<id>`).
+- **Esperas do motor** (`checkWait`, depois de cada leva): se o agente esperado é meu, abre o
+  carimbo do "Perseguir?" (`pickChaser`), a escolha do alvo (`pickTarget`) ou a corrida (o reflexo
+  roda só aqui e manda `chaseResult`). Senão, o aviso "Esperando <nome> …" e, na corrida, a câmera
+  no suspeito; a posição final chega na leva do `chaseResult`.
+- **Local de cada jogador:** menus, pausa (não pausa os outros), zoom, cabine do avião, lousa das
+  lições, fichas de teste e as fases da animação. O relatório final aparece para todos.
+- **Conexão:** caiu, a faixa "Reconectando…" e os controles travam; voltou, o `snapshot` redesenha
+  sem animar (`redraw`) e reabre a espera, se for comigo. Quem cai/volta e para quem foram os
+  agentes aparece no telegrama. Sala encerrada ou erro: o aviso e volta ao início. Abrir
+  `#/jogo/<mapa>?sala=X` sem sessão aberta tenta o `resume()`; sem sessão guardada dessa sala, volta
+  ao início.
+
+**Exceções e diferenças conhecidas (online):**
+
+- A abertura da missão (o texto de briefing) não aparece online: a partida começa direto.
+- Quem assiste a corrida de outro não vê o Modo Corrida, só o aviso, a câmera no suspeito e o
+  resultado.
+- Quem assiste o interrogatório não vê o painel da conversa: vê o aviso e as notas que entram.
+- A cabine do avião é só de quem entrou; os outros veem a chegada e o item sumir quando ele pega.
+- Quem assiste não pode pausar a partida dos outros (o menu de pausa é só local).
+- No solo, a tela rola o dado na hora de quem joga; online, enquanto o dono de um agente não chegou,
+  outro jogador joga com ele (a sala passa o agente) e pode rolar por ele.
+
+### Teste de ponta a ponta (`tools/e2e-coop.mjs`)
+
+```sh
+npx ng build --configuration development && npm run server:build
+node tools/e2e-coop.mjs        # PORT=8130, capturas em ./e2e-out (OUT=…), HEADED=1 para ver
+```
+
+Sobe o servidor com `TEST_CASE=abordagem-fuga` (variável só de teste: toda partida desse mapa
+começa no caso de teste, `testCaseStart` em `game/test-cases.ts`), monta a sala por WebSocket (Ana
+com Helena e Davi, Bia com a Iara), abre `#/jogo/aeroporto?sala=<código>` em dois Chromium do
+Playwright (o `require` global; WebGL pelo swiftshader) e confere: mesmo estado nos dois, "Vez de
+Iara (Bia)" e controles travados de quem não está na vez, a abordagem com fuga e a corrida (só na
+tela da Bia; a Ana vê "Esperando Bia terminar a corrida"), o turno inimigo nas duas telas, a vez
+passando para a Ana e o movimento dela animando na tela da Bia, a página recarregada no meio
+voltando ao mesmo estado e, com o servidor derrubado, "Reconectando…" nos dois. Sai com código 1 se
+alguma verificação falhar; as capturas ficam em `OUT`.
+
+- O roteiro lê e aciona a tela por `ng.getComponent`, por isso precisa do build de desenvolvimento.
+- Ele marca as dicas da corrida como vistas (`ibama.corrida.dicas`; na primeira vez a corrida
+  congela até o gesto) e usa o perfil de render leve. Sem GPU a corrida leva minutos; o roteiro
+  inteiro, uns 10.
+- A iniciativa do "Perseguir?" é sorteada pelo servidor: às vezes ela decide sem corrida (o
+  roteiro avisa e segue); rode de novo para ver a corrida.
+
+### O que falta
+
+1. **Configurar o servidor online** em algum lugar da interface (menu), chamando
    `NetService.configure`.
+2. Quem assiste ainda não vê o painel do interrogatório nem a cabine do avião de quem está lá.
+3. O `game-screen.ts` continua grande: a orquestração das levas (`playBatch`, `playIntent`,
+   `playSteps`) e as esperas poderiam sair para um serviço próprio da tela.
+4. O roteiro de ponta a ponta precisa do build de desenvolvimento; um modo com `data-testid` e
+   cliques serviria para o build de produção.
 
 ## Ideias para o cooperativo
 
