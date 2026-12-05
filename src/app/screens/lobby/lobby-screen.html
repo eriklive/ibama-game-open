@@ -1,23 +1,46 @@
-<main class="lobby">
+<main class="lobby" [class.online]="online" [class.sheet-open]="!!sheetAgent()">
   <header class="head">
-    <button
-      type="button"
-      class="back"
-      data-testid="lobby-back"
-      aria-label="Voltar ao menu de fases"
-      (click)="back()"
-    >
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
-      <span class="back-label">Voltar</span>
-      @if (pad() && selected() === null) {
-        <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span>
-      }
-    </button>
+    @if (!online) {
+      <button
+        type="button"
+        class="back"
+        data-testid="lobby-back"
+        aria-label="Voltar ao menu de fases"
+        (click)="back()"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+        <span class="back-label">Voltar</span>
+        @if (pad() && selected() === null) {
+          <span class="pad-glyph" aria-hidden="true">{{ glyph('cancel') }}</span>
+        }
+      </button>
+    }
     <div class="head-title">
-      <span class="kicker">{{ title }}</span>
-      <h1>Lobby</h1>
+      <span class="kicker">{{ title() }}</span>
+      <h1>{{ online ? 'Sala de espera' : 'Lobby' }}</h1>
     </div>
   </header>
+
+  @if (online) {
+    @if (room(); as r) {
+      <app-room-panel
+        class="room"
+        [room]="r"
+        [invite]="invite()"
+        [reconnecting]="reconnecting()"
+        [notice]="notice()"
+        [maps]="mapOptions"
+        [copyGlyph]="glyph('endTurn')"
+        [leaveGlyph]="glyph('group')"
+        (leave)="leave()"
+        (mapChange)="setMap($event)"
+      />
+    } @else {
+      <p class="room joining" role="status" data-testid="sala-entrando">
+        Entrando na sala {{ roomCode }}…
+      </p>
+    }
+  }
 
   <section class="stage-wrap" aria-label="Equipe">
     <!-- a fila (palco 3D + plaquinhas) -->
@@ -28,7 +51,7 @@
       }
 
       <!-- Plaquinha de cada agente: embaixo dele na fila; com um em destaque, lado a lado no
-           meio. Sem 3D, viram colunas tocáveis com a silhueta. -->
+           meio. Sem 3D, viram colunas tocáveis com a silhueta. No cooperativo, diz quem pegou. -->
       <div
         class="picks"
         role="listbox"
@@ -42,6 +65,8 @@
             role="option"
             class="pick"
             [class.on]="selected() === i"
+            [class.mine]="roomAgent(c)?.mine"
+            [class.taken]="roomAgent(c) && !roomAgent(c)?.free && !roomAgent(c)?.mine"
             [attr.aria-selected]="selected() === i"
             [attr.data-testid]="'lobby-' + c.id"
             [style.--agent]="css(c)"
@@ -57,6 +82,9 @@
             <span class="plate">
               <span class="plate-name">{{ c.name }}</span>
               <span class="plate-class">{{ classLabel(c) }}</span>
+              @if (online && room()) {
+                <span class="plate-owner" [attr.data-testid]="'sala-dono-' + c.id">{{ plateTag(c) }}</span>
+              }
             </span>
           </button>
         }
@@ -65,52 +93,90 @@
 
     <!-- Menu suspenso do agente destacado -->
     @if (agent(); as a) {
-      <div
-        class="menu"
-        role="menu"
-        [attr.aria-label]="'Opções de ' + a.name"
-        data-testid="lobby-menu"
-      >
-        <span class="menu-title" [style.--agent]="css(a)">{{ a.name }}</span>
-        @for (item of menu; track item.id; let i = $index) {
-          <button
-            type="button"
-            role="menuitem"
-            class="menu-item"
-            [class.pad-on]="pad() && menuFocus() === i"
-            [class.locked]="item.locked"
-            [attr.aria-disabled]="item.locked ? 'true' : null"
-            [attr.data-testid]="'menu-' + item.id"
-            (click)="choose(item)"
-          >
-            <span>{{ item.label }}</span>
-            @if (item.locked) {
-              <span class="soon">Em breve</span>
-            }
-          </button>
-        }
-      </div>
+      @if (!sheetAgent()) {
+        <div
+          class="menu"
+          role="menu"
+          [attr.aria-label]="'Opções de ' + a.name"
+          data-testid="lobby-menu"
+        >
+          <span class="menu-title" [style.--agent]="css(a)">{{ a.name }}</span>
+          @for (item of menu(); track item.id; let i = $index) {
+            <button
+              type="button"
+              role="menuitem"
+              class="menu-item"
+              [class.pad-on]="pad() && menuFocus() === i"
+              [class.locked]="item.locked"
+              [attr.aria-disabled]="item.locked ? 'true' : null"
+              [attr.data-testid]="item.testId ?? 'menu-' + item.id"
+              (click)="choose(item)"
+            >
+              <span>{{ item.label }}</span>
+              @if (item.locked) {
+                <span class="soon">{{ item.note ?? 'Em breve' }}</span>
+              }
+            </button>
+          }
+        </div>
+      }
     }
   </section>
 
+  @if (sheetAgent(); as s) {
+    <app-loadout-sheet
+      class="room-sheet"
+      [agent]="s"
+      [backGlyph]="glyph('cancel')"
+      (change)="setPoints($event)"
+      (closed)="closeSheet()"
+    />
+  }
+
   <footer class="actions">
-    <p class="hint">
-      @if (selected() === null) {
-        {{ pad() ? 'Direcional para escolher um agente' : 'Toque num agente para ver as opções' }}
-      } @else {
-        {{ agent()?.name }} em destaque
+    @if (online) {
+      @if (room(); as r) {
+        @if (r.isHost) {
+          <p class="hint" data-testid="sala-nota">{{ r.startNote }}</p>
+          <button
+            type="button"
+            class="btn btn-primary start-btn"
+            data-testid="sala-comecar"
+            (click)="start()"
+          >
+            Começar missão
+            @if (pad()) {
+              <span class="pad-glyph" aria-hidden="true">{{ glyph('help') }}</span>
+            }
+          </button>
+        } @else {
+          <p class="hint">
+            {{ selected() === null ? 'Toque num agente para pegá-lo' : agent()?.name + ' em destaque' }}
+          </p>
+          <p class="waiting" role="status" data-testid="sala-esperando">
+            <span class="dots" aria-hidden="true"></span>{{ r.waiting }}
+          </p>
+        }
       }
-    </p>
-    <button
-      type="button"
-      class="btn btn-primary start-btn"
-      data-testid="lobby-start"
-      (click)="start()"
-    >
-      Iniciar missão
-      @if (pad()) {
-        <span class="pad-glyph" aria-hidden="true">{{ glyph('help') }}</span>
-      }
-    </button>
+    } @else {
+      <p class="hint">
+        @if (selected() === null) {
+          {{ pad() ? 'Direcional para escolher um agente' : 'Toque num agente para ver as opções' }}
+        } @else {
+          {{ agent()?.name }} em destaque
+        }
+      </p>
+      <button
+        type="button"
+        class="btn btn-primary start-btn"
+        data-testid="lobby-start"
+        (click)="start()"
+      >
+        Iniciar missão
+        @if (pad()) {
+          <span class="pad-glyph" aria-hidden="true">{{ glyph('help') }}</span>
+        }
+      </button>
+    }
   </footer>
 </main>
