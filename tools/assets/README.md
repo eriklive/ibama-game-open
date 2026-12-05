@@ -125,7 +125,7 @@ ou boné no molde, o personagem novo também precisa de um, porque o cabelo já 
 ## Criar ou mudar um personagem
 
 Edite `characters.mjs`: corpo, tom de pele, penteado e cor, camadas do figurino, acessórios e
-kit. Só o kit e os acessórios mudaram? Rode só `node refit.mjs`. Senão, rode o build e registre o modelo novo em `MODELS` (`src/app/game/character-model.ts`) e em
+kit. Só o kit e os acessórios mudaram? Rode só `node refit.mjs`. Senão, rode o build e registre o modelo novo em `MODELS` (`src/app/game/model-catalog.ts`) e em
 `public/assets/LICENSES.md`.
 
 A lista dos pacotes e do que usamos de cada um está em `public/assets/README.md`.

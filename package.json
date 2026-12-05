@@ -6,7 +6,11 @@
     "start": "ng serve",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "npm run test:server && ng test",
+    "test:server": "tsc -p server/tsconfig.json && vitest run --config server/vitest.config.mts",
+    "server": "tsx watch server/main.ts",
+    "server:build": "esbuild server/main.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/server/main.cjs --external:bufferutil --external:utf-8-validate --log-level=warning",
+    "server:start": "npm run server:build && node dist/server/main.cjs"
   },
   "private": true,
   "packageManager": "npm@10.9.9",
@@ -25,10 +29,15 @@
     "@angular/build": "^22.2.6",
     "@angular/cli": "^22.2.6",
     "@angular/compiler-cli": "^22.2.0",
+    "@types/node": "^22.20.7",
     "@types/three": "^0.187.0",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
     "jsdom": "^30.0.0",
     "prettier": "^3.8.1",
+    "tsx": "^4.23.15",
     "typescript": "~6.0.2",
-    "vitest": "^5.0.0"
+    "vitest": "^5.0.0",
+    "ws": "^8.23.1"
   }
 }

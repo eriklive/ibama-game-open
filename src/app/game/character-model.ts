@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { MOVING_SHADOW_LAYER } from './static-shadow';
-import { ANIMS_VERSION } from './anims-version';
+import type { ModelDef } from './model-catalog';
 import { GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { buildCuffClips } from './cuff-poses';
 import { buildSentryClips } from './sentry-poses';
+
+export { HEX_WIDTH_METERS, HUMANOID_ANIMS, METER, MODELS, heightOf } from './model-catalog';
+export type { ModelDef } from './model-catalog';
 
 /**
  * Clipes da biblioteca humanoide (`public/assets/anims/humanoid-base.glb`, gerada por
@@ -33,41 +36,8 @@ export type ClipName =
   | 'phone'
   | 'smoke';
 
-/** Modelo 3D de um personagem (ver docs/esqueletos-e-movimentacao.md). */
-export interface ModelDef {
-  /** GLB com malha + esqueleto (sem animações). */
-  url: string;
-  /** GLB só com clipes, no mesmo esqueleto. */
-  anims: string;
-  /**
-   * Altura do corpo no tabuleiro, em unidades do mundo (raio do hexágono = 1; ver `METER`).
-   * Chapéu e cabelo ficam por cima disso: quem usa chapéu não encolhe.
-   */
-  height: number;
-  /** Cor que tinge a roupa/corpo (olhos e cabelo ficam como são), para distinguir cópias do mesmo modelo. */
-  tint?: number;
-}
-
-/**
- * Biblioteca de clipes do esqueleto humanoide padrão (nomes de ossos da Quaternius UAL). O `?v=`
- * muda a cada build dos clipes: o navegador reusa o arquivo por até 10 min (GitHub Pages), e
- * código novo com clipes velhos deixaria os personagens congelados.
- */
-export const HUMANOID_ANIMS = `assets/anims/humanoid-base.glb?v=${ANIMS_VERSION}`;
-
 /** Se a biblioteca não tem o clipe (arquivo antigo), toca este no lugar, em vez de congelar. */
 const CLIP_FALLBACK: Partial<Record<ClipName, ClipName>> = { sprint: 'run' };
-/**
- * Escala do tabuleiro: o hexágono cabe num quadrado de 1,5 m × 1,5 m, isto é, mede 1,5 m de
- * ponta a ponta (2 × raio). Com raio 1, um metro vale 2 / 1,5 ≈ 1,33 unidade do mundo.
- */
-export const HEX_WIDTH_METERS = 1.5;
-export const METER = 2 / HEX_WIDTH_METERS;
-/**
- * Altura no tabuleiro de uma pessoa com `meters` de altura (1,70 m ≈ 2,27 unidades). Os
- * personagens ficam na escala real, a mesma do cenário (portas, paredes, árvores).
- */
-export const heightOf = (meters: number): number => meters * METER;
 
 /**
  * Velocidade de deslocamento de cada clipe de locomoção no tamanho original (m/s),
@@ -78,28 +48,6 @@ const CLIP_SPEED: Partial<Record<ClipName, number>> = { walk: 0.97, run: 5.36, s
 
 /** Do osso da cabeça ao topo do crânio, em metros, nos corpos da Quaternius. */
 const HEAD_TOP = 0.21;
-
-/** Modelo em `public/assets/characters/<id>/<id>.glb`, com a altura da pessoa em metros. */
-const human = (id: string, meters: number): ModelDef => ({
-  url: `assets/characters/${id}/${id}.glb`,
-  anims: HUMANOID_ANIMS,
-  height: heightOf(meters),
-});
-
-/**
- * Catálogo de modelos de personagem (gerados por `tools/assets`, a partir de
- * `tools/assets/characters.mjs`). Quem usa cada um fica em `maps.ts`.
- */
-export const MODELS = {
-  // operadores do GEF (Ibama)
-  helena: human('helena', 1.7),
-  davi: human('davi', 1.8),
-  iara: human('iara', 1.68),
-  // inimigos
-  garimpeiro: human('garimpeiro', 1.72),
-  garimpeiroPa: human('garimpeiro-pa', 1.74),
-  piloto: human('piloto', 1.77),
-} satisfies Record<string, ModelDef>;
 
 /**
  * Camada procedural (`CharacterRig.pose`): cada entrada gira um osso no próprio eixo X local

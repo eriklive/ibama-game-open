@@ -19,9 +19,9 @@
  * o suspeito estava (`aeroportoZone`) dá a zona de largada. Fora da pista é sempre a mata.
  */
 import { GameMap, parseLayout } from './maps';
-import { CoverKind } from './scenery';
+import type { CoverKind } from './maps';
 import { HexCoord, hexDistance, hexKey, hexToWorld } from './hex';
-import { MODELS } from './character-model';
+import { MODELS } from './model-catalog';
 import { RUNNER_RULES, type RunnerMove, type TrackObstacle } from './runner';
 import { Point, S3, Segment, TRACK_HALF, buildPath, nearestOnPath, pathLength, pathPose, pathTurns } from './runner-path';
 
