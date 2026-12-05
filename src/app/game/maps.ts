@@ -5,9 +5,10 @@ import type { KeyPanel } from './plane';
 import { EnemySpawn } from './enemies';
 import type { Objective } from './mission';
 import type { HiddenItem } from './search';
-import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea } from './hex';
+import { HexArea, HexCoord, circleArea, hexKey, rectArea } from './hex';
 import type { CoverKind } from './scenery';
 import { Terrain, openWorld } from './world';
+import { inStructure } from './structure';
 
 /** Tipo de chão de um hexágono (só muda a aparência; quem bloqueia são paredes e árvores). */
 export type Ground = 'grass' | 'runway' | 'apron' | 'floor' | 'dirt';
@@ -507,52 +508,8 @@ export const PHASES: GameMap[] = MAPS.filter((m) => m.phase).sort((a, b) => a.ph
 /** Título da fase no menu e no lobby ("Fase 1: Hangar"); mapas fora do menu usam só o nome. */
 export const phaseTitle = (map: GameMap): string => (map.phase ? `Fase ${map.phase}: ${map.name}` : map.name);
 
-/** Distância (em hexágonos) a partir da qual o interior de uma estrutura deixa de ser desenhado. */
-export const STRUCTURE_SIGHT = 6;
-
-/** O hexágono fica na planta da estrutura (paredes e portas inclusive). */
-export const inStructure = (h: HexCoord, rect: HexRect): boolean =>
-  h.col >= rect.cols[0] && h.col <= rect.cols[1] && h.row >= rect.rows[0] && h.row <= rect.rows[1];
-
-/** Passos de um hexágono até a estrutura (0 se estiver nela). */
-export function stepsToStructure(h: HexCoord, rect: HexRect): number {
-  if (inStructure(h, rect)) return 0;
-  const [c0, c1] = rect.cols;
-  const [r0, r1] = rect.rows;
-  // de fora, o hexágono mais próximo está sempre no perímetro
-  let best = Infinity;
-  for (let col = c0; col <= c1; col++) {
-    best = Math.min(best, hexDistance(h, { col, row: r0 }), hexDistance(h, { col, row: r1 }));
-  }
-  for (let row = r0; row <= r1; row++) {
-    best = Math.min(best, hexDistance(h, { col: c0, row }), hexDistance(h, { col: c1, row }));
-  }
-  return best;
-}
-
-/** Distância (em hexágonos) de uma porta a partir da qual o teto some para mostrar o interior. */
-export const DOOR_REVEAL = 2;
-
-/**
- * O que se desenha de uma estrutura, dadas as posições dos agentes: o teto some quando
- * algum agente entra ou está a até `DOOR_REVEAL` hexágonos de uma das portas (`doors`) —
- * ao se afastar da porta, ele volta. O que há dentro só aparece com um agente a até
- * `sight` hexágonos dela.
- */
-export function structureView(
-  rect: HexRect,
-  agents: Iterable<HexCoord>,
-  doors: readonly HexCoord[] = [],
-  sight = STRUCTURE_SIGHT,
-): { roof: boolean; interior: boolean } {
-  let roof = true;
-  let interior = false;
-  for (const a of agents) {
-    if (inStructure(a, rect) || doors.some((d) => hexDistance(a, d) <= DOOR_REVEAL)) roof = false;
-    if (stepsToStructure(a, rect) <= sight) interior = true;
-  }
-  return { roof, interior };
-}
+// as regras do telhado e do interior ficam num módulo sem three.js (o motor também usa)
+export { DOOR_REVEAL, STRUCTURE_SIGHT, inStructure, stepsToStructure, structureView } from './structure';
 
 /** Retângulo da primeira estrutura de um tipo no mapa. */
 export const structureRect = (map: GameMap, kind: StructureKind): HexRect | undefined =>

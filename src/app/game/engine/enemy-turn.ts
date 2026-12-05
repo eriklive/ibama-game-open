@@ -4,9 +4,8 @@
  * depois a tela anima; nada depende da animação.
  *
  * As regras (rota, cone de visão, fuga para a borda) continuam em `../enemies.ts`; aqui elas
- * são aplicadas ao `GameState`. A perseguição, que pode acontecer no meio do turno inimigo,
- * ainda é animada e decidida no componente (ver `docs/multiplayer.md`); o que ela deixa na rodada
- * (quem já correu, quem foi agarrado) já é do motor: `enemyRan`, `enemyCaught`, `endEnemyTurn`.
+ * são aplicadas ao `GameState`. Qual inimigo age e quando a perseguição se intercala é o laço de
+ * `enemy-step.ts` (`planEnemyStep`); a perseguição em si está em `chase.ts`.
  */
 import {
   ENEMY_RULES,
@@ -19,7 +18,7 @@ import {
   spotted,
 } from '../enemies';
 import { HexCoord, hexKey } from '../hex';
-import { GameState, World, findEnemy, isHex, sightBlockers, solidOf } from './state';
+import { GameState, World, actedBy, findEnemy, isHex, sightBlockers, solidOf } from './state';
 import { stepByStep } from './turn';
 
 /** O que um inimigo avistou: o agente e onde ele estava (o inimigo vira para lá). */
@@ -54,31 +53,18 @@ export type EnemyAction =
   | { readonly type: 'spot'; readonly enemy: string; readonly agent: string; readonly at: HexCoord }
   /** Um suspeito em alerta já correu nesta rodada (não corre de novo no turno inimigo). */
   | { readonly type: 'enemyRan'; readonly enemy: string }
-  /** Agarrado na perseguição: se rende, abalado, virado para quem o pegou. */
-  | { readonly type: 'enemyCaught'; readonly enemy: string; readonly facing: number }
   /**
    * Fim do turno inimigo: o "abalado" passa (menos para quem foi agarrado nesta rodada) e a
    * rodada da perseguição zera.
    */
-  | { readonly type: 'endEnemyTurn' }
-  /**
-   * TRANSITÓRIO: muda um inimigo direto. Usado pelos sistemas que ainda não migraram para o
-   * motor (abordagem, perseguição, interrogatório, casos de teste) e some quando eles migrarem.
-   */
-  | {
-      readonly type: 'patchEnemy';
-      readonly enemy: string;
-      readonly patch: Partial<Omit<EnemyState, 'id'>>;
-    };
+  | { readonly type: 'endEnemyTurn' };
 
 export const ENEMY_ACTIONS: ReadonlySet<string> = new Set<EnemyAction['type']>([
   'enemyPatrol',
   'enemyFlee',
   'spot',
   'enemyRan',
-  'enemyCaught',
   'endEnemyTurn',
-  'patchEnemy',
 ]);
 
 const agentsOf = (state: GameState): Map<string, HexCoord> =>
@@ -188,7 +174,7 @@ export function firstSighting(
 }
 
 export function validateEnemy(state: GameState, action: EnemyAction): string | null {
-  if (action.type === 'endEnemyTurn') return null;
+  if (action.type === 'endEnemyTurn') return state.chase ? 'a perseguição ainda não acabou' : null;
   const enemy = findEnemy(state, action.enemy);
   if (!enemy) return `inimigo desconhecido: ${action.enemy}`;
   switch (action.type) {
@@ -208,10 +194,6 @@ export function validateEnemy(state: GameState, action: EnemyAction): string | n
       if (!state.positions[action.agent]) return `agente desconhecido: ${action.agent}`;
       return isHex(action.at) ? null : 'posição inválida';
     case 'enemyRan':
-      return null;
-    case 'enemyCaught':
-      return enemy.status === 'fled' ? `${enemy.id} já fugiu do mapa` : null;
-    case 'patchEnemy':
       return null;
   }
 }
@@ -246,6 +228,7 @@ export function applyEnemy(state: GameState, action: EnemyAction): GameState {
       ),
       ranThisRound: [],
       caughtThisRound: [],
+      enemyTurn: null,
     };
   }
   const enemy = findEnemy(state, action.enemy)!;
@@ -260,11 +243,11 @@ export function applyEnemy(state: GameState, action: EnemyAction): GameState {
       if (action.target) next.target = { ...action.target };
       else delete next.target;
       if (action.spotted) next = alerted(next, action.spotted);
-      return sawAgent(replace(state, next), action.spotted);
+      return actedBy(sawAgent(replace(state, next), action.spotted), enemy.id);
     }
     case 'enemyFlee': {
       const next = walked(enemy, action.path);
-      return replace(state, action.fled ? { ...next, status: 'fled' } : next);
+      return actedBy(replace(state, action.fled ? { ...next, status: 'fled' } : next), enemy.id);
     }
     case 'spot': {
       const sighting = { agent: action.agent, at: action.at };
@@ -272,12 +255,5 @@ export function applyEnemy(state: GameState, action: EnemyAction): GameState {
     }
     case 'enemyRan':
       return { ...state, ranThisRound: withId(state.ranThisRound, enemy.id) };
-    case 'enemyCaught':
-      return {
-        ...replace(state, { ...enemy, status: 'surrendered', shaken: true, facing: action.facing }),
-        caughtThisRound: withId(state.caughtThisRound, enemy.id),
-      };
-    case 'patchEnemy':
-      return replace(state, { ...enemy, ...action.patch });
   }
 }

@@ -11,7 +11,8 @@ import {
 import { agentSight, arrestQueue, chaseCandidates, lockRoute, targetChoices } from './chase';
 import { isOpen, spawnDoors } from './door';
 import { HexCoord, hexKey } from './hex';
-import { TEST_CASES, findTestCase } from './test-cases';
+import { TEST_CASES, findTestCase, testCaseState } from './test-cases';
+import { World, chaseAgentsOf, chaseTrack, enemyWalls, initialGameState, runningChase } from './engine';
 import { runnerStart } from './runner-maps';
 import { spawnEnemy, spotted } from './enemies';
 
@@ -54,7 +55,7 @@ describe('casos de teste', () => {
   });
 
   /**
-   * A perseguição do caso como o jogo monta (ver `chaseSteps`): a rota travada dele (os outros
+   * A perseguição do caso montada à mão (o motor monta igual: ver `chaseRoute`): a rota travada dele (os outros
    * inimigos, na posição do caso ou no começo da patrulha, bloqueiam), a distância inicial e o
    * mapa de corrida que ela abre (Modo Corrida).
    */
@@ -171,5 +172,41 @@ describe('casos de teste', () => {
       return route.flee.at(-1)!;
     });
     expect(hexKey(ends[0])).not.toBe(hexKey(ends[1]));
+  });
+  it('o motor monta a mesma perseguição dos casos (estado do caso, fila e rota travada)', () => {
+    for (const c of TEST_CASES) {
+      if (c.start.kind !== 'chase') continue;
+      const map = findMap(c.mapId)!;
+      const fresh = initialGameState({
+        order: CHARACTERS.map((ch) => ch.id),
+        positions: Object.fromEntries(CHARACTERS.map((ch, i) => [ch.id, map.starts[i]])),
+        enemies: map.enemies.map(spawnEnemy),
+        doors: Object.fromEntries(spawnDoors(map.doors ?? [], map.doorStates)),
+      });
+      const state = testCaseState(fresh, c);
+      expect(state.positions[c.start.agent]).toEqual(c.agents![c.start.agent]);
+      for (const [id, e] of Object.entries(c.enemies ?? {})) {
+        const got = state.enemies.find((x) => x.id === id)!;
+        expect(got.hex).toEqual(e.hex);
+        if (e.status) expect(got.status).toBe(e.status);
+      }
+      const world: World = {
+        area: playArea(map),
+        blocked: blockedHexes(map),
+        lowCover: lowCoverHexes(map),
+        roomWalls: new Set(map.walls.map(hexKey)),
+        structures: (map.structures ?? []).map((st) => st.rect),
+        mapDoors: map.doors ?? [],
+        chase: true,
+      };
+      const enemy = state.enemies.find((e) => e.id === (c.start as { enemy: string }).enemy)!;
+      const [first] = arrestQueue(enemy.hex, c.start.agent, chaseAgentsOf(state), world.area, enemyWalls(state, world)).filter(
+        (q) => q.id === c.start.agent,
+      );
+      const chase = runningChase(state, world, enemy.id, c.start.agent, first.path)!;
+      expect(chase.stage, c.id).toBe('corrida');
+      expect(chaseTrack(chase).flee, c.id).toEqual(chaseOf(c.id).route.flee);
+      expect(chase.escapes, c.id).toBe(chaseOf(c.id).route.escapes);
+    }
   });
 });

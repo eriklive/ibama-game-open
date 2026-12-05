@@ -35,6 +35,8 @@ Um módulo por sistema, reaproveitando as regras puras que já existiam (`enemie
 | `evidence.ts` | investigação: percepção, achados (arma, GPS, rádio), a chave do avião |
 | `talk.ts` | interrogatório: a conversa aberta, cada pergunta, a caderneta, pistas e comparsas |
 | `fire.ts` | queima (quem vê o fogo entra em alerta) e o fim da operação |
+| `chase.ts` | perseguição: a oferta ("Perseguir?"), a escolha de alvo, a iniciativa, a rota travada e o resultado da corrida; a voz de prisão |
+| `enemy-step.ts` | o laço do turno inimigo (e da voz de prisão): `planEnemyStep` diz o próximo passo |
 | `index.ts` | junta tudo: `GameAction`, `validateAction`, `applyAction` |
 
 Como já funciona:
@@ -54,7 +56,7 @@ Como já funciona:
 - **Abordagem:** as faixas (rendição, rolagem, fuga) saem do motor (`approachZonesFor`), com
   intimidação, grupo, Liderança e o bônus do arrombamento; a prévia do tablet é
   `approachPreview`, e `planApproach` rola o teste de fuga de cada um e decide quem se rende e
-  quem corre. A voz de prisão (perseguição) que vem depois ainda é do componente.
+  quem corre. Quem vai correr abre a voz de prisão (`arrest`, ver **Perseguição**).
 - **Investigação:** o que a equipe percebeu, quem já rolou percepção onde, o que foi achado,
   a chave do avião e quem a viu e deixou no quadro estão no motor. O d20 da percepção vem
   sorteado na ação (`planNotice`) e a ficha cai nele; pegar um achado ou a chave e deixar a
@@ -68,26 +70,47 @@ Como já funciona:
 - **Queima e fim:** o que já queima e se a operação acabou estão no motor; `planBurn` decide
   quem vigia perto e vê as chamas. A confirmação e o relatório são tela.
 - **Mapa:** o `World` que o motor recebe tem só o que é fixo no mapa (área, paredes, carga,
-  estruturas). O que muda na partida (as portas fechadas) sai do estado, com `sightBlockers`
-  e `solidOf`.
+  estruturas, as portas do mapa e se ele tem Modo Corrida). O que muda na partida (as portas
+  fechadas) sai do estado, com `sightBlockers` e `solidOf`. O telhado que esconde quem está
+  dentro de uma estrutura também é regra do motor (`underRoof`, com `game/structure.ts`, sem
+  three.js): debaixo dele ninguém vê o suspeito arrancar.
 - **Turno inimigo:** cada inimigo que age vira **uma** ação já resolvida (`planPatrolAct`,
-  `planFleeAct`): o caminho inteiro, em que passo avistou alguém e se fugiu do mapa. O
-  componente aplica a ação e só depois anima; o cone de visão na tela segue o passo animado
-  (`enemyView`), não o estado. Quem já foi avistado na partida (`spottedAgents`) também é do
-  motor.
-- **Rodada da perseguição:** quem já correu na rodada (`enemyRan`), quem foi agarrado
-  (`enemyCaught`: rendido, abalado, virado para quem pegou) e o fim do turno inimigo
-  (`endEnemyTurn`: o abalado passa, menos para o agarrado na rodada, e a rodada zera) estão no
-  motor. A corrida em si (iniciativa, rota, reflexo) ainda é do componente.
+  `planFleeAct`): o caminho inteiro, em que passo avistou alguém e se fugiu do mapa. O cone de
+  visão na tela segue o passo animado (`enemyView`), não o estado. Quem já foi avistado na
+  partida (`spottedAgents`) também é do motor.
+- **Laço do turno inimigo:** o turno inimigo é uma sessão no estado (`enemyTurn`: quem já agiu,
+  quem já foi atrás de alguém, a escolha de alvo aberta). `planEnemyStep(state, world, rng)` diz
+  o próximo passo, já resolvido: a escolha de alvo do começo, depois cada inimigo na ordem (o
+  parado só olha, quem patrulha anda, quem está em alerta ganha o carimbo "Perseguir?" ou foge)
+  e, no fim, `endEnemyTurn`. Quem conduz (a tela no solo, o servidor no cooperativo) só repete
+  planeja → aplica → anima até o motor devolver `null`; aí ou acabou, ou ele espera um jogador
+  (`waitingFor`: `alvo`, `oferta` ou `corrida`) e a resposta volta como ação (`pickTarget`,
+  `pickChaser`, `chaseResult`). A tela abre o turno com `startEnemyTurn` e conduz o laço em
+  `runEnemySteps`; a voz de prisão passa pelo mesmo laço.
+- **Perseguição:** a perseguição aberta é uma sessão no estado (`chase`), serializável: quem
+  foge, de onde veio (turno, escolha de alvo, voz de prisão), em que pé está (`oferta`,
+  `iniciativa`, `corrida`, `solto`), quem vai, o d20 da iniciativa e a pista da corrida (o
+  caminho do agente até ele e a rota de fuga travada). A iniciativa vem sorteada na ação
+  (`chaseInitiative`, de `planInitiative`), já com a rota travada se ele arrancou. O reflexo da
+  corrida (`runner*.ts`) roda **no cliente de quem corre**, com os dados dele (o gás, o tropeço
+  do suspeito); só o resultado viaja: `chaseResult` com agarrou ou fugiu e onde cada um parou,
+  como índice na pista. O motor confere o que dá (é a corrida aberta, as posições cabem na
+  pista, quem fugiu chegou ao fim) e aplica: agarrado se rende abalado, virado para quem pegou;
+  quem fugiu por uma rota que chega à borda sai do mapa. Quem já correu na rodada
+  (`ranThisRound`), quem foi agarrado (`caughtThisRound`) e o fim do turno inimigo
+  (`endEnemyTurn`: o abalado passa, menos para o agarrado na rodada) também são do motor.
+- **Voz de prisão:** a abordagem abre a sessão `arrest` (quem abordou, onde, o alcance do grito
+  e quem fugiu, o mais perto primeiro). Para cada um, `planEnemyStep` marca que ele correu,
+  oferece a perseguição a quem abordou e, se ele hesitar, a cada reforço no alcance do grito
+  (`arrestQueue`); ninguém foi, ele foge. No fim, `endArrest`. Enquanto uma perseguição, a voz de
+  prisão ou o turno inimigo está aberto, o motor recusa as outras ações da partida.
 - **Save:** o save é o estado do motor inteiro (`SaveState.core`) mais a escalação; ao carregar,
-  `restoreCore` só refaz o que sai da escalação e o que é do meio de uma vez. Estado novo no
+  `restoreCore` só refaz o que sai da escalação e o que é do meio de uma vez (a conversa, o turno
+  inimigo, a voz de prisão e a perseguição, que nunca ficam pela metade num save). Estado novo no
   `GameState` entra no save sem mexer em nada.
 - **Sorteio:** quem vagueia sorteia o destino com o `rng` da partida, e o destino viaja na ação.
-
-**Transitório:** a ação `patchEnemy` muda um inimigo direto. Ela existe só para o que ainda
-mexe nos inimigos por fora do motor (a perseguição e os casos de teste) e sai quando a
-perseguição migrar. Também fica no
-componente, por enquanto, o laço do turno inimigo (porque a perseguição se intercala nele).
+- **Casos de teste:** o menu de debug monta o estado inicial do caso (`testCaseState`) em vez de
+  mexer nos inimigos por fora do motor; a perseguição já correndo sai de `runningChase`.
 
 ## Ordem do trabalho
 
@@ -104,8 +127,8 @@ servidor vem depois, quando o jogo inteiro rodar no motor.
 7. ~~Percepção, móveis e avião/chaves.~~
 8. ~~Interrogatório.~~
 9. ~~Queima e fim da operação.~~
-10. Perseguição (o reflexo da corrida fica no cliente de quem corre); o laço do turno inimigo
-    vai inteiro para o motor e `patchEnemy` sai.
+10. ~~Perseguição (o reflexo da corrida fica no cliente de quem corre); o laço do turno inimigo
+    vai inteiro para o motor e `patchEnemy` sai.~~
 11. **Servidor** (`server/`): Node + `ws`, salas com código curto, dono de cada agente (o dono
     da sala fica com os que sobrarem), reconexão, e o build servido junto. Rodando local é o
     modo de rede local; publicado, o online (`wss://`).

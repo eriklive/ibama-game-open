@@ -34,6 +34,8 @@ const WORLD: World = {
   lowCover: new Set(),
   roomWalls: new Set(WALL),
   structures: [{ cols: [0, 9], rows: [0, 9] }],
+  mapDoors: [],
+  chase: false,
 };
 
 const guard = (id: string, hex: HexCoord): EnemySpawn => ({ id, name: id, patrol: [hex] });
