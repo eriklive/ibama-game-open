@@ -82,6 +82,8 @@ export class PauseMenu {
   readonly backGlyph = input('');
   /** A fase tem abertura (mostra "Rever objetivos da missão"). */
   readonly hasIntro = input(false);
+  /** Cooperativo: sem saves, sem recomeçar, sem casos de teste; "Sair" sai da sala. */
+  readonly online = input(false);
   /** Números do carregamento (Performance); lido a cada 250 ms enquanto o menu está aberto. */
   readonly statsSource = input<() => RenderStats | null>(() => null);
   /** Acessibilidade: seta piscando nas curvas do Modo Corrida (persistida aqui). */
