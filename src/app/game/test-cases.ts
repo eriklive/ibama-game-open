@@ -5,7 +5,9 @@
  */
 import { EnemyStatus, facingBetween } from './enemies';
 import type { HexCoord } from './hex';
-import type { GameState } from './engine/state';
+import { applyAction } from './engine';
+import { GameState, activeAgent } from './engine/state';
+import { KEY_PANEL_ID } from './plane';
 
 export interface TestCase {
   id: string;
@@ -56,6 +58,16 @@ export const TEST_CASES: readonly TestCase[] = [
     agents: { iara: { col: 17, row: 25 } },
     enemies: { 'vigia-pista': { hex: { col: 17, row: 23 }, status: 'alert' }, ...PILOTO_LONGE },
     start: { kind: 'chase', agent: 'iara', enemy: 'vigia-pista' },
+  },
+  {
+    id: 'abordagem-fuga',
+    name: 'Abordagem com fuga',
+    hint: 'Iara na pista, à vista do garimpeiro do portão: aborde e ele corre (o vigia do celular, colado nela, se rende). Abre o "Perseguir?" e a corrida, pelo caminho normal do turno.',
+    mapId: 'aeroporto',
+    active: 'iara',
+    agents: { iara: { col: 19, row: 22 } },
+    enemies: { 'vigia-pista': { hex: { col: 17, row: 23 }, status: 'alert' }, ...PILOTO_LONGE },
+    start: { kind: 'turn', agent: 'iara' },
   },
   {
     id: 'fuga-aeroporto-direita',
@@ -195,4 +207,21 @@ export function testCaseState(fresh: GameState, testCase: TestCase): GameState {
       return { ...e, hex: { ...m.hex }, ...(m.status ? { status: m.status } : {}), facing: facingBetween(from, m.hex) };
     }),
   };
+}
+
+/**
+ * O estado do caso pronto para a vez começar: `testCaseState`, a vez com o agente do caso e a
+ * chave do avião com a equipe, se o caso pede. A perseguição já correndo e o turno inimigo dos
+ * "dois fugindo" são de quem conduz (a tela no solo); aqui a vez começa normal. O servidor usa
+ * isto com `TEST_CASE` (só para os testes de ponta a ponta, ver `tools/e2e-coop.mjs`).
+ */
+export function testCaseStart(fresh: GameState, testCase: TestCase): GameState {
+  let state = testCaseState(fresh, testCase);
+  if (state.order.includes(testCase.active)) {
+    state = applyAction(state, { type: 'setActive', agent: testCase.active });
+  }
+  if (testCase.hasKey) {
+    state = applyAction(state, { type: 'take', agent: activeAgent(state), item: KEY_PANEL_ID });
+  }
+  return state;
 }
