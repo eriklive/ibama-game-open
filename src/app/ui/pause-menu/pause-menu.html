@@ -15,19 +15,28 @@
     @case ('root') {
       <ul class="menu-list" role="list">
         <li><button type="button" class="menu-item primary" (click)="resume.emit()" data-testid="menu-resume"><span class="menu-item-label">Continuar</span></button></li>
-        <li><button type="button" class="menu-item" (click)="open('saves')" data-testid="saves-toggle"><span class="menu-item-label">Saves</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
+        @if (!online()) {
+          <li><button type="button" class="menu-item" (click)="open('saves')" data-testid="saves-toggle"><span class="menu-item-label">Saves</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
+        }
         <li><button type="button" class="menu-item" (click)="open('settings')" data-testid="settings-toggle"><span class="menu-item-label">Configurações</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
         @if (hasIntro()) {
           <li><button type="button" class="menu-item" (click)="replayIntro.emit()" data-testid="menu-intro"><span class="menu-item-label">Rever objetivos da missão</span></button></li>
         }
         <li><button type="button" class="menu-item" (click)="open('tutorials')" data-testid="tutorials-toggle"><span class="menu-item-label">Tutoriais</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
-        <li><button type="button" class="menu-item" (click)="restart.emit()" data-testid="menu-restart"><span class="menu-item-label">Recomeçar a partida</span></button></li>
-        <li><button type="button" class="menu-item" (click)="open('debug')" data-testid="debug-toggle"><span class="menu-item-label">Debug</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
+        @if (!online()) {
+          <li><button type="button" class="menu-item" (click)="restart.emit()" data-testid="menu-restart"><span class="menu-item-label">Recomeçar a partida</span></button></li>
+          <li><button type="button" class="menu-item" (click)="open('debug')" data-testid="debug-toggle"><span class="menu-item-label">Debug</span><span class="menu-item-arrow" aria-hidden="true">›</span></button></li>
+        }
         <li>
           <button type="button" class="menu-item danger" [class.armed]="quitArmed()" (click)="confirmQuit()" data-testid="menu-quit">
             <span class="menu-item-text">
-              <span class="menu-item-label">{{ quitArmed() ? 'Toque de novo para sair' : 'Voltar ao menu principal' }}</span>
-              <span class="menu-item-hint">O automático fica guardado: dá para continuar depois</span>
+              @if (online()) {
+                <span class="menu-item-label">{{ quitArmed() ? 'Toque de novo para sair' : 'Sair da sala' }}</span>
+                <span class="menu-item-hint">A partida segue com os outros jogadores</span>
+              } @else {
+                <span class="menu-item-label">{{ quitArmed() ? 'Toque de novo para sair' : 'Voltar ao menu principal' }}</span>
+                <span class="menu-item-hint">O automático fica guardado: dá para continuar depois</span>
+              }
             </span>
           </button>
         </li>

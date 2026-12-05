@@ -95,6 +95,7 @@
       [backGlyph]="glyph('cancel')"
       [hasIntro]="hasIntro()"
       [statsSource]="renderStatsSource"
+      [online]="online"
       [(curveArrow)]="curveArrow"
       (resume)="closeMenu()"
       (restart)="closeMenu(); restart()"
@@ -105,6 +106,14 @@
       (newGame)="newGame()"
       (quit)="quitToMainMenu()"
       (loadTestCase)="loadTestCase($event)" />
+  }
+
+  <!-- cooperativo: de quem é a vez (ou quem o servidor espera) e a conexão com a sala -->
+  @if (banner(); as b) {
+    <app-turn-banner class="turn-banner" [text]="b.text" [tone]="b.tone" />
+  }
+  @if (online) {
+    <app-net-status [status]="netStatus()" [closed]="netClosed()" (home)="goHome()" />
   }
 
   <!-- avisos: no telegrama do topo, ou embaixo das fichas do menu da porta (ver `noticeSlot`) -->
@@ -150,7 +159,7 @@
           [class.on-turn]="onTurn(c)"
           [style.--tilt]="tilts[i % tilts.length] + 'deg'"
           [attr.aria-pressed]="c.id === focused().id"
-          [attr.aria-label]="c.name + (onTurn(c) ? ', na vez' : ', espera') + (inGroup(c) ? ', no grupo' : '') + (isCaptain(c) ? ', Capitão' : ', Agente') + '. Vigor ' + signed(fieldStats(c).vig) + ', intimidação ' + signed(fieldStats(c).int) + ', alcance da abordagem ' + fieldStats(c).range + (c.id === focused().id || agentsOpen() ? '. Toque para ver no tabuleiro.' : '. Toque para abrir a lista de agentes.')"
+          [attr.aria-label]="c.name + (chipPlayer(c) ? ' (' + chipPlayer(c) + ')' : '') + (onTurn(c) ? ', na vez' : ', espera') + (inGroup(c) ? ', no grupo' : '') + (isCaptain(c) ? ', Capitão' : ', Agente') + '. Vigor ' + signed(fieldStats(c).vig) + ', intimidação ' + signed(fieldStats(c).int) + ', alcance da abordagem ' + fieldStats(c).range + (c.id === focused().id || agentsOpen() ? '. Toque para ver no tabuleiro.' : '. Toque para abrir a lista de agentes.')"
           [attr.data-testid]="'chip-' + c.id"
           (click)="tapAgent(c)">
           <span class="photo-img" [style.background]="hexColor(c)">
@@ -158,6 +167,7 @@
           </span>
           <span class="photo-info">
             <span class="photo-name">{{ c.name }}</span>
+            @if (chipPlayer(c); as who) { <span class="photo-player" [attr.data-testid]="'chip-player-' + c.id">{{ who }}</span> }
             @let fs = fieldStats(c);
             <span class="photo-stats" aria-hidden="true" [class.boosted]="inGroup(c) || breakInBoost() > 0" data-testid="photo-stats">
               <span>vig {{ signed(fs.vig) }}</span>
@@ -593,10 +603,12 @@
             </span>
           </div>
           <p class="roll-hint" aria-live="polite">{{ termHint() ?? 'Você poderá andar até ' + movesLeft() + ' hexágonos neste turno. Toque numa parcela para ver de onde ela vem.' }}</p>
-          <button type="button" appMainButton class="roll-confirm" #rollConfirm (click)="confirmRoll()" data-testid="roll-confirm">
-            @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
-            Confirmar
-          </button>
+          @if (canAct()) {
+            <button type="button" appMainButton class="roll-confirm" #rollConfirm (click)="confirmRoll()" data-testid="roll-confirm">
+              @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
+              Confirmar
+            </button>
+          }
         } @else {
           <span class="roll-total rolling">Rolando…</span>
         }

@@ -44,11 +44,20 @@ export type DoorsAction =
   | {
       readonly type: 'breakIn';
       readonly door: string;
-      readonly reactions: readonly {
-        readonly enemy: string;
-        readonly outcome: BreakInRoll['outcome'];
-      }[];
+      readonly reactions: readonly BreakInReaction[];
     };
+
+/**
+ * Como um inimigo do cômodo reagiu ao arrombamento. O teste e o d20 vão junto para a cena
+ * mostrar a ficha (quem assiste também vê o dado), mas a regra só usa `outcome`.
+ */
+export interface BreakInReaction {
+  readonly enemy: string;
+  readonly outcome: BreakInRoll['outcome'];
+  readonly test?: BreakInRoll['test'];
+  readonly need?: number;
+  readonly roll?: number;
+}
 
 export const DOORS_ACTIONS: ReadonlySet<string> = new Set<DoorsAction['type']>(['door', 'breakIn']);
 
@@ -121,7 +130,13 @@ export function planBreakIn(
     act: {
       type: 'breakIn',
       door: key,
-      reactions: rolls.map((r) => ({ enemy: r.enemy.id, outcome: r.outcome })),
+      reactions: rolls.map((r) => ({
+        enemy: r.enemy.id,
+        outcome: r.outcome,
+        test: r.test,
+        need: r.need,
+        roll: r.roll,
+      })),
     },
     rolls,
   };

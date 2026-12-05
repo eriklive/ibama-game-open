@@ -15,7 +15,8 @@
  * - na partida, cada intenção passa por: a espera do motor (`intentWaitProblem`), quem joga com
  *   o agente que ela exige (`intentAgent`), fase da vez (`intentTurnProblem`) e `resolveIntent`
  *   com o `rng` da sala. As ações vão para todos numa leva com `seq` crescente;
- * - depois de cada intenção, a sala conduz os passos do motor (`drive`): a voz de prisão e o
+ * - depois de cada intenção, a sala conduz os passos do motor (`conductIntent`, em
+ *   `engine/conductor.ts`, o mesmo do jogo solo): a voz de prisão e o
  *   turno inimigo, **uma leva por passo** (`resolveEnemyStep`, `cause.kind === 'enemyTurn'`), até
  *   o motor não ter mais o que fazer. Se ele espera um jogador (`waitingFor`: o "Perseguir?", a
  *   escolha de alvo, o resultado da corrida), a sala para ali: só a intenção esperada, de quem
@@ -25,20 +26,15 @@
  */
 import {
   CHASE_INTENT_FOR,
-  GameAction,
   GameState,
   MatchWorld,
-  applyAction,
   intentAgent,
-  intentTurnProblem,
   intentWaitProblem,
   pointsProblem,
-  resolveEnemyStep,
-  resolveIntent,
   setupMatch,
-  validateAction,
   waitingAgent,
 } from '../src/app/game/engine';
+import { ConductedBatch, conductIntent } from '../src/app/game/engine/conductor';
 import { classBaseStats, classOf } from '../src/app/game/agent-class';
 import { findMap } from '../src/app/game/maps';
 import { ZERO_STATS, Stats } from '../src/app/game/stats';
@@ -51,9 +47,6 @@ import {
   PROTOCOL_VERSION,
   ServerMessage,
 } from '../src/app/game/net/protocol';
-
-/** Passos do motor seguidos, no máximo, numa condução (proteção contra laço sem fim). */
-const MAX_ENEMY_STEPS = 500;
 
 type Cause = Extract<ServerMessage, { t: 'actions' }>['cause'];
 const ENEMY_STEP: Cause = { kind: 'enemyTurn' };
@@ -288,57 +281,18 @@ export class Room {
       const answer = (Object.values(CHASE_INTENT_FOR) as string[]).includes(intent.type);
       return no(answer ? `quem responde é ${who}` : `é a vez de ${who}`, id);
     }
-    const why = intentTurnProblem(intent, m.rolled);
-    if (why) return no(why, id);
-    const res = resolveIntent(m.state, m.world, intent, this.opts.rng);
+    const res = conductIntent(m, intent, this.opts.rng);
     if ('error' in res) return no(res.error, id);
-    const out = this.commit(
-      res.actions,
-      { kind: 'intent', player: p.id, id, intent },
-      intent.type === 'roll',
+    return res.batches.flatMap((b, i) =>
+      this.send(b, i === 0 ? { kind: 'intent', player: p.id, id, intent } : ENEMY_STEP),
     );
-    return [...out, ...this.drive(res.enemyTurn)];
   }
 
-  /**
-   * Conduz os passos do motor (voz de prisão e turno inimigo), uma leva por passo, até ele não
-   * ter mais o que fazer ou esperar um jogador. `startTurn`: a intenção abriu o turno inimigo
-   * (a primeira leva é só `startEnemyTurn`).
-   */
-  private drive(startTurn: boolean): Out[] {
+  /** Transmite a todos uma leva já aplicada, com a próxima sequência. */
+  private send(b: ConductedBatch, cause: Cause): Out[] {
     const m = this.match!;
-    const out: Out[] = [];
-    let start = startTurn;
-    for (let i = 0; i < MAX_ENEMY_STEPS; i++) {
-      if (start) {
-        out.push(...this.commit([{ type: 'startEnemyTurn' }], ENEMY_STEP, false));
-        start = false;
-      }
-      const step = resolveEnemyStep(m.state, m.world, this.opts.rng);
-      if (!step || 'error' in step) break;
-      out.push(...this.commit(step.actions, ENEMY_STEP, false));
-      start = step.enemyTurn;
-    }
-    return out;
-  }
-
-  /** Aplica uma leva (conferindo cada ação de novo) e transmite a todos com a próxima sequência. */
-  private commit(
-    actions: readonly GameAction[],
-    cause: Extract<ServerMessage, { t: 'actions' }>['cause'],
-    rolled: boolean,
-  ): Out[] {
-    const m = this.match!;
-    const applied: GameAction[] = [];
-    for (const a of actions) {
-      if (validateAction(m.state, a)) break;
-      m.state = applyAction(m.state, a);
-      applied.push(a);
-    }
-    if (rolled) m.rolled = true;
-    if (applied.some((a) => a.type === 'nextAgent' || a.type === 'setActive')) m.rolled = false;
     m.seq++;
-    return this.toAll({ t: 'actions', seq: m.seq, actions: applied, cause, rolled: m.rolled });
+    return this.toAll({ t: 'actions', seq: m.seq, actions: [...b.actions], cause, rolled: b.rolled });
   }
 
   /** O motivo da espera com o nome de quem joga com o agente esperado. */

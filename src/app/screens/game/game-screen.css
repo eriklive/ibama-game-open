@@ -102,6 +102,24 @@
 }
 .telegram.alert { color: var(--red); outline: 3px solid var(--red); outline-offset: -7px; padding: 12px 16px; }
 
+/* ---------- cooperativo: de quem é a vez (o componente desenha; aqui só a posição) ---------- */
+/* embaixo do papel do turno e dos objetivos (que, aberto, passa por cima) */
+.turn-banner {
+  position: absolute;
+  top: calc(70px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 40px);
+  z-index: 3;
+}
+.photo-player {
+  display: block;
+  font-size: 11px; line-height: 1.1;
+  color: var(--muted-paper);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 90px;
+}
+.intro .turn-banner, .focus-mode .turn-banner { visibility: hidden; }
+
 /* ---------- coluna da esquerda: agentes (o selecionado no topo) e ferramentas ---------- */
 .left {
   position: absolute;

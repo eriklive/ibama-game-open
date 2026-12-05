@@ -55,6 +55,9 @@ export class NetService {
 
   private readonly actionHandlers = new Set<(m: NetEvents['actions'], before: GameState) => void>();
   private readonly snapshotHandlers = new Set<(m: NetEvents['snapshot']) => void>();
+  private readonly rejectedHandlers = new Set<(m: NetEvents['rejected']) => void>();
+  /** Por que a sala fechou (`closed`), até a próxima sala. */
+  readonly closedReason = signal<Extract<ServerMessage, { t: 'closed' }>['reason'] | null>(null);
 
   /** Troca o servidor (modo online). Vazio volta para a mesma origem da página. */
   configure(url: string | null): void {
@@ -147,6 +150,12 @@ export class NetService {
     return () => this.snapshotHandlers.delete(fn);
   }
 
+  /** Uma mensagem (ou intenção) recusada pelo servidor. */
+  onRejected(fn: (m: NetEvents['rejected']) => void): () => void {
+    this.rejectedHandlers.add(fn);
+    return () => this.rejectedHandlers.delete(fn);
+  }
+
   private reset(): void {
     this.lobby.set(null);
     this.state.set(null);
@@ -184,12 +193,19 @@ export class NetService {
       this.rolled.set(m.rolled);
       for (const fn of this.actionHandlers) fn(m, before);
     });
-    c.on('rejected', (m) => this.lastRejected.set(m));
+    c.on('rejected', (m) => {
+      this.lastRejected.set(m);
+      for (const fn of this.rejectedHandlers) fn(m);
+    });
+    c.on('welcome', () => this.closedReason.set(null));
     c.on('error', (m) => {
       this.lastError.set(m);
       this.reset();
     });
-    c.on('closed', () => this.reset());
+    c.on('closed', (m) => {
+      this.closedReason.set(m.reason);
+      this.reset();
+    });
     c.on('latency', (ms) => this.latency.set(ms));
     this.client = c;
     return c;
