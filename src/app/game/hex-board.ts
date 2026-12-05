@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { COVER_HEIGHT, GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, playArea, structureView } from './maps';
+import { NPC_TARGET } from './tap-targets';
 import { HEX_STEP, HexArea, HexCoord, hexDistance, hexKey, hexNeighbors, hexToWorld, reachableHexes, sameHex, worldToHex } from './hex';
 import { APPROACH_FX, waveArrival, waveBump, waveDuration } from './approach-fx';
 import { CharacterRig, ClipName, LegPose, METER, ModelDef, Pose, restLeg, restPose } from './character-model';
@@ -323,7 +324,7 @@ const yawTurn = (v: THREE.Vector3, a: number): THREE.Vector3 =>
   new THREE.Vector3(v.x * Math.cos(a) + v.z * Math.sin(a), 0, -v.x * Math.sin(a) + v.z * Math.cos(a));
 
 /** Prefixo do id de alvo dos NPCs rendidos tocáveis (`npc:<id do inimigo>`, ver `setNpcTargets`). */
-export const NPC_TARGET = 'npc:';
+export { NPC_TARGET };
 
 /** Diferença angular em (-π, π]. */
 const angleDelta = (from: number, to: number): number =>
