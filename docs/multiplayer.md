@@ -148,7 +148,9 @@ resolvidas, que aplica com `applyAction` e anima.
 | `src/app/game/engine/setup.ts` | `setupMatch`, `buildWorld`, `initialMatchState`, `MatchWorld`, `pointsProblem` |
 | `src/app/game/net/protocol.ts` | mensagens (tipos), `PROTOCOL_VERSION`, validação (`parseClientMessage`, `parseServerMessage`) |
 | `src/app/game/net/net-client.ts` | `NetClient`: cliente puro (socket, armazenamento e relógio injetados) |
-| `src/app/game/net/net.service.ts` | `NetService`: casca Angular com signals (ainda não usada por nenhuma tela) |
+| `src/app/game/net/net.service.ts` | `NetService`: casca Angular com signals (usada pela sala de espera) |
+| `src/app/game/coop-room.ts` | o que a sala de espera mostra (`roomModel`), para onde ir (`coopTarget`), textos de erro |
+| `src/app/ui/coop-entry`, `ui/room-panel`, `ui/loadout-sheet` | "Jogar junto", cabeçalho da sala, ficha da sala |
 | `src/app/game/net/server-url.ts` | `serverUrl`: a URL do WebSocket (mesma origem, ou a configurada) |
 | `server/room.ts` | `Room`: sala de espera e partida, pura (mensagem entra, `Out[]` sai) |
 | `server/hub.ts` | `Hub`: as salas, o código, a validação do que chega, a expiração |
@@ -362,12 +364,59 @@ ele, configure o servidor no cliente (`NetService.configure('wss://<servidor>/ws
 origem do Pages no servidor (`ALLOWED_ORIGINS=https://<usuario>.github.io`). As salas ficam na
 memória: um servidor só (sem réplicas), e reiniciar fecha as salas.
 
+### Sala de espera (ligada)
+
+O fluxo do cooperativo, de ponta a ponta até a partida começar:
+
+1. **Tela inicial** (`screens/start`): o botão **Jogar junto** (△ no controle) abre
+   `ui/coop-entry`: o nome do jogador (lembrado em `localStorage['ibama.jogador']`), **Criar sala**
+   (com a fase marcada na tela), **Entrar numa sala** (código de 4 letras, conferido por
+   `parseRoomCode`, que usa `normalizeRoomCode`) e, se há sessão guardada, **Voltar para a sala**.
+   Conectando, o painel diz "Conectando…" / "O servidor não responde" e deixa desistir
+   (`NetService.close()`, que guarda o token). Os erros (`lastError`, `lastClosed`, recusas antes de
+   entrar) aparecem em linguagem de gente (`fatalErrorText`, `closedText`, `rejectedText`).
+   Embaixo, discreto, o **Servidor** (vazio = este mesmo endereço) chama `NetService.configure`.
+   Se `GET /saude` na origem da página não responde como o servidor do jogo (GitHub Pages,
+   `ng serve`) e nada está configurado, o painel explica o que fazer (rodar o servidor e abrir o
+   endereço dele, ou escrever o endereço de um servidor publicado).
+2. Chegou o `lobby`: vai para **`#/lobby/<mapa>?sala=<código>`**. Quem cria a sala marca o
+   Capitão padrão do solo (Helena) logo ao entrar (o servidor começa sem Capitão).
+3. **Sala de espera** (`screens/lobby` com `?sala=`): a fila 3D do lobby vira a sala.
+   `ui/room-panel` mostra o código bem grande, **Copiar convite** (o endereço
+   `<origem>/#/?sala=<código>`; sem área de transferência, como em `http://192.168…`, mostra o
+   endereço para copiar à mão), os jogadores (dono, você, quem caiu, vagas), o mapa (só para o dono
+   e só se houver mais de uma fase disponível; hoje não aparece) e **Sair da sala** (dois toques;
+   `leave` e volta à tela inicial). Cada plaquinha diz quem pegou o agente ("você", o nome,
+   "livre", "(caiu)"); o menu do agente tem **Pegar/Soltar**, **Ficha** (`ui/loadout-sheet`:
+   editável só para quem joga com ele, ou seja o `controller`; para os outros, só leitura e
+   atualiza ao vivo) e, para o dono, **Tornar Capitão**. O dono vê **Começar missão** e a nota de
+   quem fica com ele ("Iara fica com você."); os outros veem "Esperando <dono> começar".
+   Recusas do servidor aparecem por alguns segundos no painel.
+4. **Recarregar** a sala: o lobby vê `?sala=` sem conexão e chama `resume()` se a sessão guardada é
+   da mesma sala; senão (convite colado direto na sala), manda para `#/?sala=<código>`, que abre o
+   "Jogar junto" com o código preenchido. Erro ao voltar (sala fechou, outra aba entrou) leva à tela
+   inicial, que abre o painel com a explicação.
+
+O que a sala mostra sai de uma função pura, `roomModel(lobby, playerId)` (`game/coop-room.ts`, com
+spec), e `coopTarget(lobby, temEstado)` diz para onde ir. O guarda `resumeSave` da rota `''` não
+desvia para o save automático quando há `?sala=` (convite).
+
+**Contrato com a tela do jogo online:** ao chegar o `snapshot` (a partida começou, ou o jogador
+voltou no meio dela), a sala (ou a tela inicial, no "Voltar para a sala") navega para
+**`#/jogo/<mapa>?sala=<código>`**. O query param `sala` presente quer dizer modo online: a tela do
+jogo lê tudo do `NetService` (`state`, `rolled`, `lobby`, `myAgents`, `onActions`, `onSnapshot`),
+que já está conectado e com o `snapshot` aplicado quando ela abre. Se ela abrir sem conexão
+(recarregou a página na partida), cabe a ela chamar `NetService.resume()` quando
+`storedSession()?.code` é o `sala` (o servidor manda `welcome`, `lobby` e `snapshot`), ou voltar
+para `#/?sala=<código>`. Sair da partida online é `NetService.leave()` e `#/`. A sala de espera não
+mexe em `screens/game/`: hoje a rota com `?sala=` ainda abre a partida solo.
+
+Acréscimos no `NetService` para a sala: `lastClosed` (o `closed` que chegou, para explicar) e
+`close()` (desconecta sem sair da sala, para "Desistir" de uma conexão que não responde).
+
 ### O que falta ligar
 
-1. **Sala de espera** (tela nova, ou a ficha de escalação virando sala): criar/entrar com código,
-   nome, pegar/soltar agente, ficha do próprio agente (`setLoadout`), Capitão e mapa (dono),
-   começar. Lê `NetService.lobby`/`isHost`/`myAgents`; ao chegar o `snapshot`, navega para a tela
-   do jogo no modo online. Mostrar quem caiu (`players[].connected`) e o `lastError`.
+1. ~~**Sala de espera**~~ (ver acima).
 2. **Tela do jogo online:** com `NetService.state` como fonte, em vez de `dispatch` local cada gesto
    vira `sendIntent` (a tabela acima diz qual), e a animação sai das levas (`onActions`): a tela
    precisa saber animar a partir da **ação** (caminhos do `move`, `roll.dice`, `door.roll`, rolagens
@@ -378,8 +427,13 @@ memória: um servidor só (sem réplicas), e reiniciar fecha as salas.
 4. **Turno inimigo e perseguição no servidor:** quando o motor tiver o laço do turno inimigo e a
    perseguição (passo 10), trocar `provisionalEnemyTurn` e implementar o `ChaseIntent` (ver o
    ponto de extensão acima). Até lá, no multiplayer ninguém persegue: quem corre foge.
-5. **Configurar o servidor online** em algum lugar da interface (menu), chamando
-   `NetService.configure`.
+5. ~~**Configurar o servidor online**~~: o campo "Servidor" do "Jogar junto" (ver **Sala de
+   espera**). Falta só um jeito de o servidor publicado ser o padrão do build do GitHub Pages
+   (hoje cada jogador escreve o endereço uma vez; fica guardado).
+6. **Sala de espera, depois:** o protocolo não diz quem é o dono de cada agente com nome no
+   `rejected` (o texto vem pronto do servidor, só troco o id pelo nome) nem tem "expulsar"
+   jogador ou "pronto" de cada um; a ficha da sala não mostra habilidades/perícias da classe
+   (a ficha solo mostra). O código do convite abre a tela inicial; um QR code ajudaria no celular.
 
 ## Ideias para o cooperativo
 
