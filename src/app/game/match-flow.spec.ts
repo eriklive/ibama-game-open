@@ -178,6 +178,29 @@ describe('MatchFlow: esperas do motor', () => {
     expect(s.log).toContain('runChase');
   });
 
+  it('quem assiste recebe a leva da porta e da rolagem com os mesmos dados de quem agiu', async () => {
+    const start = initialMatchState(map);
+    let emit: (b: Batch) => void = () => undefined;
+    const net: MatchDriver = { ...driver(false), onBatch: (fn) => ((emit = fn), () => undefined) };
+    const seen: string[] = [];
+    const s = fakeStage(start, {
+      canAct: () => false,
+      showRoll: (a) => void seen.push(`roll:${a.type === 'roll' ? a.dice.join('+') : ''}`),
+      door: async (b, mine) => {
+        const d = b.actions.find((a) => a.type === 'door');
+        seen.push(`door:${mine}:${d?.type === 'door' ? d.roll : ''}`);
+      },
+    });
+    new MatchFlow(net, s.stage);
+    const cause = (intent: GameIntent) => ({ kind: 'intent' as const, intent, mine: false, id: null });
+    const roll = { type: 'roll', agent: 'helena', dice: [4, 2] } as unknown as GameAction;
+    emit({ actions: [roll], before: start, cause: cause({ type: 'roll' }), rolled: true });
+    const door = { type: 'door', agent: 'helena', door: 0, action: 'pick', roll: 17 } as unknown as GameAction;
+    emit({ actions: [door], before: start, cause: cause({ type: 'door', door: 0, action: 'pick' } as unknown as GameIntent), rolled: true });
+    await settle();
+    expect(seen).toEqual(['roll:4+2', 'door:false:17']);
+  });
+
   it('o título do carimbo depende de onde veio a perseguição', () => {
     const st = chaseState('oferta', 'helena');
     expect(offerKicker(st)).toBe('Ele vai correr');
