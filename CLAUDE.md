@@ -8,6 +8,10 @@ Textos, nomes e comentários em português.
 | Pasta | O que vai lá |
 |---|---|
 | `src/app/game/engine/` | **Regra pura** da partida: `GameState`, ações (`GameAction`), `validateAction`/`applyAction` e os `plan*`. Sem Angular, sem three.js, sem DOM. Tudo com spec. |
+| `engine/intent.ts`, `engine/conductor.ts` | O gesto do jogador como **intenção** (`GameIntent`, sem dado) e `resolveIntent`; o condutor resolve, aplica e segue os passos do motor em levas. Usado pelo solo e pelo servidor. |
+| `src/app/game/match-driver.ts`, `match-flow.ts` | Quem conduz (`LocalDriver` no solo, `NetDriver` no cooperativo), a fila de levas e o roteiro de cada leva (`MatchFlow`; a tela implementa as animações em `MatchStage`). |
+| `src/app/game/net/` | Cooperativo no cliente: protocolo, `NetClient`, `NetService`, `OnlineMatch` (o lado de rede da tela do jogo). |
+| `server/` | Servidor Node + WebSocket do cooperativo: salas (`room.ts`, pura), `hub.ts`, HTTP/estático. Roda sem DOM (`tsc -p server/tsconfig.json`). |
 | `src/app/game/*.ts` | Regras e dados de cada sistema (perseguição, portas, cabine, interrogatório…) e a parte 3D (`hex-board.ts`, `*-view.ts`, `*-layer.ts`). |
 | `src/app/ui/<nome>/` | **Componentes de interface** da partida: um por pasta (`.ts` + `.html` + `.css`). |
 | `src/app/ui/hud/hud-base.css` | Base visual compartilhada da HUD (botões, `.paper`, `.stencil`, `.pad-glyph`, `.objective`, `.sr-only`, `fade-in`, `slap`). |
@@ -15,7 +19,7 @@ Textos, nomes e comentários em português.
 
 ## Regra principal: feature nova não entra inteira no `GameScreen`
 
-`screens/game/game-screen.ts` já tem quase 5 mil linhas e é o gargalo do projeto. Ao criar ou mexer
+`screens/game/game-screen.ts` passa de 4,7 mil linhas e é o gargalo do projeto. Ao criar ou mexer
 numa feature, separe as partes:
 
 1. **Regra** (o que pode, o que acontece, quanto custa): em `game/engine/` como ação + `plan*`,
@@ -41,6 +45,10 @@ numa feature, separe as partes:
      `document.querySelector` (classes de CSS mudam e o seletor quebra em silêncio).
 3. **Orquestração** (sequência de animação, câmera, som, `dispatch`): o que sobra na tela, o
    mais fino possível.
+
+**Gesto novo = intenção nova no motor.** A tela manda `act({ type: ... })` e anima a partir da
+**ação** que volta na leva (os dados, o caminho, os d20 já vêm nela); nunca `plan*` + `dispatch`
+direto na tela. Assim o mesmo gesto funciona no solo e no cooperativo (ver `docs/multiplayer.md`).
 
 **Entrada (teclado e controle):** os controles só emitem. O `InputService`
 (`game/input.service.ts`) lê teclado e controle, traduz para o mesmo comando (`game/input.ts`) e
@@ -74,4 +82,6 @@ lado da regra: `doorMenuOptions` em `game/door.ts` monta as fichas da porta como
 
 - `npm run build` sem erros e `npm test` passando.
 - Mudou interface: abra o jogo (`npm start`, rotas com `#/jogo/<mapa>`) e confira no navegador.
+- Mexeu no cooperativo (sala, rede, tela online): `npm run e2e:coop` (ponta a ponta em 2 e 3
+  navegadores, lento, fora do `npm test`).
 - Mantenha os `data-testid` existentes ao mover marcação para um componente.

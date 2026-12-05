@@ -31,6 +31,7 @@ describe('turnBanner', () => {
 
   it('na vez do agente de outro: de quem é a vez', () => {
     expect(turnBanner(state(), lobby(), 'p2')).toEqual({ text: 'Vez de Helena (Ana)', tone: 'turn' });
+    expect(turnBanner(state(), lobby(), 'p2', 'dentro do avião')).toEqual({ text: 'Vez de Helena (Ana): dentro do avião', tone: 'turn' });
   });
 
   it('o servidor espera outro jogador: esperando', () => {

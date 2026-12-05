@@ -38,6 +38,40 @@ export const STAT_RULES = {
   points: 1,
 } as const;
 
+/** Textos de cada atributo na ficha. */
+export const STAT_TEXT: Readonly<
+  Record<StatKey, { name: string; aria: string; on: string; off: string; field: string }>
+> = {
+  vigor: {
+    name: 'Vigor',
+    aria: 'vigor',
+    on: 'de movimento',
+    off: 'Movimento sem modificador',
+    field: 'Movimento',
+  },
+  intimidacao: {
+    name: 'Intimidação',
+    aria: 'intimidação',
+    on: 'de alcance na abordagem',
+    off: 'Abordagem sem modificador',
+    field: 'Abordagem',
+  },
+  iniciativa: {
+    name: 'Iniciativa',
+    aria: 'iniciativa',
+    on: 'para arrancar',
+    off: 'Arrancada sem modificador',
+    field: 'Arrancada',
+  },
+  agilidade: {
+    name: 'Agilidade',
+    aria: 'agilidade',
+    on: 'no pulo',
+    off: 'Pulo sem modificador',
+    field: 'Pulo',
+  },
+};
+
 export const ZERO_STATS: Stats = { vigor: 0, intimidacao: 0, iniciativa: 0, agilidade: 0 };
 
 const clampStat = (v: number): number => Math.min(STAT_RULES.max, Math.max(STAT_RULES.min, v));
@@ -103,12 +137,23 @@ export const GROUP_STAT_BONUS: Stats = {
  * Um atributo em campo, separado por fonte. `led`: o grupo tem o Capitão (Liderança); só vale
  * agrupado.
  */
-export function statBreakdown(loadout: Loadout, key: StatKey, grouped: boolean, led = false): StatBreakdown {
+export function statBreakdown(
+  loadout: Loadout,
+  key: StatKey,
+  grouped: boolean,
+  led = false,
+): StatBreakdown {
   const attribute = loadout.attributes[key];
   const equipment = loadout.equipment?.[key] ?? 0;
   const group = grouped ? GROUP_STAT_BONUS[key] : 0;
   const leader = leadershipBonus(key, grouped && led);
-  return { attribute, equipment, group, leader, total: clampStat(attribute + equipment) + group + leader };
+  return {
+    attribute,
+    equipment,
+    group,
+    leader,
+    total: clampStat(attribute + equipment) + group + leader,
+  };
 }
 
 /** Atributos da ficha a partir da base do agente e dos pontos distribuídos. */
@@ -117,7 +162,12 @@ export function sheetStats(spent: Stats, base: Stats = ZERO_STATS): Stats {
 }
 
 /** Movimento do turno: soma dos dados + vigor (+ grupo, + Liderança). Nunca fica negativo. */
-export function turnMovement(diceTotal: number, loadout: Loadout, grouped: boolean, led = false): number {
+export function turnMovement(
+  diceTotal: number,
+  loadout: Loadout,
+  grouped: boolean,
+  led = false,
+): number {
   return Math.max(0, diceTotal + statBreakdown(loadout, 'vigor', grouped, led).total);
 }
 

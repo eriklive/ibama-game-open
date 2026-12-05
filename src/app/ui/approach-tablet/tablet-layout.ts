@@ -304,3 +304,33 @@ export function layoutTablet(
     };
   });
 }
+
+/**
+ * As anotações da prévia (antes de abordar): quem se renderia, quem rolaria o teste de fuga (com a
+ * chance) e quem correria; os alvos da missão ganham o "alvo!". `at` diz onde cada um está na tela.
+ */
+export function previewMarks(
+  plan: {
+    readonly surrender: readonly { id: string; name: string }[];
+    readonly roll: readonly { enemy: { id: string; name: string }; chance: number }[];
+    readonly flee: readonly { id: string; name: string }[];
+  },
+  targets: ReadonlySet<string>,
+  at: (id: string) => Pt | null,
+): TabletMarkIn[] {
+  const alvo = (id: string) => (targets.has(id) ? ' · alvo!' : '');
+  return [
+    ...plan.surrender.map((e) => ({ id: e.id, name: e.name, result: 'surrender' as const, note: 'se rende', roll: null, at: at(e.id) })),
+    ...plan.roll.map((c) => ({
+      id: c.enemy.id,
+      name: c.enemy.name,
+      result: 'roll' as const,
+      note: 'rola d20',
+      roll: `${Math.round(c.chance * 100)}% de escapar${alvo(c.enemy.id)}`,
+      at: at(c.enemy.id),
+    })),
+    ...plan.flee.map((e) => ({
+      id: e.id, name: e.name, result: 'flee' as const, note: 'vai correr', roll: alvo(e.id).slice(3) || null, at: at(e.id),
+    })),
+  ];
+}

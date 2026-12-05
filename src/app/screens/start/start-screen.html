@@ -49,7 +49,45 @@
   <footer class="actions">
     <button type="button" class="btn btn-primary start-btn" [disabled]="!selectedId()" (click)="start()">
       Iniciar
-      @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ confirmGlyph() }}</span> }
+      @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
+    </button>
+    <button
+      type="button"
+      class="btn btn-ghost coop-btn"
+      data-testid="start-junto"
+      aria-haspopup="dialog"
+      [disabled]="!selectedId()"
+      (click)="openCoop()"
+    >
+      Jogar junto
+      <span class="coop-sub">
+        @if (stored(); as s) {
+          você estava na sala {{ s.code }}
+        } @else {
+          até 3 jogadores
+        }
+      </span>
+      @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('endTurn') }}</span> }
     </button>
   </footer>
 </main>
+
+@if (coopOpen()) {
+  <app-coop-entry
+    class="coop"
+    [name]="playerName() || stored()?.name || ''"
+    [code]="inviteCode"
+    [stored]="stored()"
+    [status]="coopStatus()"
+    [error]="coopError()"
+    [server]="serverSetting()"
+    [serverNotice]="serverNotice()"
+    [backGlyph]="glyph('cancel')"
+    (create)="createRoom($event)"
+    (join)="joinRoom($event)"
+    (resume)="resumeRoom()"
+    (cancel)="cancelConnect()"
+    (serverChange)="setServer($event)"
+    (closed)="closeCoop()"
+  />
+}

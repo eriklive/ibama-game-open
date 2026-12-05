@@ -31,6 +31,21 @@ hexágonos azuis, em perspectiva, com três personagens que se revezam.
 8. Helena, Davi e Iara são personagens 3D animados (ficam parados respirando e correm pelo
    caminho), de pé sobre um disco com a cor de cada um.
 
+## Jogar junto (cooperativo, até 3 jogadores)
+
+Cada jogador, no próprio aparelho, controla um ou mais agentes contra os inimigos da IA.
+
+1. Num computador, rode o servidor: `npm install && npm run build && npm run server:start`. O
+   console mostra os endereços (`http://192.168.x.x:8080` na rede local).
+2. Todos abrem esse endereço (mesma rede Wi-Fi), escolhem a fase e tocam em **Jogar junto**.
+3. Um toca em **Criar sala** e passa o código de 4 letras; os outros digitam o código e **Entrar**.
+4. Na sala de espera, cada um toca num agente e em **Pegar**; o dono da sala toca em **Começar
+   missão** (os agentes sem dono ficam com ele).
+5. Na partida, cada um joga a vez dos seus agentes; os outros assistem (o aviso de cima diz de
+   quem é a vez). Quem cai volta sozinho; enquanto isso, os agentes dele passam para outro.
+
+Publicar online, como testar e o que falta: [`docs/multiplayer.md`](docs/multiplayer.md).
+
 ## Lobby
 
 O lobby (`src/app/screens/lobby`, palco em `src/app/game/lobby-viewer.ts`) mostra Helena, Davi e
@@ -803,8 +818,11 @@ O antigo elenco (Ana, Bruno, Clara e Kauã) saiu do jogo; as bases dele continua
 - Mapas, personagens e regras em `src/app/game/maps.ts` (`CHARACTERS`, `MOVE_DICE`)
 - Dados em `src/app/game/dice.ts`; alcance com obstáculos em `hex.ts` (`reachableHexes`, `pathTo`)
 - Inimigos (visão, patrulha, fuga) em `src/app/game/enemies.ts`, como funções puras testadas
-- Motor da partida em `src/app/game/engine/` (estado serializável mudado só por ações: turno,
-  posições, inimigos): base do multiplayer cooperativo, planejado em `docs/multiplayer.md`
+- Motor da partida em `src/app/game/engine/` (estado serializável mudado só por ações). Cada gesto
+  vira uma **intenção** (`engine/intent.ts`), que o condutor (`engine/conductor.ts`) resolve em
+  levas de ações; a tela só anima as levas (`game/match-flow.ts`). No solo, o condutor roda no
+  navegador; no cooperativo, no servidor (`server/`, Node + WebSocket), com o cliente em
+  `src/app/game/net/`. Ver `docs/multiplayer.md`
 - Personagens 3D em `src/app/game/character-model.ts` (GLB + animações); modelos em `public/assets/`
   (licenças em `public/assets/LICENSES.md`, build em `tools/assets/`). Proposta completa em
   `docs/esqueletos-e-movimentacao.md`
@@ -815,6 +833,9 @@ O antigo elenco (Ana, Bruno, Clara e Kauã) saiu do jogo; as bases dele continua
 npm install
 npm start        # http://localhost:4200
 npm run build    # saída em dist/ibama-game/browser (pode ser servida estaticamente)
+npm test         # specs do servidor e do jogo (Vitest)
+npm run server:start   # o servidor do cooperativo (serve o build e o WebSocket)
+npm run e2e:coop       # ponta a ponta do cooperativo em 2 e 3 navegadores (lento; fora do npm test)
 ```
 
 O roteamento usa hash (`#/jogo/...`), então o build funciona em qualquer

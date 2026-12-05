@@ -43,14 +43,15 @@ export function turnBanner(
   state: GameState,
   lobby: LobbyView | null,
   me: string | null,
+  doing: string | null = null,
 ): TurnBanner | null {
   if (state.over || !lobby) return null;
   const pending = pendingAnswer(state, lobby);
   if (pending) {
     if (pending.player === me) return null;
     const who = playerName(lobby, pending.player);
-    const chase =
-      pending.wait === 'corrida' ? ` (${agentName(pending.agent)} persegue o suspeito)` : '';
+    const suspect = (state.chase && state.enemies.find((e) => e.id === state.chase!.enemy)?.name) || 'o suspeito';
+    const chase = pending.wait === 'corrida' ? ` (${agentName(pending.agent)} persegue ${suspect})` : '';
     return { text: `Esperando ${who} ${WAIT_TEXT[pending.wait]}${chase}`, tone: 'wait' };
   }
   if (state.enemyTurn || state.arrest || state.chase) return null;
@@ -58,7 +59,8 @@ export function turnBanner(
   if (!isAgent(active)) return null;
   const controller = lobby.agents[active].controller;
   if (controller === me) return null;
-  return { text: `Vez de ${agentName(active)} (${playerName(lobby, controller)})`, tone: 'turn' };
+  const what = doing ? `: ${doing}` : '';
+  return { text: `Vez de ${agentName(active)} (${playerName(lobby, controller)})${what}`, tone: 'turn' };
 }
 
 /**

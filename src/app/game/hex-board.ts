@@ -2405,6 +2405,12 @@ export class HexBoard {
     return { x: ((p.x + 1) / 2) * this.canvas.clientWidth, y: ((1 - p.y) / 2) * this.canvas.clientHeight };
   }
 
+  /** Centro de um hexágono (no chão) na tela, em px do canvas; `null` atrás da câmera. */
+  hexOnScreen(hex: HexCoord): { x: number; y: number } | null {
+    const c = hexToWorld(hex, HEX_SIZE);
+    return this.worldOnScreen(c.x, BASE_TOP, c.z);
+  }
+
   /**
    * Meio do corpo de uma peça (suspeito ou agente) na tela, em px do canvas, sem prender à borda
    * (o tablet do auto de abordagem rabisca por cima dele); `null` se não há peça ou está atrás da câmera.

@@ -1,0 +1,80 @@
+<section class="panel" aria-label="Sala de espera">
+  <div class="code-row">
+    <div class="code-box">
+      <span class="code-label" id="room-code-label">Código da sala</span>
+      <span
+        class="code"
+        data-testid="sala-codigo"
+        role="text"
+        [attr.aria-label]="'Código da sala: ' + spelled()"
+        >{{ room().code }}</span
+      >
+    </div>
+    <button type="button" class="copy" data-testid="sala-copiar" (click)="copy()">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="8" y="8" width="12" height="12" rx="2" />
+        <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+      </svg>
+      <span>{{ copied() === 'ok' ? 'Copiado!' : 'Copiar convite' }}</span>
+      @if (copyGlyph()) {
+        <span class="pad-glyph" aria-hidden="true">{{ copyGlyph() }}</span>
+      }
+    </button>
+  </div>
+  @if (copied() === 'manual') {
+    <label class="manual">
+      <span>Não deu para copiar sozinho. Copie o endereço:</span>
+      <input type="text" readonly [value]="invite()" (focus)="$any($event.target).select()" />
+    </label>
+  }
+  <p class="sr-only" aria-live="polite">{{ copied() === 'ok' ? 'Convite copiado' : '' }}</p>
+
+  @if (reconnecting()) {
+    <p class="banner" role="status" data-testid="sala-reconectando">
+      <span class="dot" aria-hidden="true"></span> Conexão caiu. Voltando…
+    </p>
+  }
+
+  <ul class="players" data-testid="sala-jogadores" aria-label="Jogadores na sala">
+    @for (p of room().players; track p.id) {
+      <li class="player" [class.away]="!p.connected" [class.me]="p.me" [attr.data-testid]="'sala-jogador-' + p.id">
+        <span class="status-dot" [class.off]="!p.connected" aria-hidden="true"></span>
+        <span class="pname">{{ p.name }}@if (p.me) {<span class="you"> (você)</span>}</span>
+        @if (p.host) {
+          <span class="badge host" title="Dono da sala">dono</span>
+        }
+        @if (!p.connected) {
+          <span class="badge off">caiu</span>
+        }
+        <span class="sr-only">{{ p.agents.length ? 'com ' + p.agents.join(', ') : 'sem agente' }}</span>
+      </li>
+    }
+    @if (room().seatsLeft > 0) {
+      <li class="player seat" aria-label="Vaga livre">
+        {{ room().seatsLeft === 1 ? '+1 vaga' : '+' + room().seatsLeft + ' vagas' }}
+      </li>
+    }
+  </ul>
+
+  @if (room().isHost && maps().length > 1) {
+    <label class="map">
+      <span>Mapa</span>
+      <select data-testid="sala-mapa" [value]="room().mapId" (change)="pickMap($any($event.target).value)">
+        @for (m of maps(); track m.id) {
+          <option [value]="m.id" [selected]="m.id === room().mapId">{{ m.title }}</option>
+        }
+      </select>
+    </label>
+  }
+
+  @if (notice(); as n) {
+    <p class="notice" role="alert" data-testid="sala-aviso">{{ n }}</p>
+  }
+
+  <button type="button" class="leave" [class.armed]="armed()" data-testid="sala-sair" (click)="tapLeave()">
+    {{ armed() ? 'Toque de novo para sair' : 'Sair da sala' }}
+    @if (leaveGlyph()) {
+      <span class="pad-glyph" aria-hidden="true">{{ leaveGlyph() }}</span>
+    }
+  </button>
+</section>

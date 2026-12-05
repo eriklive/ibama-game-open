@@ -34,8 +34,9 @@
 .board.runner { visibility: hidden; pointer-events: none; }
 .board.runner.on { visibility: visible; pointer-events: auto; }
 .game.intro > .board.runner { visibility: hidden; }
-/* abertura da missão: só o tabuleiro e a camada da abertura; a papelada volta no fim do pan */
-.game.intro > :not(.board):not(app-mission-intro) { visibility: hidden; }
+/* abertura da missão: só o tabuleiro e a camada da abertura; a papelada volta no fim do pan
+   (a conexão com a sala fica: "Fim da sala" e "Reconectando…" aparecem por cima da abertura) */
+.game.intro > :not(.board):not(app-mission-intro):not(app-net-status) { visibility: hidden; }
 
 
 /* ---------- topo: voltar e menu soltos + bilhete de objetivos ---------- */

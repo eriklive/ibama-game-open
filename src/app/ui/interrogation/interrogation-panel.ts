@@ -49,6 +49,11 @@ export class InterrogationPanel {
   readonly cancelGlyph = input('');
   /** Movimento que a primeira pergunta gasta. */
   readonly moveCost = input(0);
+  /**
+   * Só leitura (cooperativo: quem assiste a conversa de outro jogador): os balões com a pergunta
+   * e a resposta aparecem igual, mas os cartões não respondem e não há **Encerrar**.
+   */
+  readonly readOnly = input(false);
 
   readonly ask = output<string>();
   readonly end = output<void>();
