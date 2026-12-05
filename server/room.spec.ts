@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { GameState, applyAction, buildWorld, movePath, moveReach } from '../src/app/game/engine';
+import {
+  GameState,
+  applyAction,
+  buildWorld,
+  findEnemy,
+  movePath,
+  moveReach,
+  waitingAgent,
+  waitingFor,
+} from '../src/app/game/engine';
 import { findMap } from '../src/app/game/maps';
 import {
   ClientMessage,
@@ -9,7 +18,8 @@ import {
   encode,
 } from '../src/app/game/net/protocol';
 import { Hub } from './hub';
-import { ConnId, Out } from './room';
+import { ConnId, Out, RoomOptions } from './room';
+import { SUSPECT, chaseSetup, maxRng } from './testing';
 
 /** Sorteio previsível (mulberry32). */
 function seeded(seed: number): () => number {
@@ -24,11 +34,19 @@ function seeded(seed: number): () => number {
 }
 
 /** Um hub de teste e o que cada conexão recebeu. */
-function setup(opts: { maxRooms?: number; idleMs?: number } = {}) {
+function setup(
+  opts: {
+    maxRooms?: number;
+    idleMs?: number;
+    rng?: () => number;
+    setupMatch?: RoomOptions['setupMatch'];
+  } = {},
+) {
   let ids = 0;
   let tokens = 0;
   const hub = new Hub({
-    rng: seeded(7),
+    rng: opts.rng ?? seeded(7),
+    setupMatch: opts.setupMatch,
     codeRng: seeded(1),
     makeId: () => `p${++ids}`,
     makeToken: () => `token-${++tokens}`,
@@ -66,8 +84,8 @@ const join = (code: string, name: string, token?: string) => ({
 });
 
 /** Sala com Ana (dona, conexão 1, Helena), Bia (2, Davi) e Caio (3, Iara), já jogando. */
-function playing() {
-  const t = setup();
+function playing(opts: Parameters<typeof setup>[0] = {}) {
+  const t = setup(opts);
   t.send(1, create);
   const code = t.last(1, 'welcome')!.code;
   t.send(2, join(code, 'Bia'));
@@ -339,5 +357,143 @@ describe('Hub e Room: partida', () => {
     t.deliver(t.hub.tick(1200));
     expect(t.hub.room(t.code)).toBeUndefined();
     expect(t.hub.roomCount).toBe(0);
+  });
+});
+
+describe('Room: perseguição e turno inimigo (o motor conduz, a sala espera o jogador)', () => {
+  /** As levas que a conexão recebeu desde `from` (tipos de ação de cada uma) e a causa. */
+  const levas = (t: ReturnType<typeof playing>, conn: ConnId, from = 0) =>
+    t
+      .all(conn)
+      .filter((m): m is Extract<ServerMessage, { t: 'actions' }> => m.t === 'actions')
+      .filter((m) => m.seq > from)
+      .map((m) => ({ kind: m.cause.kind, types: m.actions.map((a) => a.type) }));
+  const seqOf = (t: ReturnType<typeof playing>) => t.last(2, 'actions')?.seq ?? 0;
+
+  it('voz de prisão: a sala para no "Perseguir?", aceita só quem joga com o agente e retoma', () => {
+    const t = playing({ rng: maxRng, setupMatch: chaseSetup('abordagem') });
+    t.send(1, { t: 'intent', id: 1, intent: { type: 'roll' } });
+    const from = seqOf(t);
+    t.send(1, { t: 'intent', id: 2, intent: { type: 'approach' } });
+    // a abordagem numa leva; cada passo do motor numa leva própria; para na oferta
+    expect(levas(t, 2, from)).toEqual([
+      { kind: 'intent', types: ['approach'] },
+      { kind: 'enemyTurn', types: ['enemyRan'] },
+      { kind: 'enemyTurn', types: ['chaseOffer'] },
+    ]);
+    const room = t.hub.room(t.code)!;
+    expect(waitingFor(room.state!)).toBe('oferta');
+    expect(waitingAgent(room.state!)).toBe('helena');
+    // a Bia não responde pela Helena; a Ana não pode fazer outra coisa
+    t.send(2, { t: 'intent', id: 1, intent: { type: 'pickChaser', agent: 'davi' } });
+    expect(t.last(2, 'rejected')).toMatchObject({ id: 1, reason: 'quem responde é helena (Ana)' });
+    t.send(1, { t: 'intent', id: 3, intent: { type: 'endTurn' } });
+    expect(t.last(1, 'rejected')!.reason).toBe('esperando o "Perseguir?" de helena (Ana)');
+    const paused = seqOf(t);
+    t.send(1, { t: 'intent', id: 4, intent: { type: 'pickChaser', agent: 'helena' } });
+    expect(levas(t, 1, paused)).toEqual([
+      { kind: 'intent', types: ['pickChaser'] },
+      { kind: 'enemyTurn', types: ['chaseInitiative'] },
+    ]);
+    expect(waitingFor(room.state!)).toBe('corrida');
+  });
+
+  it('quem corre cai no meio da corrida: a espera passa para quem joga com o agente agora', () => {
+    const t = playing({ rng: maxRng, setupMatch: chaseSetup('abordagem') });
+    t.send(1, { t: 'intent', id: 1, intent: { type: 'roll' } });
+    t.send(1, { t: 'intent', id: 2, intent: { type: 'approach' } });
+    t.send(1, { t: 'intent', id: 3, intent: { type: 'pickChaser', agent: 'helena' } });
+    const room = t.hub.room(t.code)!;
+    const chase = room.state!.chase!;
+    expect(chase.stage).toBe('corrida');
+    // a Ana (dona da sala, com a Helena) cai: a Bia faz as vezes e passa a jogar com a Helena
+    t.deliver(t.hub.disconnect(1, 10));
+    const bia = t.last(2, 'welcome')!.playerId;
+    expect(t.last(2, 'lobby')!.lobby.agents.helena.controller).toBe(bia);
+    t.send(3, {
+      t: 'intent',
+      id: 1,
+      intent: { type: 'chaseResult', result: 'agarrou', agentAt: 0, enemyAt: 1 },
+    });
+    expect(t.last(3, 'rejected')!.reason).toBe('quem responde é helena (Ana)');
+    // quem volta no meio da espera recebe o estado com a corrida aberta
+    t.send(9, join(t.code, 'Caio', t.last(3, 'welcome')!.token));
+    const snap = t.last(9, 'snapshot')!;
+    expect(waitingFor(snap.state)).toBe('corrida');
+    expect(snap.state.chase).toEqual(chase);
+    const paused = seqOf(t);
+    const n = chase.path.length;
+    t.send(2, {
+      t: 'intent',
+      id: 1,
+      intent: { type: 'chaseResult', result: 'agarrou', agentAt: n - 1, enemyAt: n },
+    });
+    expect(levas(t, 2, paused)).toEqual([
+      { kind: 'intent', types: ['chaseResult'] },
+      { kind: 'enemyTurn', types: ['endArrest', 'nextAgent'] },
+    ]);
+    const state = room.state!;
+    expect(findEnemy(state, SUSPECT)).toMatchObject({ status: 'surrendered', shaken: true });
+    expect(state.arrest).toBeNull();
+    expect(state.activeIndex).toBe(1);
+    // a vez passou ao Davi: rolar de novo
+    expect(t.last(2, 'actions')!.rolled).toBe(false);
+  });
+
+  it('turno inimigo: começa numa leva própria, para na oferta de quem está perto e roda até a vez voltar', () => {
+    const t = playing({ rng: maxRng, setupMatch: chaseSetup('alerta') });
+    const conns = { helena: 1, davi: 2, iara: 3 } as const;
+    const room = t.hub.room(t.code)!;
+    let id = 0;
+    for (const conn of [1, 2]) {
+      t.send(conn, { t: 'intent', id: ++id, intent: { type: 'roll' } });
+      t.send(conn, { t: 'intent', id: ++id, intent: { type: 'endTurn' } });
+    }
+    t.send(3, { t: 'intent', id: ++id, intent: { type: 'roll' } });
+    const from = seqOf(t);
+    t.send(3, { t: 'intent', id: ++id, intent: { type: 'endTurn' } });
+    const turn = levas(t, 1, from);
+    expect(turn.slice(1)).toEqual([
+      { kind: 'enemyTurn', types: ['startEnemyTurn'] },
+      { kind: 'enemyTurn', types: ['chaseOffer'] },
+    ]);
+    expect(turn[0].kind).toBe('intent');
+    const s = room.state!;
+    expect(waitingFor(s)).toBe('oferta');
+    const agent = waitingAgent(s) as keyof typeof conns;
+    // ninguém está na vez: quem responde é quem joga com o agente mais perto
+    t.send(conns[agent], { t: 'intent', id: ++id, intent: { type: 'pickChaser', agent } });
+    expect(waitingFor(room.state!)).toBe('corrida');
+    const chase = room.state!.chase!;
+    const paused = seqOf(t);
+    t.send(conns[agent], {
+      t: 'intent',
+      id: ++id,
+      intent: {
+        type: 'chaseResult',
+        result: 'agarrou',
+        agentAt: chase.path.length - 1,
+        enemyAt: chase.path.length,
+      },
+    });
+    expect(levas(t, 1, paused)).toEqual([
+      { kind: 'intent', types: ['chaseResult'] },
+      { kind: 'enemyTurn', types: ['endEnemyTurn', 'nextAgent'] },
+    ]);
+    const end = room.state!;
+    expect(end.enemyTurn).toBeNull();
+    expect(end.activeIndex).toBe(0);
+    expect(end.turn).toBe(4);
+    // todos aplicaram as mesmas levas e chegaram ao mesmo estado
+    const start = t.all(1).find((m) => m.t === 'snapshot')!;
+    const replay = (conn: ConnId) =>
+      t
+        .all(conn)
+        .filter((m): m is Extract<ServerMessage, { t: 'actions' }> => m.t === 'actions')
+        .reduce(
+          (st, m) => m.actions.reduce(applyAction, st),
+          (start as Extract<ServerMessage, { t: 'snapshot' }>).state,
+        );
+    for (const c of [1, 2, 3]) expect(replay(c)).toEqual(end);
   });
 });
