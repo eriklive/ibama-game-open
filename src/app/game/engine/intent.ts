@@ -66,14 +66,7 @@ import { planBurn } from './fire';
 import { planMove, planRally, planReline } from './group';
 import { GameAction, applyAction, validateAction } from './index';
 import type { MatchWorld } from './setup';
-import {
-  GameState,
-  activeAgent,
-  isGrouped,
-  lineOf,
-  positionsOf,
-  solidOf,
-} from './state';
+import { GameState, activeAgent, isGrouped, lineOf, positionsOf, solidOf } from './state';
 import { planAsk, planEndTalk } from './talk';
 
 /**
