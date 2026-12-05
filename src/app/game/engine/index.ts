@@ -106,3 +106,27 @@ export {
 } from './chase';
 export type { EnemyWait } from './enemy-step';
 export { planEnemyStep, waitingFor } from './enemy-step';
+export type { MatchSetup, MatchWorld } from './setup';
+export {
+  TEAM,
+  buildWorld,
+  initialMatchState,
+  loadoutFromPoints,
+  normalizePoints,
+  pointsProblem,
+  setupMatch,
+} from './setup';
+export type { ChaseIntent, GameIntent, IntentResult, IntentType } from './intent';
+export {
+  CHASE_INTENT_FOR,
+  INTENT_TYPES,
+  intentAgent,
+  intentTurnProblem,
+  intentWaitProblem,
+  moveBlocked,
+  movePath,
+  moveReach,
+  resolveEnemyStep,
+  resolveIntent,
+  waitingAgent,
+} from './intent';

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HexCoord, hexKey, hexToWorld } from './hex';
+import type { CoverKind } from './maps';
 import { METER } from './character-model';
 import {
   buildBed,
@@ -987,20 +988,7 @@ function cage(w: number, h: number, d: number): THREE.Group {
   return g;
 }
 
-export type CoverKind =
-  | 'crates'
-  | 'lowCrate'
-  | 'boxes'
-  | 'sacks'
-  | 'cages'
-  | 'table'
-  | 'shelf'
-  | 'supplies'
-  | 'keys'
-  | 'bed'
-  | 'nightstand'
-  | 'shelves'
-  | 'tv';
+export type { CoverKind } from './maps';
 
 /**
  * Monta a carga de um hexágono. `seed` varia a arrumação (giro, quantas peças, quais

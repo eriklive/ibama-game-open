@@ -1,14 +1,29 @@
 import type { Burnable } from './burn';
-import { ModelDef, MODELS } from './character-model';
+import { ModelDef, MODELS } from './model-catalog';
 import type { DoorSpec } from './door';
 import type { KeyPanel } from './plane';
 import { EnemySpawn } from './enemies';
 import type { Objective } from './mission';
 import type { HiddenItem } from './search';
-import { HexArea, HexCoord, circleArea, hexKey, rectArea } from './hex';
-import type { CoverKind } from './scenery';
+import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea } from './hex';
 import { Terrain, openWorld } from './world';
 import { inStructure } from './structure';
+
+/** Carga e móveis que servem de cobertura (o desenho de cada um fica em `scenery.ts`). */
+export type CoverKind =
+  | 'crates'
+  | 'lowCrate'
+  | 'boxes'
+  | 'sacks'
+  | 'cages'
+  | 'table'
+  | 'shelf'
+  | 'supplies'
+  | 'keys'
+  | 'bed'
+  | 'nightstand'
+  | 'shelves'
+  | 'tv';
 
 /** Tipo de chão de um hexágono (só muda a aparência; quem bloqueia são paredes e árvores). */
 export type Ground = 'grass' | 'runway' | 'apron' | 'floor' | 'dirt';
