@@ -97,6 +97,9 @@ async function openPlayer(browser, name) {
       if (v.notice && !seen.notices.includes(v.notice)) seen.notices.push(v.notice);
       if (v.banner && !seen.banners.includes(v.banner)) seen.banners.push(v.banner);
       if (!seen.phases.includes(v.phase)) seen.phases.push(v.phase);
+      // a sequência de fases (com quem age), para entender uma falha
+      const step = `${v.phase}${v.canAct ? '*' : ''}${v.intro ? '+intro' : ''}`;
+      if ((seen.trail ??= []).at(-1) !== step) seen.trail.push(step);
     }, 100);
   });
   const page = await ctx.newPage();
@@ -281,7 +284,7 @@ async function whoActs(players) {
 async function playTurn(players, actor, opts = {}) {
   const watchers = players.filter((p) => p !== actor);
   const v0 = await actor.until((v) => v.canAct && v.phase === 'rolling' && v.rolled > 0, 90000);
-  if (!check(!!v0, `${actor.name} rolou o dado da vez (${v0 && v0.active})`)) return false;
+  if (!check(!!v0, `${actor.name} rolou o dado da vez (${v0 && v0.active})`, JSON.stringify({ view: await actor.view(), seen: await actor.seen() }))) return false;
   const agent = v0.active;
   const total = v0.rolled;
   // quem assiste vê os mesmos dados (o mesmo valor) e não age
