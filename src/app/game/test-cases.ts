@@ -5,8 +5,9 @@
  */
 import { EnemyStatus, facingBetween } from './enemies';
 import type { HexCoord } from './hex';
-import { applyAction } from './engine';
-import { GameState, activeAgent } from './engine/state';
+import { World, applyAction, chaseAgentsOf, runningChase, validateAction } from './engine';
+import { GameState, activeAgent, enemyWalls, findEnemy } from './engine/state';
+import { arrestQueue } from './chase';
 import { KEY_PANEL_ID } from './plane';
 
 export interface TestCase {
@@ -224,4 +225,24 @@ export function testCaseStart(fresh: GameState, testCase: TestCase): GameState {
     state = applyAction(state, { type: 'take', agent: activeAgent(state), item: KEY_PANEL_ID });
   }
   return state;
+}
+
+/**
+ * O caso da perseguição já correndo (`start.kind === 'chase'`): o estado com o suspeito correndo
+ * e a perseguição aberta no pé da corrida (sem carimbo nem iniciativa), como o motor montaria.
+ * `null` se o caso não é esse ou se não deu para montar.
+ */
+export function testCaseChase(state: GameState, testCase: TestCase, world: World): GameState | null {
+  const start = testCase.start;
+  if (start.kind !== 'chase') return null;
+  const enemy = findEnemy(state, start.enemy);
+  const path = enemy
+    ? arrestQueue(enemy.hex, start.agent, chaseAgentsOf(state), world.area, enemyWalls(state, world)).find(
+        (c) => c.id === start.agent,
+      )?.path
+    : undefined;
+  const running = path && runningChase(state, world, start.enemy, start.agent, path);
+  const ran = { type: 'enemyRan', enemy: start.enemy } as const;
+  if (!running || validateAction(state, ran)) return null;
+  return { ...applyAction(state, ran), chase: running };
 }

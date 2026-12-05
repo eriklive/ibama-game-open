@@ -543,10 +543,11 @@
     <app-interrogation-panel
       [view]="iv"
       [agent]="active().name"
-      [pick]="pad() ? questionPick() : -1"
+      [pick]="pad() && canAct() ? questionPick() : -1"
       [confirmGlyph]="glyph('confirm')"
       [cancelGlyph]="glyph('cancel')"
       [moveCost]="interrogationRules.moveCost"
+      [readOnly]="!canAct()"
       (ask)="ask($event)"
       (end)="endInterrogation()" />
   }

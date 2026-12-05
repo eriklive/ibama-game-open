@@ -5,6 +5,7 @@
 </div>
 <section
   class="interro"
+  [class.read-only]="readOnly()"
   [attr.aria-label]="'Conversa com ' + iv.suspect"
   data-testid="interrogation"
 >
@@ -54,7 +55,7 @@
             [class.done]="o.done"
             [class.picked]="!o.done && c.openIndex === pick()"
             [style.--i]="i"
-            [disabled]="iv.busy || o.done"
+            [disabled]="iv.busy || o.done || readOnly()"
             [attr.aria-label]="o.done ? 'Já perguntado: ' + o.node.ask : null"
             [attr.data-testid]="'question-' + o.key"
             (click)="ask.emit(o.key)"
@@ -76,23 +77,27 @@
   }
   <div class="interro-foot">
     <span class="interro-hint">
-      @if (!openCount()) {
+      @if (readOnly()) {
+        <span data-testid="interrogation-watching">{{ agent() }} pergunta; você assiste</span>
+      } @else if (!openCount()) {
         sem mais perguntas
       } @else if (!iv.asked && moveCost()) {
         a 1ª pergunta desta conversa gasta {{ moveCost() }} mov.
       }
     </span>
-    <button
-      type="button"
-      class="interro-end"
-      [disabled]="iv.busy"
-      data-testid="interrogation-end"
-      (click)="end.emit()"
-    >
-      Encerrar
-      @if (cancelGlyph()) {
-        <span class="pad-glyph" aria-hidden="true">{{ cancelGlyph() }}</span>
-      }
-    </button>
+    @if (!readOnly()) {
+      <button
+        type="button"
+        class="interro-end"
+        [disabled]="iv.busy"
+        data-testid="interrogation-end"
+        (click)="end.emit()"
+      >
+        Encerrar
+        @if (cancelGlyph()) {
+          <span class="pad-glyph" aria-hidden="true">{{ cancelGlyph() }}</span>
+        }
+      </button>
+    }
   </div>
 </section>

@@ -241,6 +241,12 @@ async function setupRoom(players, picks) {
       .then(() => true, () => false);
     check(ok, `${p.name} caiu em #/jogo/aeroporto?sala=${code}`);
   }
+  // a abertura da missão aparece para todos; cada um fecha a sua no "Iniciar missão"
+  for (const p of players) {
+    const intro = await p.until((v) => v.intro, 60000);
+    check(!!intro, `${p.name} vê a abertura da missão`);
+    if (intro) await p.tap('intro-start');
+  }
   for (const p of players)
     check(await p.until((v) => !v.intro && v.phase !== 'over', 60000), `${p.name}: a partida abriu`);
   return code;
@@ -394,8 +400,9 @@ async function scenario(browser, names, picks) {
     }),
   );
   others.forEach((o, i) => check(!!notices[i] && /passa para/.test(notices[i]), `${o.name} vê "${notices[i]}"`));
-  const hostTag = await players[0].text(`chip-player-${picks[1][0]}`);
-  check(hostTag === players[0].name, `${picks[1][0]} passou para ${players[0].name} (retrato)`, hostTag);
+  const moved = picks[1][0];
+  const hostTag = await players[0].until((v) => v.players[moved] === players[0].name, 10000);
+  check(!!hostTag, `${moved} passou para ${players[0].name} (retrato)`, JSON.stringify((await players[0].view())?.players));
   // volta: nova aba no mesmo contexto (a sessão guardada), pelo "Voltar para a sala"
   quitter.page = await quitter.ctx.newPage();
   const back = await openPage(quitter);
@@ -412,8 +419,9 @@ async function scenario(browser, names, picks) {
   }
   check(!!backNotice, `${others[0].name} vê "${quitter.name} voltou"`);
   await sameState(players, 'depois da volta, todos com o mesmo estado');
-  const tagBack = await players[0].text(`chip-player-${picks[1][0]}`);
-  check(tagBack === quitter.name, `${picks[1][0]} voltou para ${quitter.name} (retrato)`, tagBack);
+  const tagBack = await players[0].until((v) => v.players[moved] === quitter.name, 10000);
+  const shown = await players[0].text(`chip-player-${moved}`);
+  check(!!tagBack && shown === quitter.name, `${moved} voltou para ${quitter.name} (retrato)`, `${JSON.stringify((await players[0].view())?.players)} / ${shown}`);
 
   // a vez continua com quem voltou
   actor = await nextActor(players, null, 30000).then((a) => a ?? null);

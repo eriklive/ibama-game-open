@@ -11,7 +11,8 @@ import {
 import { agentSight, arrestQueue, chaseCandidates, lockRoute, targetChoices } from './chase';
 import { isOpen, spawnDoors } from './door';
 import { HexCoord, hexKey } from './hex';
-import { TEST_CASES, findTestCase, testCaseState } from './test-cases';
+import { TEST_CASES, findTestCase, testCaseChase, testCaseStart, testCaseState } from './test-cases';
+import { buildWorld, initialMatchState } from './engine/setup';
 import { World, chaseAgentsOf, chaseTrack, enemyWalls, initialGameState, runningChase } from './engine';
 import { runnerStart } from './runner-maps';
 import { spawnEnemy, spotted } from './enemies';
@@ -207,6 +208,24 @@ describe('casos de teste', () => {
       expect(chase.stage, c.id).toBe('corrida');
       expect(chaseTrack(chase).flee, c.id).toEqual(chaseOf(c.id).route.flee);
       expect(chase.escapes, c.id).toBe(chaseOf(c.id).route.escapes);
+    }
+  });
+});
+
+describe('testCaseChase', () => {
+  it('monta a perseguição já correndo dos casos de perseguição, e nada nos outros', () => {
+    for (const c of TEST_CASES) {
+      const map = findMap(c.mapId)!;
+      const state = testCaseStart(initialMatchState(map), c);
+      const got = testCaseChase(state, c, buildWorld(map));
+      const start = c.start;
+      if (start.kind !== 'chase') {
+        expect(got, c.id).toBeNull();
+        continue;
+      }
+      expect(got?.chase?.stage, c.id).toBe('corrida');
+      expect(got?.chase?.agent, c.id).toBe(start.agent);
+      expect(got?.chase?.enemy, c.id).toBe(start.enemy);
     }
   });
 });
