@@ -135,48 +135,190 @@
 .curve-btn.right { right: calc(16px + var(--safe-right, 0px)); }
 .curve-btn:active { translate: 2px 3px; box-shadow: none; }
 
+/* Correr: botão redondo de polegar no canto (como o botão de ação de um jogo de celular). O tamanho
+   vem de --sprint; o d20 e a etiqueta se centram nele. */
+:host {
+  --sprint: 104px;
+  --sprint-right: calc(16px + var(--safe-right, 0px));
+  --sprint-bottom: calc(30px + var(--safe-bottom, 0px));
+}
+@property --sprint-p {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
 .sprint-btn {
   position: absolute;
-  right: calc(16px + var(--safe-right, 0px));
-  bottom: calc(14px + var(--safe-bottom, 0px));
+  right: var(--sprint-right);
+  bottom: var(--sprint-bottom);
   z-index: 5;
+  width: var(--sprint);
+  height: var(--sprint);
+  padding: 0;
   display: grid;
-  justify-items: center;
-  gap: 2px;
-  min-width: 112px;
-  padding: 8px 14px;
+  place-items: center;
+  align-content: center;
   color: var(--ink-paper);
   background: var(--postit);
-  border: 3px solid var(--ink-paper);
-  box-shadow: var(--drop);
-  rotate: 2deg;
+  border: 4px solid var(--ink-paper);
+  border-radius: 50%;
+  box-shadow: 3px 5px 0 rgba(0, 0, 0, 0.45);
+  rotate: -4deg;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
   animation: slap 0.2s ease-out both;
+  transition: background-color 0.2s, color 0.2s, border-color 0.2s;
 }
-.sprint-main { font: 700 20px/1 var(--stencil); text-transform: uppercase; }
-.sprint-sub { font: 12px/1.1 var(--typed); }
-.sprint-btn:active:not(:disabled) { translate: 2px 3px; box-shadow: none; }
-.sprint-btn.used { background: var(--paper-light); color: var(--muted-paper); border-color: var(--muted-paper); cursor: default; }
+/* pronto: um anel sai do botão a cada segundo e pouco, chamando o polegar */
+.sprint-btn[data-state='ready']::before,
+.sprint-btn[data-state='ready']::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 4px solid var(--postit);
+  pointer-events: none;
+  animation: sprint-ping 1.3s ease-out infinite;
+}
+.sprint-btn[data-state='ready']::after { animation-delay: 0.65s; }
+.sprint-btn[data-state='ready'] .sprint-runner { animation: sprint-bob 0.65s ease-in-out infinite; }
+.sprint-btn:active:not(:disabled) { translate: 2px 4px; box-shadow: 0 1px 0 rgba(0, 0, 0, 0.45); }
 .sprint-btn:disabled { cursor: default; }
-/* quanto ainda dura a velocidade maior */
-.sprint-timer { display: block; width: 100%; height: 4px; margin-top: 3px; background: rgba(0, 0, 0, 0.15); }
-.sprint-timer i { display: block; height: 100%; background: var(--red); transform-origin: left; animation: sprint-drain linear forwards; }
-/* recarga: a barrinha enche até poder rolar de novo */
-.sprint-timer.cooldown i { background: var(--muted-paper); animation-name: sprint-fill; }
-@keyframes sprint-fill {
-  from { transform: scaleX(0); }
-  to { transform: scaleX(1); }
+.sprint-btn:focus-visible { outline: 3px dashed var(--paper-light); outline-offset: 6px; }
+
+.sprint-runner {
+  width: 54%;
+  height: auto;
+  margin-top: -6%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 5.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
-@keyframes sprint-drain {
-  from { transform: scaleX(1); }
-  to { transform: scaleX(0); }
+.sprint-runner circle { fill: currentColor; stroke: none; }
+.sprint-lines { stroke-width: 4; opacity: 0.75; }
+.sprint-main {
+  margin-top: -2px;
+  font: 700 17px/1 var(--stencil);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+/* o botão do controle (□) ou a tecla (C), no canto de cima, como as fichas */
+.sprint-key {
+  position: absolute;
+  top: -6px;
+  left: -6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--ink-paper);
+  color: var(--paper-light);
+  border: 2px solid var(--paper-light);
+  font: 700 15px/1 var(--stencil);
+  box-shadow: 1px 2px 0 rgba(0, 0, 0, 0.35);
+  rotate: 4deg;
+}
+.sprint-key.kbd { border-radius: 5px; }
+/* fora do pronto o botão não responde: o símbolo apaga junto */
+.sprint-btn:disabled .sprint-key { opacity: 0.45; }
+/* tela só de toque: sem teclado, a tecla C não ajuda */
+@media (hover: none) and (pointer: coarse) {
+  .sprint-key.kbd { display: none; }
 }
 
-/* o d20 sai do botão, sobe girando e mostra o bônus por cima (centrado no botão de 112 px) */
+/* no ar: o bonequinho treme esperando o dado */
+.sprint-btn[data-state='rolling'] .sprint-runner { animation: sprint-shake 0.12s linear infinite; }
+
+/* no gás: vermelho, as linhas de velocidade correm e o anel esvazia */
+.sprint-btn[data-state='active'] {
+  background: var(--red);
+  color: var(--paper-light);
+  border-color: var(--ink-paper);
+}
+.sprint-btn[data-state='active'] .sprint-lines { animation: sprint-wind 0.25s linear infinite; }
+.sprint-btn[data-state='active'] .sprint-runner { animation: sprint-run 0.25s ease-in-out infinite alternate; }
+/* tropeçou (d20 natural 1): sem gás, cinza e caído de lado */
+.sprint-btn.tripped[data-state='active'] { background: var(--paper-light); color: var(--muted-paper); border-color: var(--muted-paper); }
+.sprint-btn.tripped[data-state='active'] .sprint-runner { animation: none; rotate: 70deg; }
+.sprint-btn.tripped .sprint-lines { animation: none; opacity: 0; }
+.sprint-btn.tripped .sprint-ring { --ring: var(--muted-paper); }
+
+/* recarregando: papel apagado, sem as linhas; o anel enche até poder correr de novo */
+.sprint-btn.used { background: var(--paper-light); color: var(--muted-paper); border-color: var(--muted-paper); }
+.sprint-btn.used .sprint-lines { opacity: 0; }
+
+.sprint-ring {
+  position: absolute;
+  inset: -11px;
+  border-radius: 50%;
+  pointer-events: none;
+  --sprint-p: 1;
+  background: conic-gradient(var(--ring) calc(var(--sprint-p) * 360deg), rgba(0, 0, 0, 0.25) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 7px), #000 calc(100% - 6px));
+  animation: sprint-drain linear forwards;
+  --ring: var(--postit);
+}
+.sprint-btn.used .sprint-ring { --ring: var(--paper-light); animation-name: sprint-fill; }
+
+/* a etiqueta embaixo: o que o botão faz agora */
+.sprint-sub {
+  position: absolute;
+  right: calc(var(--sprint-right) - 6px);
+  bottom: calc(var(--sprint-bottom) - 26px);
+  z-index: 5;
+  padding: 2px 7px;
+  font: 12px/1.15 var(--typed);
+  text-align: right;
+  white-space: nowrap;
+  color: var(--ink-paper);
+  background: var(--paper-light);
+  box-shadow: var(--drop);
+  rotate: 2deg;
+  pointer-events: none;
+}
+.sprint-sub[data-state='active'] { color: var(--red-text); font-weight: 700; }
+.sprint-sub[data-state='cooldown'] { color: var(--muted-paper); }
+
+@keyframes sprint-ping {
+  0% { scale: 1; opacity: 0.9; }
+  100% { scale: 1.45; opacity: 0; }
+}
+@keyframes sprint-bob {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -3px; }
+}
+@keyframes sprint-shake {
+  0%, 100% { translate: -1px 0; }
+  50% { translate: 1px -1px; }
+}
+@keyframes sprint-run {
+  from { translate: -1px 1px; rotate: -3deg; }
+  to { translate: 1px -1px; rotate: 3deg; }
+}
+@keyframes sprint-wind {
+  from { translate: 4px 0; opacity: 0.4; }
+  to { translate: -4px 0; opacity: 0.9; }
+}
+@keyframes sprint-fill {
+  from { --sprint-p: 0; }
+  to { --sprint-p: 1; }
+}
+@keyframes sprint-drain {
+  from { --sprint-p: 1; }
+  to { --sprint-p: 0; }
+}
+
+/* o d20 sai do botão, sobe girando e mostra o bônus por cima (centrado no botão) */
 .sprint-pop {
   position: absolute;
-  right: calc(var(--safe-right, 0px) - 18px);
-  bottom: calc(14px + var(--safe-bottom, 0px));
+  right: calc(var(--sprint-right) + var(--sprint) / 2 - 90px);
+  bottom: var(--sprint-bottom);
   z-index: 6;
   display: grid;
   justify-items: center;
@@ -217,12 +359,22 @@
 }
 /* celular em pé: o placar ocupa o meio de baixo; o botão sobe para não encostar nele */
 @media (max-width: 560px) {
-  .sprint-btn,
-  .sprint-pop { bottom: calc(110px + var(--safe-bottom, 0px)); }
+  :host { --sprint: 96px; --sprint-bottom: calc(126px + var(--safe-bottom, 0px)); }
+  .sprint-main { font-size: 15px; }
+}
+/* tela deitada de celular (pouca altura): botão menor, sem etiqueta (o anel e a cor já dizem) */
+@media (max-height: 500px) {
+  :host { --sprint: 82px; --sprint-bottom: calc(10px + var(--safe-bottom, 0px)); }
+  .sprint-main { font-size: 13px; }
+  .sprint-sub { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .sprint-pop { animation: none; translate: 0 -40px; }
-  .sprint-timer i { animation: none; }
+  .sprint-btn[data-state='ready']::after { display: none; }
+  .sprint-btn[data-state='ready']::before { animation: none; scale: 1.15; opacity: 0.6; }
+  .sprint-btn[data-state] .sprint-runner,
+  .sprint-btn[data-state] .sprint-lines { animation: none; }
+  .sprint-ring { animation: none; }
 }
 
 .target {
@@ -285,9 +437,6 @@
   .target-actions { bottom: calc(6px + var(--safe-bottom, 0px)); }
   .target-go,
   .target-skip { padding: 5px 10px; font-size: 13px; }
-  .sprint-btn { bottom: calc(6px + var(--safe-bottom, 0px)); padding: 5px 10px; }
-  .sprint-pop { bottom: calc(6px + var(--safe-bottom, 0px)); }
-  .sprint-main { font-size: 16px; }
 }
 
 /* Modo Corrida: a seta do gesto (ver `runner-coach.ts`). Nunca pega o toque: o arrasto é da corrida. */
