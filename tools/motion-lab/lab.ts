@@ -11,7 +11,6 @@ import { EMBEDDED } from './models.generated';
 import { HexCoord, hexKey, hexToWorld, pathTo, reachableHexes, rectArea, sameHex, worldToHex } from '../../src/app/game/hex';
 import { followLeader, lineMoves, lineSwapPaths, toBack, toFront } from '../../src/app/game/group';
 import {
-  GUARD_POSE,
   MOTION,
   MotionTuning,
   RouteRunner,
@@ -101,8 +100,6 @@ interface Agent {
   yaw: number;
   turnRate: number;
   walking: boolean;
-  guard: number;
-  guardMix: number;
 }
 
 const ROSTER: [string, string, ModelDef][] = [
@@ -113,7 +110,6 @@ const ROSTER: [string, string, ModelDef][] = [
 const START: HexCoord[] = [{ col: 7, row: 6 }, { col: 7, row: 7 }, { col: 7, row: 8 }];
 const agents = new Map<string, Agent>();
 let line = ROSTER.map(([id]) => id);
-let stops = 0;
 let poses = new Map<string, Stance>();
 
 const status = document.querySelector<HTMLElement>('#status')!;
@@ -139,7 +135,7 @@ async function loadAgents(): Promise<void> {
     const hex = START[i];
     root.position.copy(world(hex));
     scene.add(root);
-    agents.set(id, { id, name, rig, root, hex, yaw: Math.PI, turnRate: 12, walking: false, guard: 0, guardMix: 0 });
+    agents.set(id, { id, name, rig, root, hex, yaw: Math.PI, turnRate: 12, walking: false });
   });
   restAll();
   say('Toque num hexágono para o grupo andar até lá.');
@@ -147,25 +143,14 @@ async function loadAgents(): Promise<void> {
 
 // ---------- postura ----------
 
-function restClip(a: Agent): 'idle' | 'crouch' | 'look' {
-  if (!opts.stances) return 'idle';
-  switch (poses.get(a.id)?.role) {
-    case 'alert':
-      return 'crouch';
-    case 'rear':
-      if (opts.rear === 'crouch') return 'crouch';
-      if (opts.rear === 'look') return 'look';
-      return stops % 2 ? 'crouch' : 'look';
-    default:
-      return 'idle';
-  }
+function restClip(a: Agent): 'idle' | 'cover' {
+  // agrupado e parado: todos agacham e sacam a arma, cada um cobrindo um lado
+  return opts.stances && poses.has(a.id) ? 'cover' : 'idle';
 }
 
 function rest(a: Agent, fade: number): void {
-  const clip = restClip(a);
-  a.rig.play(clip, fade);
+  a.rig.play(restClip(a), fade);
   const p = opts.stances ? poses.get(a.id) : undefined;
-  a.guard = opts.guard && p && p.role !== 'watch' && clip === 'crouch' ? 1 : 0;
   if (p) {
     a.yaw = p.yaw;
     a.turnRate = MOTION.turn;
@@ -188,7 +173,6 @@ let busy = false;
 /** O mesmo laço de `HexBoard.walkRoutes`, com a opção de ver o movimento antigo para comparar. */
 function walk(paths: Map<string, HexCoord[]>, pass: boolean): Promise<void> {
   const cruise = worldSpeed(MOTION.speed);
-  stops++;
   const end = new Map([...agents].map(([id, a]) => [id, paths.get(id)?.at(-1) ?? a.hex]));
   computePoses(end);
   const movers = [...paths].filter(([, p]) => p.length).map(([id, path], i) => {
@@ -203,7 +187,6 @@ function walk(paths: Map<string, HexCoord[]>, pass: boolean): Promise<void> {
       : new RouteRunner(route, cruise, MOTION, i * (pass ? MOTION.passStagger : MOTION.stagger));
     a.walking = true;
     a.turnRate = 12;
-    a.guard = 0;
     if (opts.legacy) {
       a.rig.play('run', 0.15);
       a.rig.matchSpeed('run', 3.6 * METER);
@@ -339,7 +322,7 @@ canvas.addEventListener('pointermove', (e) => {
 
 // ---------- controles ----------
 
-const opts = { guard: true, stances: true, rear: 'vary' as 'vary' | 'crouch' | 'look', legacy: false, rate: 1, follow: true };
+const opts = { stances: true, legacy: false, rate: 1, follow: true };
 
 interface Knob {
   key: keyof MotionTuning;
@@ -440,16 +423,8 @@ toggle('stances', (v) => {
   opts.stances = v && !opts.legacy;
   restAll();
 });
-toggle('guard', (v) => {
-  opts.guard = v;
-  restAll();
-});
 toggle('slow', (v) => (opts.rate = v ? 0.3 : 1));
 toggle('follow', (v) => (opts.follow = v));
-document.querySelector<HTMLSelectElement>('#rear')!.addEventListener('change', (e) => {
-  opts.rear = (e.target as HTMLSelectElement).value as typeof opts.rear;
-  restAll();
-});
 
 /** Roteiro automático: anda, para, troca a fila, anda de novo — para olhar sem tocar. */
 let patrolling = false;
@@ -495,16 +470,6 @@ renderer.setAnimationLoop(() => {
     a.rig.update(dt);
     const turn = Math.atan2(Math.sin(a.yaw - a.root.rotation.y), Math.cos(a.yaw - a.root.rotation.y));
     a.root.rotation.y += turn * (1 - Math.exp(-dt * a.turnRate));
-    // a guarda do agachado entra e sai junto com o agachar (como em `HexBoard.updateGuard`)
-    if (a.guardMix !== a.guard) {
-      a.guardMix = a.guard > a.guardMix ? Math.min(a.guard, a.guardMix + dt / 0.45) : Math.max(a.guard, a.guardMix - dt / 0.25);
-      const t = a.guardMix;
-      const k = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
-      for (const [key, angle] of Object.entries(GUARD_POSE) as [keyof typeof GUARD_POSE, number][]) {
-        if (key === 'spine' && a.walking) continue;
-        a.rig.pose[key] = angle * k;
-      }
-    }
   }
   if (opts.follow && agents.size) {
     mid.set(0, 0, 0);
@@ -528,5 +493,5 @@ loadAgents().catch((err) => say(`Não consegui carregar os modelos: ${err}`));
   controls,
   poses: () => poses,
   line: () => line,
-  playing: () => [...agents.values()].map((a) => [a.id, ...(['idle', 'crouch', 'look', 'walk', 'run'] as const).filter((n) => a.rig.isPlaying(n))]),
+  playing: () => [...agents.values()].map((a) => [a.id, ...(['idle', 'cover', 'walk', 'run'] as const).filter((n) => a.rig.isPlaying(n))]),
 };

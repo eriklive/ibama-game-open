@@ -7,8 +7,9 @@
  *   lado (quem vai para a frente passa por um lado, quem volta passa pelo outro).
  * - **Andamento** (`RouteRunner`): sai do parado acelerando, freia antes de curvas fechadas e
  *   para devagar no fim, em vez de andar em velocidade constante e parar seco.
- * - **Postura tática** (`squadStances`): o grupo parado se arruma: o da frente ajoelha alerta,
- *   o de trás vira para trás vigiando e o do meio fica de pé, olhando um pouco para fora.
+ * - **Postura tática** (`squadStances`): o grupo parado agacha com a arma em punho e divide os
+ *   lados: o da frente cobre a frente, o de trás vira e cobre a retaguarda e o do meio cobre o
+ *   lado em que está.
  */
 import { METER } from './model-catalog';
 
@@ -65,13 +66,6 @@ export const MOTION: MotionTuning = {
   passStagger: 0.12,
   turn: 6,
 };
-
-/**
- * Guarda de quem fica abaixado no grupo parado, por cima do clipe `crouch` (camada `pose` do
- * `CharacterRig`, em rad): tronco erguido e as mãos à altura do peito, em vez de curvado olhando
- * o chão.
- */
-export const GUARD_POSE = { spine: -0.3, armR: 0.9, foreR: 0.7, armL: 1, foreL: 1 } as const;
 
 /** Velocidade de `MotionTuning` (m/s) em unidades do mundo por segundo. */
 export const worldSpeed = (metersPerSecond: number): number => metersPerSecond * METER;
@@ -301,19 +295,22 @@ export function bodyLean(
 
 /** Como cada um fica quando o grupo para. */
 export interface Stance {
-  /** `alert`: ajoelhado, de olho à frente; `watch`: de pé; `rear`: virado para trás vigiando. */
+  /** Que setor cobre: `alert` a frente, `watch` o lado, `rear` a retaguarda (todos agachados, armados). */
   role: 'alert' | 'watch' | 'rear';
   /** Para onde olha (rad em torno de Y; 0 = +Z). */
   yaw: number;
 }
 
+/** Quanto (rad) quem fica no meio abre da frente para o lado dele: cobre o flanco. */
+export const FLANK = 1.1;
+
 const headingOf = (from: P2, to: P2): number => Math.atan2(to.x - from.x, to.z - from.z);
 
 /**
  * Postura do grupo parado, da fila `line` (da frente para trás) e das posições de cada um. A frente
- * é o lado do primeiro da fila (de onde o segundo está para onde o primeiro está): ele ajoelha
- * olhando para lá; o último vira de costas para o grupo; quem fica no meio olha para a frente,
- * um pouco aberto para o lado em que está (o grupo cobre mais ângulos). Sozinho não há postura.
+ * é o lado do primeiro da fila (de onde o segundo está para onde o primeiro está): ele aponta
+ * para lá; o último vira de costas para o grupo; quem fica no meio aponta para a frente, aberto
+ * para o lado em que está (o grupo cobre mais ângulos). Sozinho não há postura.
  */
 export function squadStances(line: readonly string[], positions: ReadonlyMap<string, P2>): Map<string, Stance> {
   const out = new Map<string, Stance>();
@@ -333,7 +330,7 @@ export function squadStances(line: readonly string[], positions: ReadonlyMap<str
     const cross = ax.x * (p.z - tail.z) - ax.z * (p.x - tail.x);
     // no eixo (fila reta), alterna os lados
     const sideSign = Math.abs(cross) > 1e-3 ? -Math.sign(cross) : i % 2 ? -1 : 1;
-    out.set(id, { role: 'watch', yaw: front + sideSign * 0.55 });
+    out.set(id, { role: 'watch', yaw: front + sideSign * FLANK });
   });
   return out;
 }

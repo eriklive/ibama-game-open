@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOTION, RouteRunner, bodyLean, buildRoute, gaitWeights, routeAt, squadStances } from './squad-motion';
+import { FLANK, MOTION, RouteRunner, bodyLean, buildRoute, gaitWeights, routeAt, squadStances } from './squad-motion';
 
 const S = Math.sqrt(3);
 
@@ -119,22 +119,21 @@ describe('passada', () => {
 describe('squadStances', () => {
   const at = (entries: [string, number, number][]) => new Map(entries.map(([id, x, z]) => [id, { x, z }]));
 
-  it('fila reta: frente ajoelha olhando para a frente, o de trás vira, o do meio abre para o lado', () => {
+  it('fila reta: frente ajoelha olhando para a frente, o de trás vira, o do meio cobre o flanco', () => {
     const poses = squadStances(['a', 'b', 'c'], at([['a', 0, 2 * S], ['b', 0, S], ['c', 0, 0]]));
     expect(poses.get('a')).toEqual({ role: 'alert', yaw: 0 });
     expect(poses.get('c')!.role).toBe('rear');
     expect(Math.abs(poses.get('c')!.yaw)).toBeCloseTo(Math.PI);
     expect(poses.get('b')!.role).toBe('watch');
-    expect(Math.abs(poses.get('b')!.yaw)).toBeGreaterThan(0.3);
-    expect(Math.abs(poses.get('b')!.yaw)).toBeLessThan(1);
+    expect(Math.abs(poses.get('b')!.yaw)).toBeCloseTo(FLANK);
   });
 
   it('o do meio fora do eixo abre para o lado em que está', () => {
     const right = squadStances(['a', 'b', 'c'], at([['a', 0, 2], ['b', 1, 1], ['c', 0, 0]])).get('b')!;
     const left = squadStances(['a', 'b', 'c'], at([['a', 0, 2], ['b', -1, 1], ['c', 0, 0]])).get('b')!;
     // a frente é de quem está no meio para o primeiro; abrir para +X é girar o yaw para mais
-    expect(right.yaw).toBeCloseTo(Math.atan2(-1, 1) + 0.55);
-    expect(left.yaw).toBeCloseTo(Math.atan2(1, 1) - 0.55);
+    expect(right.yaw).toBeCloseTo(Math.atan2(-1, 1) + FLANK);
+    expect(left.yaw).toBeCloseTo(Math.atan2(1, 1) - FLANK);
   });
 
   it('dupla: frente e trás; sozinho, nada', () => {

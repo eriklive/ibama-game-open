@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Laboratório de movimento</title>
-<meta name="claude:search" content="Laboratório 3D para ajustar como três agentes de campo andam em grupo num tabuleiro de hexágonos. Toque num hexágono para o grupo andar; botões trocam a ordem da fila e controles deslizantes mudam velocidade, cadência, arrancada, curvas e postura ao parar. Parece um painel de ajuste de animação de jogo tático.">
+<meta name="claude:search" content="Laboratório 3D para ajustar como três agentes de campo andam em grupo num tabuleiro de hexágonos. Toque num hexágono para o grupo andar; botões trocam a ordem da fila e controles deslizantes mudam velocidade, cadência, arrancada, curvas e a postura de cobertura ao parar. Parece um painel de ajuste de animação de jogo tático.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Narrow:wght@500;700&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -75,17 +75,11 @@ textarea{width:100%;min-height:200px;margin-top:10px;font:13px/1.4 ui-monospace,
     <p id="status" role="status">Carregando…</p>
     <h2>Grupo parado</h2>
     <label class="check"><input type="checkbox" id="stances" checked> Postura tática</label>
-    <label class="check"><input type="checkbox" id="guard" checked> Agachado em guarda (tronco erguido)</label>
-    <label for="rear" style="font-weight:600">Quem vai atrás</label>
-    <select id="rear">
-      <option value="vary">Alterna: vigia de pé / agachado</option>
-      <option value="look">De pé, olhando em volta</option>
-      <option value="crouch">Agachado, de costas</option>
-    </select>
     <ul class="legend">
-      <li><b>Frente</b> · ajoelha, olhando para onde o grupo ia</li>
-      <li><b>Meio</b> · de pé, um pouco aberto para o lado dele</li>
-      <li><b>Trás</b> · vira de costas e cobre a retaguarda</li>
+      <li>Todos agacham e sacam o fuzil</li>
+      <li><b>Frente</b> · cobre para onde o grupo ia</li>
+      <li><b>Meio</b> · cobre o flanco do lado dele</li>
+      <li><b>Trás</b> · vira e cobre a retaguarda</li>
     </ul>
     <h2>Ver</h2>
     <label class="check"><input type="checkbox" id="slow"> Câmera lenta (0,3×)</label>
