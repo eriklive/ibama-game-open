@@ -25,24 +25,38 @@
   </div>
 }
 
-<!-- Perseguição: corrida, quantas vezes quiser (com recarga). O d20 (teste de vigor) pula do botão, mostra o bônus e some. -->
+<!-- Perseguição: corrida, quantas vezes quiser (com recarga). Botão redondo de polegar com o bonequinho correndo;
+     o d20 (teste de vigor) pula do botão, mostra o bônus e some. -->
 @if (hud() && sprint(); as sp) {
   <button
     type="button"
     class="sprint-btn"
+    [attr.data-state]="sp.state"
     [class.used]="sp.state === 'cooldown'"
+    [class.tripped]="sp.crit === 'tropeco'"
     [disabled]="sp.state !== 'ready'"
     data-testid="chase-sprint"
     [attr.aria-label]="sprintLabel(sp)"
     (click)="sprintPress.emit()">
+    <!-- anel: no gás, esvazia; na recarga, enche até poder correr de novo -->
+    @if (sp.state === 'active' || sp.state === 'cooldown') {
+      <span class="sprint-ring" aria-hidden="true" [style.animation-duration.ms]="sp.ms"></span>
+    }
+    <svg class="sprint-runner" viewBox="0 0 64 64" aria-hidden="true">
+      <g class="sprint-lines">
+        <path d="M3 22 H15 M1 33 H12 M5 44 H15" />
+      </g>
+      <circle cx="42" cy="11" r="6" />
+      <path d="M38 20 L30 37 M37 24 L46 31 L53 27 M37 24 L27 26 L21 33 M30 37 L40 44 L37 57 M30 37 L24 48 L13 50" />
+    </svg>
     <span class="sprint-main">Correr!</span>
-    <span class="sprint-sub">{{ sprintSub(sp) }}</span>
-    @if (sp.state === 'active') {
-      <span class="sprint-timer" aria-hidden="true"><i [style.animation-duration.ms]="sp.ms"></i></span>
-    } @else if (sp.state === 'cooldown') {
-      <span class="sprint-timer cooldown" aria-hidden="true"><i [style.animation-duration.ms]="sp.ms"></i></span>
+    @if (padGlyph()) {
+      <span class="sprint-key" aria-hidden="true">{{ padGlyph() }}</span>
+    } @else {
+      <span class="sprint-key kbd" aria-hidden="true">C</span>
     }
   </button>
+  <span class="sprint-sub" [attr.data-state]="sp.state" aria-hidden="true">{{ sprintTag(sp) }}</span>
   @if (sp.roll !== null && (sp.state === 'rolling' || sp.state === 'active')) {
     <div class="sprint-pop" data-testid="sprint-pop" aria-hidden="true">
       <app-d20 class="sprint-die" [value]="sp.roll" [duration]="dieMs" />
