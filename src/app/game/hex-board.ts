@@ -38,6 +38,7 @@ import { OUTLINE_LAYER, TargetOutline } from './target-outline';
 import { AuraLayer, AuraStyle, AuraTextures, createAuraTextures, splitHot } from './aura-layer';
 import { BASE_PITCH, INTRO, ScreenEllipse, easeInOutCubic, introZoom } from './mission-intro';
 import { frameGroup } from './group-frame';
+import { GUARD_POSE, MOTION, RouteRunner, Stance, bodyLean, buildRoute, passOffset, routeAt, squadStances, worldSpeed } from './squad-motion';
 
 const HEX_SIZE = 1;
 const HEX_HEIGHT = 0.35;
@@ -45,7 +46,7 @@ const HEX_HEIGHT = 0.35;
 const ROOM_FOG_CLEAR = 1.6;
 const HEX_GAP = 0.94; // raio visível em relação ao espaçamento → deixa uma fresta entre os hexágonos
 
-/** Peças com modelo 3D: velocidade da corrida entre hexágonos (3,6 m/s ≈ 2,8 hex/s). */
+/** Inimigos com modelo 3D: velocidade da corrida entre hexágonos (3,6 m/s ≈ 2,8 hex/s). */
 const RUN_SPEED = 3.6 * METER;
 /** Raio (em hexágonos) em que um garimpeiro não rendido faz o agente se abrigar na carga baixa. */
 const COVER_THREAT_RANGE = 6;
@@ -91,7 +92,8 @@ const GROUP_VIEW_RATE = 4;
 /** Velocidade do zoom out depois do fósforo (`setGroupClose`): uns 2 s até assentar. */
 const GROUP_CLOSE_RATE = 1.7;
 
-export const SECONDS_PER_HEX = (HEX_STEP * HEX_SIZE) / RUN_SPEED;
+/** Tempo de um hexágono ao vizinho na velocidade de cruzeiro dos agentes (marca os passos). */
+export const SECONDS_PER_HEX = (HEX_STEP * HEX_SIZE) / worldSpeed(MOTION.speed);
 /** Meia altura do disco da base: o disco apoia no hexágono e o modelo fica de pé sobre ele. */
 const BASE_TOP = 0.07;
 
@@ -223,6 +225,13 @@ interface UnitView extends Mover {
   yaw: number;
   /** Altura do chão sob o modelo, suavizada (o pulo soma `hop` por cima). */
   ground?: number;
+  /** Andando pela rota (`walkRoutes`): a postura do grupo parado não mexe nele. */
+  walking?: boolean;
+  /** Rapidez do giro para `yaw` agora (a virada da postura é mais lenta que a da corrida). */
+  turnRate?: number;
+  /** Guarda do agachado no grupo (`GUARD_POSE`): para onde vai (0 ou 1) e quanto já está. */
+  guard?: number;
+  guardMix?: number;
 }
 
 interface EnemyView extends Mover {
@@ -766,6 +775,11 @@ export class HexBoard {
   private readonly doorRuns = new Map<string, Set<string>>();
   private focusId: string | null = null;
   private moving = false;
+  /** Fila do grupo (`setSquad`) e a postura de cada um, calculada quando todos param. */
+  private squad: string[] | null = null;
+  private squadPoses: Map<string, Stance> | null = null;
+  /** Paradas do grupo até aqui: alterna a pose de quem vai atrás. */
+  private squadStops = 0;
   private inputEnabled = true;
   private disposed = false;
   /** Desenha a cada quadro (ver `setRendering`). */
@@ -1933,10 +1947,10 @@ export class HexBoard {
       u.epoch++;
       u.hop = 0;
       u.hex = { ...hex };
-      u.rig?.play(this.restClip(u), 0);
       const p = this.worldOf(hex);
       u.group.position.x = p.x;
       u.group.position.z = p.z;
+      this.rest(u, 0);
     }
     if (this.focusId) this.focus(this.focusId);
   }
@@ -1952,15 +1966,34 @@ export class HexBoard {
   /**
    * Anda com várias peças ao mesmo tempo (o grupo). O caminho aceso e a câmera acompanham
    * o líder; `onStep` roda a cada hexágono alcançado por qualquer uma delas.
+   *
+   * Com modelo 3D, cada um anda numa rota de curvas arredondadas (`squad-motion.ts`): acelera,
+   * freia nas curvas e no fim, e o grupo larga em sequência, na ordem dos caminhos (o líder
+   * primeiro). `pass` é a troca de lugar da fila: todos desviam para a mesma mão, e quem vai
+   * para a frente cruza com quem volta, cada um de um lado. `line` é a fila do grupo depois do
+   * movimento: quem chega já assume a postura tática dela, sem esperar os outros.
    */
   async moveUnits(
     leaderId: string,
     paths: ReadonlyMap<string, HexCoord[]>,
     onStep?: (id: string, hex: HexCoord) => void,
+    opts: { pass?: boolean; line?: readonly string[] } = {},
   ): Promise<void> {
     const walks = [...paths].filter(([id, p]) => this.units.has(id) && p.length);
     if (this.moving || !walks.length) return;
     this.moving = true;
+    const squadMoves = !!this.squad && walks.some(([id]) => this.squad!.includes(id));
+    if (squadMoves) this.squadStops++;
+    if (opts.line && opts.line.length > 1) {
+      // a postura já sai das posições de chegada
+      this.squad = [...opts.line];
+      const end = new Map(this.squad.flatMap((id) => {
+        const u = this.units.get(id);
+        const hex = paths.get(id)?.at(-1) ?? u?.hex;
+        return hex ? [[id, this.worldOf(hex)] as const] : [];
+      }));
+      this.squadPoses = squadStances(this.squad, end);
+    }
     // o caminho do líder continua aceso durante a caminhada e cada hexágono "pousa" quando a peça passa
     const lead = paths.get(leaderId) ?? [];
     this.selected = lead.at(-1) ?? null;
@@ -1968,35 +2001,136 @@ export class HexBoard {
     this.reachable.clear();
     this.refreshAuras();
     this.paintTiles();
-    await Promise.all(
-      walks.map(([id, path]) => this.walk(this.units.get(id)!, path, id === leaderId, (hex) => onStep?.(id, hex))),
-    );
-    this.selected = null;
-    this.path = [];
-    this.paintTiles();
-    this.moving = false;
-  }
-
-  private async walk(u: UnitView, path: HexCoord[], leader: boolean, onStep: (hex: HexCoord) => void): Promise<void> {
-    u.rig?.matchSpeed('run', RUN_SPEED);
-    u.rig?.play('run', 0.15);
-    const epoch = u.epoch;
-    for (const step of path) {
-      if (u.rig) {
-        const from = u.group.position;
-        const to = this.worldOf(step);
-        u.yaw = Math.atan2(to.x - from.x, to.z - from.z);
-        await this.runTo(u, step, RUN_SPEED, leader);
-      } else await this.hopTo(u, step, 260, leader);
-      if (u.epoch !== epoch) break;
-      u.hex = step;
+    const step = (u: UnitView, hex: HexCoord, leader: boolean) => {
+      u.hex = hex;
       if (leader) {
         this.path.shift();
         this.paintTiles();
       }
-      onStep(step);
+      onStep?.(u.id, hex);
+    };
+    const rigged = walks.filter(([id]) => this.units.get(id)!.rig);
+    await Promise.all([
+      ...walks
+        .filter(([id]) => !this.units.get(id)!.rig)
+        .map(([id, path]) => this.hopAlong(this.units.get(id)!, path, id === leaderId, step)),
+      this.walkRoutes(rigged, leaderId, step, !!opts.pass),
+    ]);
+    this.selected = null;
+    this.path = [];
+    this.paintTiles();
+    this.moving = false;
+    // o grupo parou: confere a postura de todos com as posições de verdade
+    if (squadMoves || opts.line) this.restSquad();
+  }
+
+  /** Peça sem modelo: pulinhos de hexágono em hexágono. */
+  private async hopAlong(
+    u: UnitView,
+    path: HexCoord[],
+    leader: boolean,
+    step: (u: UnitView, hex: HexCoord, leader: boolean) => void,
+  ): Promise<void> {
+    const epoch = u.epoch;
+    for (const hex of path) {
+      await this.hopTo(u, hex, 260, leader);
+      if (u.epoch !== epoch) return;
+      step(u, hex, leader);
     }
-    if (u.rig) u.rig.play(this.restClip(u), 0.3);
+  }
+
+  /**
+   * Personagens com modelo andam juntos, num laço só: cada um na sua rota (`RouteRunner`), com a
+   * passada misturada pela velocidade (`CharacterRig.locomote`) e o tronco inclinando ao acelerar
+   * e ao frear. Resolve quando todos chegam (ou saem, se a peça foi reposicionada no meio).
+   */
+  private walkRoutes(
+    walks: readonly (readonly [string, HexCoord[]])[],
+    leaderId: string,
+    step: (u: UnitView, hex: HexCoord, leader: boolean) => void,
+    pass: boolean,
+  ): Promise<void> {
+    if (!walks.length) return Promise.resolve();
+    const cruise = worldSpeed(MOTION.speed);
+    const movers = walks.map(([id, path], i) => {
+      const u = this.units.get(id)!;
+      const from = u.group.position;
+      const route = buildRoute(
+        { x: from.x, z: from.z },
+        path.map((h) => this.worldOf(h)),
+        MOTION,
+        pass ? 1 : 0,
+        pass ? passOffset() : 0,
+      );
+      // na troca de lugar todos saem juntos; andando, a fila larga em sequência
+      // a fila larga em sequência; na troca, quem vai para a frente sai primeiro
+      const runner = new RouteRunner(route, cruise, MOTION, i * (pass ? MOTION.passStagger : MOTION.stagger));
+      u.walking = true;
+      u.turnRate = undefined;
+      u.guard = 0;
+      return { u, path, runner, leader: id === leaderId, epoch: u.epoch, live: true };
+    });
+    let last = performance.now();
+    return new Promise((resolve) => {
+      const frame = (now: number) => {
+        const dt = this.disposed ? 1e3 : Math.min(0.05, (now - last) / 1000);
+        last = now;
+        for (const m of movers) {
+          if (!m.live) continue;
+          const { u, runner } = m;
+          if (u.epoch !== m.epoch) {
+            this.stopWalking(m.u);
+            m.live = false;
+            continue;
+          }
+          for (const i of runner.step(dt)) {
+            if (m.leader) {
+              this.camGoal.copy(this.worldOf(m.path[i]));
+              this.clampGoal();
+            }
+            step(u, m.path[i], m.leader);
+          }
+          const p = routeAt(runner.route, runner.s);
+          u.group.position.x = p.x;
+          u.group.position.z = p.z;
+          if (runner.v > 0) u.yaw = p.heading;
+          u.rig!.locomote(runner.v / METER);
+          u.rig!.pose.spine = bodyLean(runner.a, runner.v, cruise, runner.rates.up);
+          if (runner.done) {
+            this.stopWalking(u);
+            m.live = false;
+          }
+        }
+        if (movers.some((m) => m.live)) requestAnimationFrame(frame);
+        else resolve();
+      };
+      requestAnimationFrame(frame);
+    });
+  }
+
+  /**
+   * A guarda entra e sai junto com o agachar (a camada `pose` só é escrita enquanto muda, para
+   * não brigar com as cenas que também a usam, como o arrombamento). Andando, o tronco é da
+   * inclinação da corrida.
+   */
+  private updateGuard(u: UnitView, dt: number): void {
+    const goal = u.guard ?? 0;
+    const mix = u.guardMix ?? 0;
+    if (mix === goal || !u.rig) return;
+    const next = goal > mix ? Math.min(goal, mix + dt / 0.45) : Math.max(goal, mix - dt / 0.25);
+    u.guardMix = next;
+    const k = easeInOutCubic(next);
+    for (const [key, angle] of Object.entries(GUARD_POSE) as [keyof typeof GUARD_POSE, number][]) {
+      if (key === 'spine' && u.walking) continue;
+      u.rig.pose[key] = angle * k;
+    }
+  }
+
+  /** Fim da rota: tronco reto e o clipe de descanso. */
+  private stopWalking(u: UnitView): void {
+    u.walking = false;
+    if (u.rig) u.rig.pose.spine = 0;
+    this.rest(u, 0.3);
   }
 
   // ---------- portas ----------
@@ -2253,7 +2387,8 @@ export class HexBoard {
     if (!u) return;
     if (down) this.doorCrouch.add(unitId);
     else this.doorCrouch.delete(unitId);
-    u.rig?.play(down ? 'crouch' : this.restClip(u), down ? 0.35 : 0.45);
+    if (down) u.rig?.play('crouch', 0.35);
+    else this.rest(u, 0.45);
   }
 
   /** De quão longe da porta o agente chuta (ver `KICK_REACH`). */
@@ -2378,7 +2513,7 @@ export class HexBoard {
       Object.assign(leg, restLeg());
       u.hop = 0;
       lunge(0);
-      u.rig?.play(this.restClip(u), 0.3);
+      this.rest(u, 0.3);
     }
   }
 
@@ -2601,7 +2736,7 @@ export class HexBoard {
       u.group.position.z = from.z + (to.z - from.z) * t;
     });
     rig?.setTimeScale(clip, 1);
-    rig?.play(this.restClip(u), 0.25);
+    this.rest(u, 0.25);
   }
 
   /** Anima de 0 a 1 em `ms` (para na hora se o tabuleiro for desmontado). */
@@ -2676,7 +2811,7 @@ export class HexBoard {
       const p = this.worldOf(unitHex);
       u.group.position.x = p.x;
       u.group.position.z = p.z;
-      u.rig?.play(this.restClip(u), 0.3);
+      this.rest(u, 0.3);
     }
     if (e) {
       e.hex = { ...enemyHex };
@@ -3408,10 +3543,70 @@ export class HexBoard {
    * rendido a até `COVER_SURRENDERED_RANGE` hexágonos de caminho (contornando paredes):
    * está de pé cuidando dele.
    */
-  private restClip(u: UnitView): 'idle' | 'crouch' {
-    if (!this.crouchSpots.has(hexKey(u.hex)) || this.seenAgents.has(u.id)) return 'idle';
-    const walls = this.coverWalls();
-    return this.threatNear(u.hex, walls) && !this.surrenderedNear(u.hex, walls) ? 'crouch' : 'idle';
+  private restClip(u: UnitView): 'idle' | 'crouch' | 'look' {
+    if (this.crouchSpots.has(hexKey(u.hex)) && !this.seenAgents.has(u.id)) {
+      const walls = this.coverWalls();
+      if (this.threatNear(u.hex, walls) && !this.surrenderedNear(u.hex, walls)) return 'crouch';
+    }
+    // agrupado e parado: a postura tática (ver `setSquad`)
+    switch (this.squadStance(u)?.role) {
+      case 'alert':
+        return 'crouch';
+      case 'rear':
+        // o de trás vira e ora se abaixa, ora fica de pé olhando em volta (muda a cada parada)
+        return this.squadStops % 2 ? 'crouch' : 'look';
+      default:
+        return 'idle';
+    }
+  }
+
+  /** O agente para: o clipe de descanso e, agrupado, vira para onde a postura do grupo manda. */
+  private rest(u: UnitView, fade: number): void {
+    const clip = this.restClip(u);
+    u.rig?.play(clip, fade);
+    const stance = this.squadStance(u);
+    u.guard = stance && stance.role !== 'watch' && clip === 'crouch' ? 1 : 0;
+    if (stance && !this.doorCrouch.has(u.id)) {
+      u.yaw = stance.yaw;
+      u.turnRate = MOTION.turn;
+    }
+  }
+
+  /** Postura de `u` no grupo parado (`null` sozinho, fora do grupo ou andando). */
+  private squadStance(u: UnitView): Stance | null {
+    if (!this.squad || u.walking) return null;
+    // fora do centro do hexágono (colado na porta, numa cena): não é hora de postura
+    const home = this.worldOf(u.hex);
+    if (Math.hypot(u.group.position.x - home.x, u.group.position.z - home.z) > 0.05) return null;
+    if (!this.squadPoses) {
+      const at = new Map(this.squad.flatMap((id) => {
+        const m = this.units.get(id);
+        return m ? [[id, this.worldOf(m.hex)] as const] : [];
+      }));
+      this.squadPoses = squadStances(this.squad, at);
+    }
+    return this.squadPoses.get(u.id) ?? null;
+  }
+
+  /**
+   * Fila do grupo (da frente para trás), ou `null` sem grupo: parados, os agentes do grupo assumem
+   * a postura tática (o da frente ajoelha alerta, o de trás vigia as costas, o do meio fica de pé).
+   */
+  setSquad(line: readonly string[] | null): void {
+    const next = line && line.length > 1 ? [...line] : null;
+    if ((next ?? []).join() === (this.squad ?? []).join()) return;
+    this.squad = next;
+    this.squadPoses = null;
+    if (!this.moving) this.restSquad();
+  }
+
+  /** Quem está parado reassume a pose (a fila ou as posições mudaram). */
+  private restSquad(): void {
+    this.squadPoses = null;
+    for (const u of this.units.values()) {
+      if (!u.rig || u.walking || this.doorCrouch.has(u.id)) continue;
+      if (u.rig.isPlaying('idle') || u.rig.isPlaying('crouch') || u.rig.isPlaying('look')) this.rest(u, 0.4);
+    }
   }
 
   /** Paredes para a cobertura: as fixas e as portas fechadas. */
@@ -3452,7 +3647,8 @@ export class HexBoard {
   private refreshCover(): void {
     for (const u of this.units.values()) {
       if (!u.rig || this.doorCrouch.has(u.id)) continue;
-      if (u.rig.isPlaying('idle') || u.rig.isPlaying('crouch')) u.rig.play(this.restClip(u), 0.35);
+      if (u.walking) continue;
+      if (u.rig.isPlaying('idle') || u.rig.isPlaying('crouch') || u.rig.isPlaying('look')) this.rest(u, 0.35);
     }
   }
 
@@ -4474,8 +4670,8 @@ export class HexBoard {
     // a área de toque passa a cobrir o corpo todo
     u.hitbox.scale.set(0.8, def.height / 0.6, 0.8);
     u.hitbox.position.y = def.height / 2;
-    rig.play(this.restClip(u), 0);
     u.rig = rig;
+    this.rest(u, 0);
     // o destaque aquece de novo com o personagem animado (ver `warmSpotlight`)
     this.spotWarmDue = true;
   }
@@ -5119,7 +5315,8 @@ export class HexBoard {
         u.ground = u.ground === undefined ? ground : u.ground + (ground - u.ground) * (1 - Math.exp(-dt * 14));
         u.group.position.y = u.ground + u.hop + this.readyBounce(u.id, t);
         const turn = Math.atan2(Math.sin(u.yaw - u.group.rotation.y), Math.cos(u.yaw - u.group.rotation.y));
-        u.group.rotation.y += turn * (1 - Math.exp(-dt * 12));
+        u.group.rotation.y += turn * (1 - Math.exp(-dt * (u.turnRate ?? 12)));
+        this.updateGuard(u, dt);
         u.shadow.position.set(u.group.position.x, u.ground - BASE_TOP + 0.01, u.group.position.z);
         u.shadow.scale.setScalar(1.1);
         continue;

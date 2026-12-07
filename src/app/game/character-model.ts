@@ -6,6 +6,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { buildCuffClips } from './cuff-poses';
 import { buildSentryClips } from './sentry-poses';
+import { METER } from './model-catalog';
+import { MOTION, MotionTuning, gaitWeights } from './squad-motion';
 
 export { HEX_WIDTH_METERS, HUMANOID_ANIMS, METER, MODELS, heightOf } from './model-catalog';
 export type { ModelDef } from './model-catalog';
@@ -45,6 +47,11 @@ const CLIP_FALLBACK: Partial<Record<ClipName, ClipName>> = { sprint: 'run' };
  * velocidade da animação com a velocidade real da peça, sem os pés "patinarem".
  */
 const CLIP_SPEED: Partial<Record<ClipName, number>> = { walk: 0.97, run: 5.36, sprint: 8.25 };
+
+/** Clipes da passada misturada (`CharacterRig.locomote`), do parado ao correr. */
+const GAIT = ['idle', 'walk', 'run'] as const;
+/** Segundos para a passada misturada entrar por cima do clipe que estava tocando. */
+const GAIT_FADE_IN = 0.18;
 
 /** Do osso da cabeça ao topo do crânio, em metros, nos corpos da Quaternius. */
 const HEAD_TOP = 0.21;
@@ -142,6 +149,14 @@ function loadGltf(url: string): Promise<GLTF> {
 }
 
 /**
+ * Entrega um GLB já em memória para `url` (sem baixar): o laboratório de movimento
+ * (`tools/motion-lab`) leva os modelos dentro do próprio script.
+ */
+export function provideGltf(url: string, data: ArrayBuffer): void {
+  cache.set(url, loader.parseAsync(data, ''));
+}
+
+/**
  * Instância animada de um personagem: uma cópia do modelo (malhas compartilhadas,
  * esqueleto próprio), um `AnimationMixer` e troca de clipes com crossfade.
  */
@@ -164,6 +179,11 @@ export class CharacterRig {
   private readonly legBones: { bone: THREE.Object3D; bind: THREE.Quaternion }[] = [];
   /** Rotações locais que o clipe deu à perna no último quadro (devolvidas antes do mixer). */
   private legSaved: THREE.Quaternion[] | null = null;
+  /**
+   * Passada misturada (ver `locomote`): a velocidade atual (m/s), a cadência e quanto ela já
+   * entrou por cima do clipe anterior (0 a 1). `null` fora dela.
+   */
+  private gait: { speed: number; tuning: Pick<MotionTuning, 'cadence' | 'walkUntil' | 'runFrom'>; in: number } | null = null;
   /** Argolas e corrente da algema (criadas no primeiro `setCuffed(true)`). */
   private cuffs: { rings: THREE.Mesh[]; link: THREE.Mesh } | null = null;
 
@@ -232,7 +252,9 @@ export class CharacterRig {
   /** Toca um clipe em loop, com crossfade a partir do atual. */
   play(name: ClipName, fade = 0.25): void {
     const next = this.action(name);
-    if (!next || next === this.current) return;
+    if (!next) return;
+    if (this.gait) return this.leaveGait(next, fade);
+    if (next === this.current) return;
     next.reset().setEffectiveWeight(1).play();
     if (this.current && fade > 0) next.crossFadeFrom(this.current, fade, true);
     else this.current?.stop();
@@ -247,6 +269,7 @@ export class CharacterRig {
   scrub(name: ClipName, t: number, fade = 0.1): boolean {
     const action = this.actions.get(name);
     if (!action) return false;
+    if (this.gait) this.leaveGait(null, fade);
     if (action !== this.current) {
       action.reset().setEffectiveWeight(1).play();
       action.timeScale = 0;
@@ -295,6 +318,76 @@ export class CharacterRig {
     const action = this.actions.get(name);
     const clipSpeed = CLIP_SPEED[name];
     if (action && clipSpeed) action.timeScale = worldSpeed / (clipSpeed * this.scale);
+  }
+
+  /**
+   * Passada misturada pela velocidade `speed` (m/s, a do mundo dividida por `METER`): parado,
+   * andar e correr tocam juntos, com pesos pela velocidade (`gaitWeights`) e no mesmo ponto do
+   * ciclo (o pé que pisa num é o que pisa no outro), na cadência que casa a passada com o chão.
+   * Chamar a cada quadro enquanto anda; `play` (ou `scrub`) sai dela com crossfade.
+   */
+  locomote(speed: number, tuning: Pick<MotionTuning, 'cadence' | 'walkUntil' | 'runFrom'> = MOTION): void {
+    const [idle, walk, run] = GAIT.map((n) => this.actions.get(n));
+    if (!idle || !walk || !run) {
+      // biblioteca sem os três clipes: corre no clipe que tiver
+      this.play('run', 0.15);
+      this.matchSpeed('run', speed * METER);
+      return;
+    }
+    if (!this.gait) {
+      // entra por cima do clipe atual: ele sai sumindo e a passada sobe junto (`update`)
+      const prev = this.current;
+      for (const a of [walk, run]) if (a !== prev) a.reset().setEffectiveWeight(0).play();
+      if (idle !== prev) idle.reset().setEffectiveWeight(0).play();
+      // o correr acompanha o andar no mesmo ponto do ciclo
+      run.time = (walk.time / walk.getClip().duration) * run.getClip().duration;
+      if (prev && !GAIT.some((n) => this.actions.get(n) === prev)) prev.fadeOut(GAIT_FADE_IN);
+      this.gait = { speed, tuning, in: prev && prev !== idle ? 0 : 1 };
+      this.current = null;
+    }
+    this.gait.speed = speed;
+    this.gait.tuning = tuning;
+  }
+
+  /** Pesos e velocidades dos clipes da passada neste quadro. */
+  private applyGait(dt: number): void {
+    const g = this.gait!;
+    g.in = Math.min(1, g.in + dt / GAIT_FADE_IN);
+    const [idle, walk, run] = GAIT.map((n) => this.actions.get(n)!);
+    const w = gaitWeights(g.speed, g.tuning);
+    // o que falta para 1 enquanto a passada entra é do clipe anterior, que está sumindo
+    idle.setEffectiveWeight(w.idle * g.in);
+    walk.setEffectiveWeight(w.walk * g.in);
+    run.setEffectiveWeight(w.run * g.in);
+    // ciclos por segundo de cada clipe na velocidade de agora; os dois andam no ritmo misturado
+    const moving = w.walk + w.run;
+    const rate = (name: 'walk' | 'run', a: THREE.AnimationAction) =>
+      (g.speed * g.tuning.cadence) / (CLIP_SPEED[name]! * a.getClip().duration);
+    const cycles = moving > 0 ? (w.walk * rate('walk', walk) + w.run * rate('run', run)) / moving : 0;
+    walk.timeScale = cycles * walk.getClip().duration;
+    run.timeScale = cycles * run.getClip().duration;
+    idle.timeScale = 1;
+  }
+
+  /** Sai da passada para `next` (ou para nada, quando quem chama cuida do próximo clipe). */
+  private leaveGait(next: THREE.AnimationAction | null, fade: number): void {
+    const parts = GAIT.map((n) => this.actions.get(n)!);
+    this.gait = null;
+    for (const a of parts) {
+      if (a === next) continue;
+      if (fade > 0 && a.getEffectiveWeight() > 0) a.fadeOut(fade);
+      else a.stop();
+    }
+    if (next) {
+      if (parts.includes(next) && next.getEffectiveWeight() > 0) {
+        next.setEffectiveWeight(1);
+        next.timeScale = 1;
+      } else {
+        next.reset().setEffectiveWeight(1).play();
+        if (fade > 0) next.fadeIn(fade);
+      }
+    }
+    this.current = next;
   }
 
   /** Mostra ou esconde a algema nos pulsos (para as poses `cuffed` e `kneel`). */
@@ -365,6 +458,7 @@ export class CharacterRig {
       this.legBones.forEach((b, i) => b.bone.quaternion.copy(this.legSaved![i]));
       this.legSaved = null;
     }
+    if (this.gait) this.applyGait(dt);
     this.mixer.update(dt);
     for (const key in this.pose) {
       const k = key as PoseKey;
