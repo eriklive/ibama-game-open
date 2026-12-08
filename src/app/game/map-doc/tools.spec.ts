@@ -108,3 +108,41 @@ describe('ferramentas do construtor', () => {
     expect(windowAt(doc, at(3, 5, 0, 0.4))).toEqual({ a: { col: 3, row: 5 }, b: { col: 3, row: 6 } });
   });
 });
+
+describe('ferramenta Rota', () => {
+  const tap = (t: ToolController, h: Hit) => {
+    t.down(h);
+    t.up(h);
+  };
+
+  it('toque no inimigo, depois nos pontos; toque de novo num ponto tira', () => {
+    const { history, tools, said } = setup();
+    tools.setTool('route');
+    tap(tools, at(5, 5));
+    expect(said[0]).toMatch(/inimigo primeiro/);
+    tools.setTool('enemy');
+    tap(tools, at(2, 2));
+    tools.setTool('route');
+    tap(tools, at(2, 2));
+    tap(tools, at(8, 2));
+    tap(tools, at(8, 6));
+    const id = history.value.enemies[0].id;
+    expect(history.value.enemies[0].patrol).toEqual([{ col: 2, row: 2 }, { col: 8, row: 2 }, { col: 8, row: 6 }]);
+    tap(tools, at(8, 2));
+    expect(history.value.enemies.find((e) => e.id === id)!.patrol).toEqual([{ col: 2, row: 2 }, { col: 8, row: 6 }]);
+    history.undo();
+    expect(history.value.enemies[0].patrol).toHaveLength(3);
+  });
+
+  it('arrastar um ponto muda o ponto de lugar (um passo do desfazer)', () => {
+    const { history, tools } = setup();
+    tools.setTool('enemy');
+    tap(tools, at(2, 2));
+    tools.setTool('route');
+    tap(tools, at(8, 2));
+    drag(tools, at(8, 2), at(10, 4));
+    expect(history.value.enemies[0].patrol).toEqual([{ col: 2, row: 2 }, { col: 10, row: 4 }]);
+    history.undo();
+    expect(history.value.enemies[0].patrol).toEqual([{ col: 2, row: 2 }, { col: 8, row: 2 }]);
+  });
+});

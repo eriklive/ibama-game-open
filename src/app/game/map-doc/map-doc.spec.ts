@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { hexKey } from '../hex';
+import { enemyMove, moveWaypoint, officialId, setDocInfo, setEnemyMove, toggleWaypoint, updateEnemy, wanderZoneAt } from './map-doc';
 import {
   addRoom, addWalls, checkDoor, checkProp, checkWindow, doorAt, eraseAt, fillGround, groundAt, interior, isWall,
   moveEnemy, moveProp, moveRoom, moveWallRun, newDoc, paintGround, parseDoc, perimeter, placeDoor, placeEnemy, placeProp,
@@ -203,5 +204,55 @@ describe('mapa', () => {
     expect(d.ground).toEqual(['gg']);
     expect(d.walls).toEqual([]);
     expect(d.id).toBe('estudio-a');
+  });
+});
+
+describe('setDocInfo e officialId', () => {
+  it('põe e tira subtítulo e fase', () => {
+    let d = setDocInfo(newDoc('A'), { subtitle: ' Rio ', phase: 2.2 });
+    expect(d.subtitle).toBe('Rio');
+    expect(d.phase).toBe(2);
+    expect(parseDoc(JSON.stringify(d)).phase).toBe(2);
+    d = setDocInfo(d, { subtitle: '', phase: 0 });
+    expect('subtitle' in d || 'phase' in d).toBe(false);
+  });
+
+  it('o id oficial é o do Estúdio sem o prefixo', () => {
+    expect(officialId('estudio-sitio')).toBe('sitio');
+    expect(officialId('hangar')).toBe('hangar');
+  });
+});
+
+describe('jeito de andar dos inimigos', () => {
+  const base = () => placeEnemy(addRoom(newDoc('t', 20, 16), { cols: [3, 9], rows: [3, 8] }), { col: 5, row: 5 }, { model: 'garimpeiro', name: 'G' });
+
+  it('rota: pontos entram no fim, saem pelo toque, e o primeiro fica', () => {
+    let d = base();
+    const id = d.enemies[0].id;
+    d = updateEnemy(d, id, { vigia: 'cigarro' });
+    d = toggleWaypoint(d, id, { col: 12, row: 5 });
+    expect(d.enemies[0].patrol).toHaveLength(2);
+    expect(d.enemies[0].vigia).toBeUndefined();
+    expect(enemyMove(d.enemies[0])).toBe('rota');
+    expect(toggleWaypoint(d, id, { col: 5, row: 5 })).toBe(d);
+    expect(toggleWaypoint(d, id, { col: 3, row: 3 })).toBe(d); // parede
+    d = moveWaypoint(d, id, 1, { col: 13, row: 6 });
+    expect(d.enemies[0].patrol[1]).toEqual({ col: 13, row: 6 });
+    d = toggleWaypoint(d, id, { col: 13, row: 6 });
+    expect(enemyMove(d.enemies[0])).toBe('parado');
+  });
+
+  it('vagueia: pelo lado de dentro do cômodo, ou em volta fora dele', () => {
+    let d = base();
+    const id = d.enemies[0].id;
+    d = setEnemyMove(toggleWaypoint(d, id, { col: 7, row: 6 }), id, 'vagueia');
+    expect(d.enemies[0].wander).toEqual({ cols: [4, 8], rows: [4, 7] });
+    expect(d.enemies[0].patrol).toEqual([{ col: 5, row: 5 }]);
+    expect(wanderZoneAt(d, { col: 1, row: 14 })).toEqual({ cols: [0, 5], rows: [10, 15] });
+    // saindo da área, ela vem junto para o lugar novo
+    d = moveEnemy(d, id, { col: 14, row: 10 });
+    expect(d.enemies[0].wander).toEqual(wanderZoneAt(d, { col: 14, row: 10 }));
+    d = setEnemyMove(d, id, 'parado');
+    expect(d.enemies[0].wander).toBeUndefined();
   });
 });

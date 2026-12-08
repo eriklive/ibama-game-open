@@ -7,17 +7,18 @@ import { CHARACTERS, Ground, MAPS, StructureKind } from '../../game/maps';
 import { MODELS } from '../../game/model-catalog';
 import { SaveGames } from '../../game/save-game';
 import { e2eProbe } from '../../game/e2e-probe';
+import { FASES } from '../../game/fases';
 import { fromGameMap } from '../../game/map-doc/convert';
 import { History } from '../../game/map-doc/history';
 import {
   DocWindow, ENEMY_TEMPLATES, GROUND_LABEL, MapDoc, PropKind, WINDOW_WIDTHS, docId, doorAt, newDoc, normalizeRot, parseDoc,
-  propAt, removeDoor, removeEnemy, removeProp, removeRoom, removeWalls, removeWindow, renameDoc, resizeDoc, rotateProp,
+  propAt, removeDoor, removeEnemy, removeProp, removeRoom, removeWalls, removeWindow, renameDoc, resizeDoc, setDocInfo, officialId, ModelSpec, setPropModel, EnemyMove, WANDER_RADIUS, enemyMove, setEnemyMove, rotateProp,
   sameWindow, setDoor, setPropKind, setRoomKind, setWindowWidth, updateEnemy,
 } from '../../game/map-doc/map-doc';
 import { StoredMapInfo, deleteStoredMap, listStoredMaps, loadStoredMap, saveStoredMap } from '../../game/map-doc/map-store';
 import { Hit, Selection, TOOLS, ToolController, ToolId } from '../../game/map-doc/tools';
 import { DocIssue, validateDoc } from '../../game/map-doc/validate';
-import { PROPS, propEntry } from '../catalog';
+import { PROPS, fileLabel, modelFiles, propEntry } from '../catalog';
 import { BuilderView, WallView } from './builder-view';
 
 const GROUNDS: Ground[] = ['grass', 'dirt', 'floor', 'runway', 'apron'];
@@ -80,6 +81,15 @@ export class MapBuilder implements OnDestroy {
   protected readonly characters = CHARACTERS;
   protected readonly gameMaps = MAPS.filter((m) => m.available);
   protected readonly defaultLock = DOOR_RULES.lock;
+  protected readonly wanderRadius = WANDER_RADIUS;
+  protected readonly fileLabel = fileLabel;
+  /** Os GLB de `public/assets` que dá para pôr no mapa (lidos do manifest). */
+  protected readonly modelFiles = signal<string[]>([]);
+  protected readonly enemyMoves: { id: EnemyMove; label: string }[] = [
+    { id: 'parado', label: 'Parado' },
+    { id: 'rota', label: 'Rota' },
+    { id: 'vagueia', label: 'Vagueia' },
+  ];
 
   protected readonly ctl = new ToolController({
     doc: () => this.history.value,
@@ -123,12 +133,13 @@ export class MapBuilder implements OnDestroy {
         return doc.starts[sel.index] ? { type: 'start' as const, index: sel.index, at: doc.starts[sel.index] } : null;
       case 'enemy': {
         const e = doc.enemies.find((x) => x.id === sel.id);
-        return e ? { type: 'enemy' as const, enemy: e } : null;
+        return e ? { type: 'enemy' as const, enemy: e, move: enemyMove(e) } : null;
       }
     }
   });
 
   constructor() {
+    void modelFiles().then((files) => this.modelFiles.set(files));
     // testes de ponta a ponta: lê o documento e onde fica um hexágono na tela
     e2eProbe('estudio', {
       doc: () => this.history.value,
@@ -289,8 +300,18 @@ export class MapBuilder implements OnDestroy {
     this.select(null);
   }
 
-  protected setPropKind(at: HexCoord, kind: PropKind): void {
+  protected setPropKind(at: HexCoord, kind: Exclude<PropKind, 'model'>): void {
     this.edit((d) => setPropKind(d, at, kind));
+  }
+
+  protected setPropModel(at: HexCoord, patch: Partial<ModelSpec>): void {
+    this.edit((d) => setPropModel(d, at, patch));
+  }
+
+  /** Escolhe um arquivo 3D da paleta (e pega a ferramenta Objeto). */
+  protected pickModel(url: string): void {
+    this.ctl.opts.model = url;
+    this.setOpt('prop', 'model', 'prop');
   }
 
   protected setDoorState(at: HexCoord, state: DoorState, lock?: number): void {
@@ -315,6 +336,15 @@ export class MapBuilder implements OnDestroy {
     this.edit((d) => updateEnemy(d, id, patch));
   }
 
+  /** Rota: além de marcar, já pega a ferramenta Rota (é com ela que se põem os pontos). */
+  protected setEnemyMove(id: string, move: EnemyMove): void {
+    this.edit((d) => setEnemyMove(d, id, move));
+    if (move === 'rota') {
+      this.setTool('route');
+      this.say('Toque no mapa para pôr os pontos da rota.');
+    }
+  }
+
   protected setFacing(id: string, at: HexCoord, dir: number): void {
     // seis vizinhos em volta, a partir do leste, no sentido horário
     const odd = at.col & 1;
@@ -336,6 +366,13 @@ export class MapBuilder implements OnDestroy {
     if (!trimmed || trimmed === this.doc().name) return;
     this.edit((d) => renameDoc(d, trimmed));
   }
+
+  protected setInfo(info: { subtitle?: string; phase?: number }): void {
+    this.edit((d) => setDocInfo(d, info));
+  }
+
+  /** Nome do arquivo exportado: o id sem o `estudio-` (é o id que a fase oficial terá). */
+  protected readonly officialFile = computed(() => `${officialId(this.doc().id)}.json`);
 
   protected resize(cols: number, rows: number): void {
     if (!cols || !rows) return;
@@ -374,7 +411,9 @@ export class MapBuilder implements OnDestroy {
   protected importGame(id: string): void {
     const map = MAPS.find((m) => m.id === id);
     if (!map) return;
-    const doc = fromGameMap(map);
+    // fase em JSON: o documento original, sem perder nada na volta
+    const fase = FASES.find((f) => f.id === id);
+    const doc = fase ? { ...parseDoc(fase.doc), id: `estudio-${id}` } : fromGameMap(map);
     this.open({ ...doc, name: `${map.name} (cópia)`, id: this.freeId(doc.id) });
   }
 
@@ -395,9 +434,9 @@ export class MapBuilder implements OnDestroy {
     this.open({ ...d, name: `${d.name} (cópia)`, id: this.freeId(docId(`${d.name} copia`)) });
   }
 
-  /** Id que ainda não existe entre os guardados. */
+  /** Id que ainda não existe entre os guardados nem entre os mapas do jogo. */
   private freeId(id: string): string {
-    const used = new Set(listStoredMaps().map((m) => m.id));
+    const used = new Set([...listStoredMaps().map((m) => m.id), ...MAPS.map((m) => m.id)]);
     if (!used.has(id)) return id;
     let n = 2;
     while (used.has(`${id}-${n}`)) n++;
@@ -409,7 +448,7 @@ export class MapBuilder implements OnDestroy {
     const blob = new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `${doc.id}.json`;
+    a.download = this.officialFile();
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
@@ -421,7 +460,11 @@ export class MapBuilder implements OnDestroy {
     if (!file) return;
     try {
       const doc = parseDoc(await file.text());
-      this.open({ ...doc, id: listStoredMaps().some((m) => m.id === doc.id) && doc.id !== this.doc().id ? this.freeId(doc.id) : doc.id });
+      // um JSON de fase oficial tem o id do jogo: guardado aqui, ganha o `estudio-` (senão o jogo
+      // abriria a fase oficial no lugar dele)
+      const id = MAPS.some((m) => m.id === doc.id) ? `estudio-${doc.id}` : doc.id;
+      const taken = listStoredMaps().some((m) => m.id === id) && id !== this.doc().id;
+      this.open({ ...doc, id: taken ? this.freeId(id) : id });
       this.say(`Mapa “${doc.name}” importado.`);
     } catch (e) {
       this.say(`Arquivo não é um mapa: ${(e as Error).message}`);

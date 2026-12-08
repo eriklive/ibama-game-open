@@ -17,6 +17,7 @@ Textos, nomes e comentários em português.
 | `src/app/ui/hud/hud-base.css` | Base visual compartilhada da HUD (botões, `.paper`, `.stencil`, `.pad-glyph`, `.objective`, `.sr-only`, `fade-in`, `slap`). |
 | `src/app/screens/<tela>/` | Uma tela por rota. **Orquestra**: liga estado, tabuleiro 3D e componentes de UI. |
 | `src/app/game/map-doc/` | O mapa como dados (`MapDoc`, JSON) e as ferramentas do construtor: operações puras, conversão para `GameMap`, conferência, desfazer. Tudo com spec. |
+| `src/app/game/fases/` | Fases oficiais em JSON (exportadas do Estúdio; o nome do arquivo é o id). O `index.ts` é gerado (`npm run fases`). |
 | `src/app/studio/` | **Estúdio** (`#/estudio`, carregado só quando aberto): construtor de mapa 3D e navegador de assets. Catálogo do que se põe no mapa em `studio/catalog.ts`. Ver `docs/estudio.md`. |
 
 ## Regra principal: feature nova não entra inteira no `GameScreen`

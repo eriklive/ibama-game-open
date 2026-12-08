@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { COVER_HEIGHT, GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, playArea, structureView } from './maps';
+import { GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, lowCoverHexes, playArea, structureView } from './maps';
+import { buildMapModel } from './map-models';
 import { NPC_TARGET } from './tap-targets';
 import { HEX_STEP, HexArea, HexCoord, hexDistance, hexKey, hexNeighbors, hexToWorld, reachableHexes, sameHex, worldToHex } from './hex';
 import { APPROACH_FX, waveArrival, waveBump, waveDuration } from './approach-fx';
@@ -543,6 +544,8 @@ export interface HexBoardCallbacks {
 export class HexBoard {
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
+  /** Objetos de arquivo 3D (`GameMap.models`) já carregados e postos no tabuleiro. */
+  modelsLoaded = 0;
   private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.1, 400);
   private readonly raycaster = new THREE.Raycaster();
   /** Chão da missão (instanciado); `tiles` é o índice por `hexKey`. */
@@ -3515,8 +3518,22 @@ export class HexBoard {
       if (h.rot) fuel.rotation.y += (h.rot * Math.PI) / 180;
       this.field.attach(tile, this.housed(h, fuel));
     }
-    const low = new Set((this.map.cover ?? []).filter((c) => COVER_HEIGHT[c.kind] === 'low').map(hexKey));
-    for (const key of low) {
+    // objetos de arquivo 3D (Estúdio): o lugar fica guardado e o modelo entra quando carregar
+    for (const m of this.map.models ?? []) {
+      const tile = this.tiles.get(hexKey(m));
+      if (!tile) continue;
+      if (m.blocks) tile.baseColor.set(0xa8987a);
+      const holder = new THREE.Group();
+      this.field.attach(tile, this.housed(m, holder));
+      buildMapModel(m).then(
+        (model) => {
+          holder.add(model);
+          this.modelsLoaded++;
+        },
+        (e) => console.warn(`Objeto 3D não carregou: ${m.url}`, e),
+      );
+    }
+    for (const key of lowCoverHexes(this.map)) {
       const [col, row] = key.split(',').map(Number);
       for (const n of hexNeighbors({ col, row })) this.crouchSpots.add(hexKey(n));
     }

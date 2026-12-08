@@ -18,7 +18,8 @@ import { COVER_HEIGHT, CoverKind } from '../game/maps';
 import { MODELS, ModelDef } from '../game/model-catalog';
 import { buildDiningTable } from '../game/prop-models';
 import { buildCover, buildFuelProps, buildHangar, buildHouse, buildPlane } from '../game/scenery';
-import type { PropKind } from '../game/map-doc/map-doc';
+import type { ModelSpec, PropKind } from '../game/map-doc/map-doc';
+import { buildMapModel } from '../game/map-models';
 
 /** Tamanho do hexágono nas cenas do Estúdio (o mesmo do tabuleiro: raio 1). */
 export const HEX_SIZE = 1;
@@ -54,10 +55,43 @@ export const PROPS: PropEntry[] = [
   { kind: 'keys', name: 'Quadro de chaves', height: height('keys'), wall: 'fundo', group: 'Missão' },
 ];
 
-export const propEntry = (kind: PropKind): PropEntry => PROPS.find((p) => p.kind === kind) ?? PROPS[0];
+/** Entrada do objeto de arquivo 3D (não está em `PROPS`: a paleta lista os arquivos). */
+export const MODEL_ENTRY: PropEntry = { kind: 'model', name: 'Arquivo 3D', height: 'deco', group: 'Carga' };
 
-/** Modelo 3D de um objeto, igual ao do jogo (`seed` e `col` como em `HexBoard.buildCargo`). */
-export function buildProp(kind: PropKind, h: HexCoord = { col: 0, row: 0 }, rot = 0): THREE.Object3D {
+export const propEntry = (kind: PropKind): PropEntry =>
+  kind === 'model' ? MODEL_ENTRY : (PROPS.find((p) => p.kind === kind) ?? PROPS[0]);
+
+/** Nome curto de um arquivo (`assets/props/tambor.glb` → `tambor`). */
+export const fileLabel = (url: string): string => url.split('/').pop()!.replace(/\.[^.]+$/, '');
+
+/** Os GLB de `public/assets` que servem de objeto (personagens e animações ficam de fora). */
+export async function modelFiles(): Promise<string[]> {
+  try {
+    const res = await fetch('assets/manifest.json', { cache: 'no-cache' });
+    const { files } = (await res.json()) as { files: { path: string; type: string }[] };
+    return files
+      .filter((f) => f.type === 'model' && /\.(glb|gltf)$/i.test(f.path) && !/^assets\/(characters|anims)\//.test(f.path))
+      .map((f) => f.path);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Modelo 3D de um objeto, igual ao do jogo (`seed` e `col` como em `HexBoard.buildCargo`). O de
+ * arquivo (`model`) chega depois: aqui sai um grupo vazio que o recebe quando o GLB carregar.
+ */
+export function buildProp(kind: PropKind, h: HexCoord = { col: 0, row: 0 }, rot = 0, spec?: Pick<ModelSpec, 'url' | 'scale'>): THREE.Object3D {
+  if (kind === 'model') {
+    const holder = new THREE.Group();
+    if (spec?.url) {
+      buildMapModel({ url: spec.url, rot, scale: spec.scale }).then(
+        (o) => holder.add(o),
+        () => holder.add(missingModel()),
+      );
+    }
+    return holder;
+  }
   const model =
     kind === 'fuel'
       ? buildFuelProps(h.col * 13 + h.row * 7)
@@ -66,6 +100,13 @@ export function buildProp(kind: PropKind, h: HexCoord = { col: 0, row: 0 }, rot 
         : buildCover(kind, h.col * 31 + h.row * 17, h.col);
   if (rot) model.rotation.y += (rot * Math.PI) / 180;
   return model;
+}
+
+/** Caixa vermelha de arame no lugar de um arquivo que não carregou. */
+function missingModel(): THREE.Object3D {
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), new THREE.MeshBasicMaterial({ color: 0xff5a4e, wireframe: true }));
+  box.position.y = 0.6;
+  return box;
 }
 
 /** Peça montada por código, mostrada no navegador de assets. */

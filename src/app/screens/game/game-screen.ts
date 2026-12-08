@@ -461,6 +461,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
           interrogation: !!this.interrogation(),
           notice: this.notice()?.text ?? null, intro: !!this.intro(), lesson: this.lesson(),
           players: Object.fromEntries(CHARACTERS.map((ch) => [ch.id, this.chipPlayer(ch)])),
+          models: this.board?.modelsLoaded ?? 0,
         };
       },
       hexPoint: (col: number, row: number) => {

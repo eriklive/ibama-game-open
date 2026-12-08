@@ -8,6 +8,9 @@ import type { HiddenItem } from './search';
 import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea } from './hex';
 import { Terrain, openWorld } from './world';
 import { inStructure, wallAxis } from './structure';
+import { FASES } from './fases';
+import { toGameMap } from './map-doc/convert';
+import { parseDoc } from './map-doc/map-doc';
 
 /** Carga e móveis que servem de cobertura (o desenho de cada um fica em `scenery.ts`). */
 export type CoverKind =
@@ -60,6 +63,21 @@ export interface Structure {
   fog?: { room: HexRect; door: HexCoord }[];
 }
 
+/**
+ * Objeto de arquivo 3D no mapa: um GLB qualquer de `public/assets`, em metros (a unidade do
+ * glTF), em pé no meio do hexágono. Bloqueia como a carga: `high` passagem e visão, `low` só
+ * passagem (e esconde quem está colado); sem `blocks`, é só decoração.
+ */
+export interface MapModel extends HexCoord {
+  /** Caminho a partir da raiz do site (`assets/props/tambor.glb`). */
+  url: string;
+  /** Giro em graus. */
+  rot?: number;
+  /** Escala (1 = o tamanho do arquivo). */
+  scale?: number;
+  blocks?: 'high' | 'low';
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -97,6 +115,8 @@ export interface GameMap {
   props?: (HexCoord & { rot?: number })[];
   /** Hexágonos ocupados pelo avião estacionado: bloqueiam passagem e visão. */
   plane?: HexCoord[];
+  /** Objetos de arquivo 3D (GLB de `public/assets`), postos pelo Estúdio (ver `MapModel`). */
+  models?: MapModel[];
   /**
    * Estruturas cobertas (hangar, casa…). Toda estrutura com telhado segue as mesmas regras
    * (ver `structureView`): o telhado some com um agente dentro ou perto de uma das portas
@@ -225,8 +245,10 @@ export const COVER_HEIGHT: Record<CoverKind, 'high' | 'low'> = {
   tv: 'low',
 };
 
-const coverOf = (map: GameMap, height: 'high' | 'low'): HexCoord[] =>
-  (map.cover ?? []).filter((c) => COVER_HEIGHT[c.kind] === height);
+const coverOf = (map: GameMap, height: 'high' | 'low'): HexCoord[] => [
+  ...(map.cover ?? []).filter((c) => COVER_HEIGHT[c.kind] === height),
+  ...(map.models ?? []).filter((m) => m.blocks === height),
+];
 
 const areas = new WeakMap<GameMap, HexArea>();
 
@@ -325,7 +347,8 @@ const AEROPORTO_LAYOUT = parseLayout([
  */
 const AEROPORTO = openWorld(AEROPORTO_LAYOUT, { center: { col: 22, row: 19 }, radius: 26 }, 100);
 
-export const MAPS: GameMap[] = [
+/** Mapas escritos em TypeScript. `MAPS` junta a eles os oficiais em JSON (`game/fases/`). */
+const CODE_MAPS: GameMap[] = [
   {
     id: 'teste-12x12',
     name: 'Campo de teste',
@@ -516,6 +539,23 @@ export const MAPS: GameMap[] = [
     enemies: [],
   },
 ];
+
+/**
+ * Junta os mapas do código com os oficiais em JSON (`game/fases/*.json`, exportados pelo
+ * Estúdio). Uma fase em JSON com o mesmo número de uma fase "Em breve" do código toma o lugar
+ * dela; um JSON com o id de um mapa do código também o substitui. Mapa em JSON com defeito
+ * derruba a abertura (o spec das fases pega antes).
+ */
+export function mergeMaps(code: readonly GameMap[], json: readonly GameMap[]): GameMap[] {
+  const replaced = (m: GameMap) =>
+    json.some((j) => j.id === m.id || (!m.available && m.phase !== undefined && j.phase === m.phase));
+  return [...code.filter((m) => !replaced(m)), ...json];
+}
+
+/** Os mapas oficiais em JSON, já como `GameMap`. */
+export const JSON_MAPS: GameMap[] = FASES.map(({ id, doc }) => toGameMap({ ...parseDoc(doc), id }));
+
+export const MAPS: GameMap[] = mergeMaps(CODE_MAPS, JSON_MAPS);
 
 /** As fases do menu inicial, em ordem (as bloqueadas aparecem, mas não abrem). */
 export const PHASES: GameMap[] = MAPS.filter((m) => m.phase).sort((a, b) => a.phase! - b.phase!);

@@ -11,11 +11,11 @@ import type { Ground, HexRect, StructureKind } from '../maps';
 import {
   DocWindow, ENEMY_TEMPLATES, MapDoc, PropKind, addRoom, addWalls, checkDoor, checkProp, checkRoom, checkStand, checkWindow,
   doorAt, enemyAt, eraseAt, fillGround, inBounds, isWall, moveEnemy, moveProp, moveRoom, moveWallRun, paintGround,
-  placeDoor, placeEnemy, placeProp, placeWindow, propAt, rectBetween, roomAt, setStart, setTrees, startAt, wallAxisAt,
-  wallLine, wallRun, windowsAt,
+  moveWaypoint, placeDoor, placeEnemy, placeProp, placeWindow, propAt, rectBetween, roomAt, setStart, setTrees, startAt,
+  toggleWaypoint, wallAxisAt, wallLine, wallRun, windowsAt,
 } from './map-doc';
 
-export type ToolId = 'select' | 'ground' | 'fill' | 'tree' | 'wall' | 'room' | 'door' | 'window' | 'prop' | 'start' | 'enemy' | 'erase';
+export type ToolId = 'select' | 'ground' | 'fill' | 'tree' | 'wall' | 'room' | 'door' | 'window' | 'prop' | 'start' | 'enemy' | 'route' | 'erase';
 
 export interface ToolDef {
   id: ToolId;
@@ -40,6 +40,7 @@ export const TOOLS: ToolDef[] = [
   { id: 'tree', label: 'Mata', key: 't', icon: '♣', hint: 'Arraste para plantar árvores (Shift corta).' },
   { id: 'start', label: 'Início', key: 'i', icon: '★', hint: 'Toque onde o agente escolhido começa.' },
   { id: 'enemy', label: 'Inimigo', key: 'n', icon: '☗', hint: 'Toque para pôr um inimigo parado (vigia).' },
+  { id: 'route', label: 'Rota', key: 'u', icon: '⤳', hint: 'Toque no inimigo e depois nos pontos da rota (ida e volta). Toque num ponto para tirar; arraste para mudar.' },
   { id: 'erase', label: 'Borracha', key: 'e', icon: '⌫', hint: 'Arraste para apagar o que estiver por cima.' },
 ];
 
@@ -48,6 +49,8 @@ export interface ToolOptions {
   /** Raio do pincel (0 = um hexágono). */
   brush: number;
   prop: PropKind;
+  /** Arquivo 3D do próximo objeto, quando `prop` é `model` (`assets/props/tambor.glb`). */
+  model: string;
   /** Giro do próximo objeto (graus). */
   rot: number;
   roomKind: StructureKind;
@@ -63,6 +66,7 @@ export const DEFAULT_OPTIONS: ToolOptions = {
   ground: 'dirt',
   brush: 0,
   prop: 'crates',
+  model: '',
   rot: 0,
   roomKind: 'house',
   windowWidth: 1.6,
@@ -97,7 +101,7 @@ export interface Preview {
   /** Retângulo do cômodo sendo arrastado. */
   rect?: HexRect;
   /** Fantasma do objeto. */
-  prop?: { kind: PropKind; rot: number; at: HexCoord };
+  prop?: { kind: PropKind; rot: number; at: HexCoord; url?: string };
   /** Janela que entraria. */
   window?: DocWindow;
   /** Explicação (por que não dá, ou o tamanho). */
@@ -171,6 +175,8 @@ export class ToolController {
     base: MapDoc;
     tag: string;
     sel: Selection | null;
+    /** Ponto da rota sendo arrastado (ferramenta Rota). */
+    waypoint?: { id: string; index: number; moved: boolean };
   } | null = null;
   private seq = 0;
 
@@ -216,11 +222,29 @@ export class ToolController {
         return { ...why(msg, w ? [w.a, w.b] : [h]), ...(w ? { window: { ...w, width: this.opts.windowWidth } } : {}) };
       }
       case 'prop':
-        return { ...why(checkProp(doc, h)), prop: { kind: this.opts.prop, rot: this.opts.rot, at: h } };
+        return {
+          ...why(checkProp(doc, h) ?? (this.opts.prop === 'model' && !this.opts.model ? 'Escolha um arquivo na paleta' : null)),
+          prop: { kind: this.opts.prop, rot: this.opts.rot, at: h, ...(this.opts.prop === 'model' ? { url: this.opts.model } : {}) },
+        };
       case 'start':
       case 'enemy':
         return why(checkStand(doc, h) ?? (enemyAt(doc, h) ? 'Já há alguém aqui' : null));
+      case 'route': {
+        if (enemyAt(doc, h)) return { hexes: [h], ok: true };
+        const e = this.routeEnemy();
+        if (!e) return why('Toque num inimigo primeiro');
+        const i = e.patrol.findIndex((p) => hexKey(p) === hexKey(h));
+        if (i > 0) return { hexes: [h], ok: true, message: `Tirar o ponto ${i + 1} (ou arrastar)` };
+        const blocked = checkStand(doc, h);
+        return blocked ? why(blocked) : { hexes: [h], ok: true, message: `Ponto ${e.patrol.length + 1} da rota de ${e.name}` };
+      }
     }
+  }
+
+  /** O inimigo selecionado (a ferramenta Rota edita a rota dele). */
+  private routeEnemy() {
+    const sel = this.host.selection();
+    return sel?.type === 'enemy' ? this.host.doc().enemies.find((e) => e.id === sel.id) : undefined;
   }
 
   down(hit: Hit): void {
@@ -279,7 +303,13 @@ export class ToolController {
           this.host.say(why);
           break;
         }
-        this.host.commit(placeProp(doc, h, this.opts.prop, this.opts.rot));
+        const model = this.opts.prop === 'model' ? { url: this.opts.model } : undefined;
+        const out = placeProp(doc, h, this.opts.prop, this.opts.rot, model);
+        if (out === doc) {
+          this.host.say('Escolha um arquivo na paleta');
+          break;
+        }
+        this.host.commit(out);
         this.host.select({ type: 'prop', at: { ...h } });
         break;
       }
@@ -302,6 +332,28 @@ export class ToolController {
         }
         this.host.commit(out);
         this.host.select({ type: 'enemy', id: out.enemies[out.enemies.length - 1].id });
+        break;
+      }
+      case 'route': {
+        const other = enemyAt(doc, h);
+        if (other) {
+          this.host.select({ type: 'enemy', id: other.id });
+          break;
+        }
+        const e = this.routeEnemy();
+        if (!e) {
+          this.host.say('Toque num inimigo primeiro: a rota é dele.');
+          break;
+        }
+        const i = e.patrol.findIndex((p) => hexKey(p) === hexKey(h));
+        if (i > 0) {
+          // tirar ou arrastar: decide no soltar
+          this.drag.waypoint = { id: e.id, index: i, moved: false };
+          break;
+        }
+        const out = toggleWaypoint(doc, e.id, h);
+        if (out === doc) this.host.say(checkStand(doc, h) ?? 'Não dá para pôr o ponto aqui');
+        else this.host.commit(out, tag);
         break;
       }
     }
@@ -334,6 +386,13 @@ export class ToolController {
       case 'select':
         if (changed) this.dragSelection(h);
         break;
+      case 'route': {
+        const w = d.waypoint;
+        if (!w || !changed) break;
+        w.moved = true;
+        this.host.commit(moveWaypoint(d.base, w.id, w.index, h), d.tag);
+        break;
+      }
       default:
         break;
     }
@@ -357,6 +416,9 @@ export class ToolController {
         this.host.say(this.preview.message);
       }
     }
+    if (this.tool === 'route' && d.waypoint && !d.waypoint.moved) {
+      this.host.commit(toggleWaypoint(d.base, d.waypoint.id, d.base.enemies.find((e) => e.id === d.waypoint!.id)!.patrol[d.waypoint.index]));
+    }
     this.drag = null;
     this.preview = null;
     this.host.seal();
@@ -364,7 +426,7 @@ export class ToolController {
   }
 
   cancel(): void {
-    if (this.drag && this.tool === 'select' && this.host.doc() !== this.drag.base) this.host.commit(this.drag.base, this.drag.tag);
+    if (this.drag && (this.tool === 'select' || this.drag.waypoint) && this.host.doc() !== this.drag.base) this.host.commit(this.drag.base, this.drag.tag);
     this.drag = null;
     this.preview = null;
     this.host.seal();

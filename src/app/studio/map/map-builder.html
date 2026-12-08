@@ -59,6 +59,12 @@
       </form>
     }
     @if (m === 'mapa') {
+      <h3>No menu e no lobby</h3>
+      <div class="grid-form">
+        <label class="wide">Subtítulo <input [value]="doc().subtitle ?? ''" placeholder="Mapa do Estúdio" (change)="setInfo({ subtitle: $any($event.target).value })" data-testid="construtor-subtitulo" /></label>
+        <label>Fase nº <input type="number" min="0" max="99" [value]="doc().phase ?? 0" (change)="setInfo({ phase: +$any($event.target).value })" data-testid="construtor-fase" /></label>
+      </div>
+      <p class="muted small">O número da fase só vale quando o mapa vira fase oficial (o JSON em <code>src/app/game/fases/</code>); 0 = fora do menu.</p>
       <h3>Tamanho</h3>
       <form class="grid-form" (submit)="$event.preventDefault(); resize(+rc.value, +rr.value)">
         <label>Colunas <input #rc type="number" min="4" max="200" [value]="doc().cols" /></label>
@@ -77,6 +83,7 @@
       }
       <h3>Arquivo</h3>
       <p class="muted small">Id no jogo: <code>{{ doc().id }}</code> · abre em <code>#/jogo/{{ doc().id }}</code></p>
+      <p class="muted small">Para virar fase oficial: <b>Exportar</b> e pôr o arquivo (<code>{{ officialFile() }}</code>) em <code>src/app/game/fases/</code>. O nome do arquivo é o id da fase.</p>
       <div class="chips"><button type="button" (click)="duplicate()">Duplicar (Ctrl+D)</button><button type="button" (click)="snapshot()">Foto da vista</button></div>
     }
   </div>
@@ -156,6 +163,17 @@
         }
       </div>
     }
+    @case ('route') {
+      @if (inspected(); as it) {
+        @if (it.type === 'enemy') {
+          <p class="small">Rota de <b>{{ it.enemy.name }}</b>: {{ it.enemy.patrol.length }} ponto{{ it.enemy.patrol.length === 1 ? '' : 's' }}.</p>
+        } @else {
+          <p class="small muted">Toque num inimigo para editar a rota dele.</p>
+        }
+      } @else {
+        <p class="small muted">Toque num inimigo para editar a rota dele.</p>
+      }
+    }
     @default {}
   }
   @if (tool() === 'prop' || tool() === 'select') {
@@ -176,6 +194,23 @@
           }
         </div>
       }
+      <h4>Arquivos 3D</h4>
+      <div class="props" data-testid="paleta-arquivos">
+        @for (url of modelFiles(); track url) {
+          <button
+            type="button"
+            [class.on]="tool() === 'prop' && opts().prop === 'model' && opts().model === url"
+            (click)="pickModel(url)"
+            [title]="url + ' · decoração (no inspetor: bloquear como carga alta ou baixa)'"
+            [attr.data-testid]="'arquivo-' + fileLabel(url)"
+          >
+            <span class="pname">{{ fileLabel(url) }}</span>
+            <span class="tag deco">glb</span>
+          </button>
+        } @empty {
+          <p class="small muted">Ponha um GLB em <code>public/assets/props/</code> (em metros) e recarregue.</p>
+        }
+      </div>
       @if (tool() === 'prop') {
         <div class="rot">
           Giro {{ opts().rot }}°
@@ -209,19 +244,39 @@
   @if (inspected(); as it) {
     @switch (it.type) {
       @case ('prop') {
-        <h3>{{ it.entry.name }}</h3>
-        <p class="muted">{{ it.prop.col }}, {{ it.prop.row }} · {{ it.entry.height }}{{ it.entry.wall ? ' · encosta no ' + it.entry.wall : '' }}</p>
-        <label>Tipo
-          <select [value]="it.prop.kind" (change)="setPropKind(it.prop, $any($event.target).value)">
-            @for (p of propGroups; track p.name) {
-              <optgroup [label]="p.name">
-                @for (x of p.items; track x.kind) {
-                  <option [value]="x.kind" [selected]="x.kind === it.prop.kind">{{ x.name }}</option>
-                }
-              </optgroup>
-            }
-          </select>
-        </label>
+        @if (it.prop.kind === 'model') {
+          <h3>{{ fileLabel(it.prop.url ?? '') }}</h3>
+          <p class="muted">{{ it.prop.col }}, {{ it.prop.row }} · <code>{{ it.prop.url }}</code></p>
+          <label>Arquivo
+            <select (change)="setPropModel(it.prop, { url: $any($event.target).value })">
+              @for (url of modelFiles(); track url) {
+                <option [value]="url" [selected]="url === it.prop.url">{{ fileLabel(url) }}</option>
+              }
+            </select>
+          </label>
+          <label>Escala <input type="number" min="0.1" max="10" step="0.1" [value]="it.prop.scale ?? 1" (change)="setPropModel(it.prop, { scale: +$any($event.target).value || 1 })" data-testid="arquivo-escala" /></label>
+          <label>No jogo
+            <select (change)="setPropModel(it.prop, { blocks: $any($event.target).value || undefined })" data-testid="arquivo-bloqueia">
+              <option value="" [selected]="!it.prop.blocks">decoração (passa por cima)</option>
+              <option value="low" [selected]="it.prop.blocks === 'low'">baixa (bloqueia passagem, esconde quem está colado)</option>
+              <option value="high" [selected]="it.prop.blocks === 'high'">alta (bloqueia passagem e visão)</option>
+            </select>
+          </label>
+        } @else {
+          <h3>{{ it.entry.name }}</h3>
+          <p class="muted">{{ it.prop.col }}, {{ it.prop.row }} · {{ it.entry.height }}{{ it.entry.wall ? ' · encosta no ' + it.entry.wall : '' }}</p>
+          <label>Tipo
+            <select [value]="it.prop.kind" (change)="setPropKind(it.prop, $any($event.target).value)">
+              @for (p of propGroups; track p.name) {
+                <optgroup [label]="p.name">
+                  @for (x of p.items; track x.kind) {
+                    <option [value]="x.kind" [selected]="x.kind === it.prop.kind">{{ x.name }}</option>
+                  }
+                </optgroup>
+              }
+            </select>
+          </label>
+        }
         <div class="rot">Giro {{ it.prop.rot ?? 0 }}° <button type="button" (click)="rotate(-30)">⟲</button><button type="button" (click)="rotate(30)">⟳</button></div>
       }
       @case ('door') {
@@ -285,8 +340,8 @@
             }
           </select>
         </label>
-        <label>Vigia
-          <select (change)="updateEnemy(it.enemy.id, { vigia: $any($event.target).value || undefined })">
+        <label [class.off]="it.move !== 'parado'">Vigia
+          <select [disabled]="it.move !== 'parado'" (change)="updateEnemy(it.enemy.id, { vigia: $any($event.target).value || undefined })">
             <option value="" [selected]="!it.enemy.vigia">em pé, atento</option>
             <option value="celular" [selected]="it.enemy.vigia === 'celular'">no celular</option>
             <option value="cigarro" [selected]="it.enemy.vigia === 'cigarro'">fumando</option>
@@ -301,8 +356,24 @@
             }
           </div>
         </div>
-        @if (it.enemy.patrol.length > 1 || it.enemy.wander) {
-          <p class="small muted">Tem rota de patrulha (vinda do mapa original): anda junto quando arrastado.</p>
+        <div class="move" role="radiogroup" aria-label="Como anda">
+          Como anda
+          <div class="chips">
+            @for (m of enemyMoves; track m.id) {
+              <button type="button" role="radio" [attr.aria-checked]="it.move === m.id" [class.on]="it.move === m.id" (click)="setEnemyMove(it.enemy.id, m.id)" [attr.data-testid]="'inimigo-' + m.id">{{ m.label }}</button>
+            }
+          </div>
+        </div>
+        @switch (it.move) {
+          @case ('parado') {
+            <p class="small muted">Fica no lugar, olhando para o lado escolhido (e vigiando, se tiver vigia).</p>
+          }
+          @case ('rota') {
+            <p class="small muted">Vai e volta pelos {{ it.enemy.patrol.length }} pontos. Com a ferramenta <b>Rota</b> (U): toque para pôr um ponto no fim, toque num ponto para tirar, arraste para mudar.</p>
+          }
+          @case ('vagueia') {
+            <p class="small muted">Anda à toa dentro da área tracejada ({{ it.enemy.wander!.cols[1] - it.enemy.wander!.cols[0] + 1 }} × {{ it.enemy.wander!.rows[1] - it.enemy.wander!.rows[0] + 1 }}): o cômodo onde está, ou {{ wanderRadius }} passos em volta fora de cômodo. Arrastado para outro lugar, a área vem junto.</p>
+          }
         }
       }
     }

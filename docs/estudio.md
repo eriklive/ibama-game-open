@@ -22,12 +22,13 @@ mesmas funções do tabuleiro (`buildHouse`, `buildHangar`, `DoorViews`, `buildC
 | Parede | P | Arraste uma linha reta, numa fileira ou numa coluna. Dentro de um cômodo vira divisória; fora, muro de pedra. |
 | Porta | O | Toque numa parede de cômodo. No inspetor: encostada, aberta, trancada (com a fechadura) ou bloqueada. |
 | Janela | J | Toque numa parede de casa; a janela fica do lado mais perto do toque. Largura de 0,8, 1,6 ou 2,4 m. |
-| Objeto | B | Escolha na paleta e toque. R gira em passos de 30°. |
+| Objeto | B | Escolha na paleta e toque. R gira em passos de 30°. A paleta tem também os **Arquivos 3D** (GLB de `public/assets`): no inspetor, escala e se bloqueia (decoração, baixa ou alta). |
 | Chão | G | Pincel de chão (grama, terra, piso, asfalto, pátio). `[` e `]` mudam o raio. |
 | Balde | F | Pinta a mancha inteira do mesmo chão. |
 | Mata | T | Pincel de árvores (Shift corta). |
 | Início | I | Onde cada agente começa (1, 2, 3). |
-| Inimigo | N | Põe um inimigo parado; no inspetor, nome, modelo, conversa, vigia e para onde olha. |
+| Inimigo | N | Põe um inimigo parado; no inspetor, nome, modelo, conversa, vigia, para onde olha e como anda (parado, rota ou vagueia pelo cômodo). |
+| Rota | U | Toque no inimigo, depois nos pontos da rota (ida e volta). Toque num ponto para tirar, arraste para mudar. |
 | Borracha | E | Apaga o que estiver por cima (inimigo, objeto, janela, porta, parede, árvore, avião). |
 
 Câmera: botão direito gira, o do meio (ou dois dedos) arrasta, a roda aproxima. WASD ou setas
@@ -45,11 +46,22 @@ que não aparece…). Tocar num item leva a câmera até ele. O **▶ Jogar** s�
 
 - O mapa se salva sozinho no navegador (`localStorage`) a cada mudança. **Abrir** lista os mapas
   guardados e copia um mapa do jogo (o Hangar inteiro, com inimigos e objetivos) para editar.
-- **▶ Jogar** abre a partida no mapa numa aba nova (`#/jogo/<id>`). Os mapas do Estúdio valem só
-  no solo: o servidor do cooperativo não os conhece.
+- **▶ Jogar** abre a partida no mapa numa aba nova (`#/jogo/<id>`). Os mapas guardados no
+  navegador valem só no solo: o servidor do cooperativo não os conhece.
 - **Exportar** baixa o mapa em JSON; **Importar** abre um JSON (de outro navegador, de outra
-  pessoa). Para um mapa virar fase oficial, hoje é preciso trazer o JSON para o código (ver
-  "Próximos passos").
+  pessoa).
+
+### Virar fase oficial
+
+1. No menu **Mapa**, dê o subtítulo e, se for para o menu inicial, o número da fase.
+2. **Exportar**: o arquivo sai com o id da fase (`sitio.json` para o mapa `estudio-sitio`).
+3. Ponha o arquivo em `src/app/game/fases/`. Pronto: `npm start` (ou `npm run fases`) refaz o
+   índice, e a fase vale no solo e no cooperativo.
+
+Uma fase em JSON com o número de uma fase "Em breve" toma o lugar dela; com o id de um mapa do
+código (`hangar.json`), substitui o mapa. Para editar uma fase em JSON: **Abrir → Copiar um mapa
+do jogo**, mexer e exportar de novo (sai com o mesmo nome de arquivo). `fases.spec.ts` confere
+que cada JSON da pasta abre e passa na conferência sem erro.
 
 ## Navegador de assets
 
@@ -74,6 +86,7 @@ foto em PNG.
 | `map-doc/convert.ts` | `MapDoc` ⇄ `GameMap` (`toGameMap`, `fromGameMap`). |
 | `map-doc/validate.ts` | A conferência (erros e avisos). |
 | `map-doc/history.ts` | Desfazer/refazer (um arrasto vira um passo só). |
+| `src/app/game/fases/` | As fases oficiais em JSON e o índice gerado (`tools/fases-index.mjs`); `mergeMaps` (`maps.ts`) as junta a `MAPS`. |
 | `map-doc/map-store.ts` | Guarda no navegador e registra os mapas em `findMap` (`registerMap`, em `maps.ts`). |
 | `src/app/studio/catalog.ts` | O catálogo: objetos da paleta (`PROPS`), peças montadas (`PROCEDURAL`), personagens. |
 | `src/app/studio/map/` | A tela do construtor (`MapBuilder`) e a cena 3D (`BuilderView`). |
@@ -82,7 +95,10 @@ foto em PNG.
 
 ### Receitas
 
-- **Objeto novo no jogo e no construtor**: o tipo em `CoverKind` e `COVER_HEIGHT` (`maps.ts`), o
+- **Objeto novo sem código**: ponha o GLB (em metros) em `public/assets/props/` e liste em
+  `public/assets/LICENSES.md`. Ele aparece na paleta em "Arquivos 3D"; no mapa vira
+  `GameMap.models` (desenho em `game/map-models.ts`, bloqueio em `blockedHexes`/`lowCoverHexes`).
+- **Objeto novo no jogo e no construtor** (com regra própria, feito por código): o tipo em `CoverKind` e `COVER_HEIGHT` (`maps.ts`), o
   modelo em `buildCover` (`scenery.ts`) e uma linha em `PROPS` (`studio/catalog.ts`).
 - **Ferramenta nova**: uma linha em `TOOLS` e os `case` em `ToolController` (`map-doc/tools.ts`),
   com spec em `tools.spec.ts`. A tela pega a ferramenta da lista sozinha.
@@ -97,15 +113,16 @@ foto em PNG.
   desenho da porta (`DoorViews`) e pela regra (`doorWall`).
 - Carga e decoração aceitam giro (`rot`, em graus) no mapa.
 - `findMap` acha também os mapas registrados por `registerMap` (os do Estúdio).
+- `MAPS` inclui as fases em JSON de `game/fases/` (`mergeMaps`).
+- `GameMap.models`: objetos de arquivo 3D, desenhados pelo tabuleiro e bloqueando como a carga.
 
 ## Próximos passos
 
-- **Fases oficiais em JSON**: ler mapas exportados de `src/app/game/maps/*.json` direto em `MAPS`,
-  para um mapa do Estúdio virar fase sem reescrever em TypeScript (e valer no cooperativo).
-- **Objetos de arquivo (GLB)**: pôr no mapa um GLB qualquer de `public/assets` (hoje a paleta é a
-  carga e os móveis feitos por código).
-- **Rotas de patrulha, objetivos e itens escondidos** editáveis no inspetor (hoje vêm do mapa
-  original intactos, em `extras`, e os inimigos novos ficam parados).
+As decisões tomadas pelo caminho estão em `docs/estudio-decisoes.md`.
+
+- **Objetos de arquivo maiores**: GLB que ocupa vários hexágonos (hoje bloqueia só o dele).
+- **Objetivos e itens escondidos** editáveis no inspetor (hoje vêm do mapa original intactos, em
+  `extras`). Na rota: inserir ponto no meio e mostrar o caminho que o inimigo faz de verdade.
 - **Comportamento**: para mudar regras e roteiros sem mexer no código, o caminho é descrever o que
   hoje é código (diálogos, objetivos, reações) como dados com um formato fechado, como foi feito
   com o mapa, e só depois dar a eles um editor.

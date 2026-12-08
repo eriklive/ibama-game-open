@@ -44,6 +44,21 @@ export function validateDoc(doc: MapDoc): DocIssue[] {
     }
     if (blocked.has(hexKey(at))) err(`${e.name} em hexágono bloqueado`, at);
     else if (stuck(at)) warn(`${e.name} fica onde os agentes não chegam`, at);
+    // rota: cada ponto livre e alcançável a partir de onde ele começa
+    if (e.patrol.length > 1 && !e.wander) {
+      const own = reachableHexes(at, area.hexes.length, area, blocked);
+      e.patrol.slice(1).forEach((p, i) => {
+        if (blocked.has(hexKey(p))) warn(`Ponto ${i + 2} da rota de ${e.name} está bloqueado`, p);
+        else if (!own.has(hexKey(p))) warn(`${e.name} não chega ao ponto ${i + 2} da rota (fica parado)`, p);
+      });
+      if (e.vigia) warn(`${e.name} tem rota e vigia: vigia só vale parado`, at);
+    }
+    if (e.wander) {
+      const { cols, rows } = e.wander;
+      let free = 0;
+      for (let col = cols[0]; col <= cols[1]; col++) for (let row = rows[0]; row <= rows[1]; row++) if (!blocked.has(`${col},${row}`)) free++;
+      if (free < 2) warn(`${e.name} vagueia numa área sem espaço`, at);
+    }
   }
 
   // portas e janelas

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { hexKey } from '../hex';
-import { MAPS, blockedHexes } from '../maps';
+import { MAPS, blockedHexes, lowCoverHexes } from '../maps';
 import { fromGameMap, toGameMap } from './convert';
-import { addRoom, newDoc, placeDoor, placeEnemy, placeProp, placeWindow } from './map-doc';
+import { addRoom, checkStand, moveProp, newDoc, placeDoor, placeEnemy, placeProp, placeWindow, setPropModel } from './map-doc';
 import { validateDoc } from './validate';
 
 describe('conversão documento ⇄ GameMap', () => {
@@ -48,6 +48,39 @@ describe('conversão documento ⇄ GameMap', () => {
   }
 });
 
+describe('objetos de arquivo 3D (GLB)', () => {
+  it('vão para `models` do jogo e bloqueiam conforme `blocks`', () => {
+    let d = newDoc('m', 12, 10);
+    d = placeProp(d, { col: 2, row: 2 }, 'model', 30, { url: 'assets/props/tambor.glb', blocks: 'high' });
+    d = placeProp(d, { col: 4, row: 2 }, 'model', 0, { url: 'assets/props/tambor.glb', scale: 1.5, blocks: 'low' });
+    d = placeProp(d, { col: 6, row: 2 }, 'model', 0, { url: 'assets/props/tambor.glb' });
+    expect(placeProp(d, { col: 8, row: 2 }, 'model')).toBe(d); // sem arquivo, não entra
+    const map = toGameMap(d);
+    expect(map.models).toEqual([
+      { col: 2, row: 2, url: 'assets/props/tambor.glb', rot: 30, blocks: 'high' },
+      { col: 4, row: 2, url: 'assets/props/tambor.glb', scale: 1.5, blocks: 'low' },
+      { col: 6, row: 2, url: 'assets/props/tambor.glb' },
+    ]);
+    expect(map.cover).toEqual([]);
+    expect(blockedHexes(map).has('2,2')).toBe(true);
+    expect(lowCoverHexes(map).has('4,2')).toBe(true);
+    expect(blockedHexes(map).has('6,2') || lowCoverHexes(map).has('6,2')).toBe(false);
+    // decoração não impede de ficar em cima
+    expect(checkStand(d, { col: 6, row: 2 })).toBeNull();
+    expect(checkStand(d, { col: 4, row: 2 })).not.toBeNull();
+    // ida e volta
+    expect(fromGameMap(map, d.id).props).toEqual(d.props);
+  });
+
+  it('arrastar e mudar levam os dados do arquivo junto', () => {
+    let d = placeProp(newDoc('m', 12, 10), { col: 2, row: 2 }, 'model', 60, { url: 'a.glb', scale: 2 });
+    d = moveProp(d, { col: 2, row: 2 }, { col: 5, row: 5 });
+    expect(d.props).toEqual([{ col: 5, row: 5, kind: 'model', rot: 60, url: 'a.glb', scale: 2 }]);
+    d = setPropModel(d, { col: 5, row: 5 }, { blocks: 'low', scale: 1 });
+    expect(d.props).toEqual([{ col: 5, row: 5, kind: 'model', rot: 60, url: 'a.glb', blocks: 'low' }]);
+  });
+});
+
 describe('conferência', () => {
   it('acusa início bloqueado, porta solta e cômodo sem porta', () => {
     let d = newDoc('x', 12, 10);
@@ -57,6 +90,17 @@ describe('conferência', () => {
     expect(texts).toContain('Início 2 em hexágono bloqueado');
     expect(texts).toContain('Porta fora de cômodo (não aparece no jogo)');
     expect(texts).toContain('Cômodo sem porta');
+  });
+
+  it('acusa ponto de rota fechado num cômodo sem porta e rota com vigia', () => {
+    let d = addRoom(newDoc('x', 16, 12), { cols: [8, 12], rows: [2, 6] });
+    d = placeEnemy(d, { col: 3, row: 8 }, { model: 'garimpeiro', name: 'G' });
+    const e = d.enemies[0];
+    d = { ...d, enemies: [{ ...e, patrol: [...e.patrol, { col: 10, row: 4 }, { col: 3, row: 2 }], vigia: 'cigarro' }] };
+    const texts = validateDoc(d).map((i) => i.text);
+    expect(texts).toContain('G não chega ao ponto 2 da rota (fica parado)');
+    expect(texts.some((t) => t.includes('ponto 3'))).toBe(false);
+    expect(texts).toContain('G tem rota e vigia: vigia só vale parado');
   });
 });
 

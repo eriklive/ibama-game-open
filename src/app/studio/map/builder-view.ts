@@ -7,7 +7,7 @@ import { HEX_STEP, HexCoord, hexKey, hexToWorld, worldToHex } from '../../game/h
 import { GROUND, WALL_HEIGHT, tone } from '../../game/hex-board';
 import { CHARACTERS } from '../../game/maps';
 import { METER, MODELS, ModelDef } from '../../game/model-catalog';
-import { DocRoom, MapDoc, groundAt, inRect, perimeter } from '../../game/map-doc/map-doc';
+import { DocRoom, MapDoc, groundAt, inRect, perimeter, propBlocks } from '../../game/map-doc/map-doc';
 import type { Hit, Preview, Selection } from '../../game/map-doc/tools';
 import { HANGAR_ROOF, HOUSE_ROOF, buildHangar, buildHouse, buildPlane } from '../../game/scenery';
 import { Forest, forestFloor } from '../../game/world-stream';
@@ -29,6 +29,7 @@ const COLORS = {
   enemy: 0xc8323c,
   border: 0xffffff,
   mission: 0xffd23f,
+  route: 0xff8a6e,
 };
 
 /** Quem ouve os toques do construtor (a tela, que repassa para as ferramentas). */
@@ -83,6 +84,10 @@ export class BuilderView {
   private readonly pawns = new Map<string, Pawn>();
   private border: THREE.LineLoop | null = null;
   private mission: THREE.LineLoop | null = null;
+  /** Rotas de patrulha e áreas de vaguear dos inimigos (a do selecionado mais forte). */
+  private readonly routes = new THREE.Group();
+  private routesSig = '';
+  private selectedEnemy: string | null = null;
   private readonly world = new THREE.Group();
   private readonly structures = new THREE.Group();
 
@@ -115,7 +120,7 @@ export class BuilderView {
     this.sun.shadow.mapSize.set(4096, 4096);
     this.sun.shadow.bias = -0.0005;
     this.scene.add(this.sun, this.sun.target);
-    this.scene.add(this.world, this.structures, this.forest.root);
+    this.scene.add(this.world, this.structures, this.forest.root, this.routes);
 
     const hex = new THREE.CircleGeometry(TILE_R * 0.98, 6).rotateX(-Math.PI / 2);
     const markMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.45, depthWrite: false });
@@ -172,6 +177,7 @@ export class BuilderView {
     this.syncPlane(doc);
     this.syncPawns(doc);
     this.syncOutline(doc);
+    this.syncRoutes(doc);
     if (first) this.frameMap();
   }
 
@@ -199,7 +205,7 @@ export class BuilderView {
     const color = new THREE.Color();
     const walls = new Set([...doc.walls, ...doc.doors].map(hexKey));
     const trees = new Set(doc.trees.map(hexKey));
-    const cover = new Set(doc.props.filter((p) => p.kind !== 'fuel').map(hexKey));
+    const cover = new Set(doc.props.filter(propBlocks).map(hexKey));
     let i = 0;
     for (let row = 0; row < doc.rows; row++) {
       for (let col = 0; col < doc.cols; col++) {
@@ -309,11 +315,11 @@ export class BuilderView {
     for (const p of doc.props) {
       const k = hexKey(p);
       seen.add(k);
-      const sig = `${p.kind}|${p.rot ?? 0}`;
+      const sig = `${p.kind}|${p.rot ?? 0}|${p.url ?? ''}|${p.scale ?? 1}`;
       const old = this.props.get(k);
       if (old?.sig === sig) continue;
       if (old) this.disposeObject(old.object);
-      const object = buildProp(p.kind, p, p.rot ?? 0);
+      const object = buildProp(p.kind, p, p.rot ?? 0, p.url ? { url: p.url, scale: p.scale } : undefined);
       const c = hexToWorld(p, HEX_SIZE);
       const holder = new THREE.Group().add(object);
       holder.position.set(c.x, 0, c.z);
@@ -488,6 +494,73 @@ export class BuilderView {
     }
   }
 
+  /**
+   * Rota de cada inimigo: linha tracejada de ponto a ponto (em linha reta; no jogo ele contorna o
+   * que estiver no caminho) e o número de cada ponto. Quem vagueia mostra o retângulo da área.
+   */
+  private syncRoutes(doc: MapDoc): void {
+    const moving = doc.enemies.filter((e) => e.patrol.length > 1 || e.wander);
+    const sig = JSON.stringify([this.selectedEnemy, moving.map((e) => [e.id, e.patrol, e.wander])]);
+    if (sig === this.routesSig) return;
+    this.routesSig = sig;
+    for (const child of [...this.routes.children]) {
+      child.removeFromParent();
+      const o = child as THREE.Mesh | THREE.Sprite;
+      // o sprite usa uma geometria só, de todos: não descartar
+      if ((o as THREE.Mesh).isMesh) o.geometry.dispose();
+      const m = o.material as THREE.Material & { map?: THREE.Texture | null };
+      m.map?.dispose();
+      m.dispose();
+    }
+    const at = (h: HexCoord) => {
+      const c = hexToWorld(h, HEX_SIZE);
+      return new THREE.Vector3(c.x, 0.09, c.z);
+    };
+    for (const e of moving) {
+      const on = e.id === this.selectedEnemy;
+      const material = new THREE.MeshBasicMaterial({ color: COLORS.route, transparent: true, opacity: on ? 0.95 : 0.4, depthTest: false });
+      let pts: THREE.Vector3[];
+      let closed = false;
+      if (e.wander) {
+        const a = at({ col: e.wander.cols[0], row: e.wander.rows[0] });
+        const b = at({ col: e.wander.cols[1], row: e.wander.rows[1] });
+        const x0 = a.x - 0.9;
+        const x1 = b.x + 0.9;
+        const z0 = a.z - HEX_STEP * 0.5;
+        const z1 = b.z + HEX_STEP;
+        pts = [new THREE.Vector3(x0, 0.09, z0), new THREE.Vector3(x1, 0.09, z0), new THREE.Vector3(x1, 0.09, z1), new THREE.Vector3(x0, 0.09, z1)];
+        closed = true;
+      } else {
+        pts = e.patrol.map(at);
+        if (on) {
+          e.patrol.slice(1).forEach((h, i) => {
+            const tag = this.label(`${i + 2}`, '#ff8a6e');
+            tag.position.copy(at(h)).setY(0.9);
+            this.routes.add(tag);
+          });
+        }
+      }
+      const width = on ? 0.22 : 0.14;
+      // tracejado: pedaços de fita no chão (linha de 1 px some de longe)
+      for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) {
+        const a = pts[i];
+        const b = pts[(i + 1) % pts.length];
+        const len = a.distanceTo(b);
+        const dir = b.clone().sub(a).normalize();
+        const angle = Math.atan2(dir.x, dir.z);
+        for (let d = 0; d < len; d += 0.9) {
+          const piece = Math.min(0.55, len - d);
+          const g = new THREE.PlaneGeometry(width, piece).rotateX(-Math.PI / 2);
+          const mesh = new THREE.Mesh(g, material);
+          mesh.position.copy(a).addScaledVector(dir, d + piece / 2);
+          mesh.rotation.y = angle;
+          mesh.renderOrder = 12;
+          this.routes.add(mesh);
+        }
+      }
+    }
+  }
+
   // ---------- prévia e seleção ----------
 
   setPreview(p: Preview | null): void {
@@ -496,15 +569,15 @@ export class BuilderView {
     this.fillMarks(this.marks, hexes);
     (this.marks.material as THREE.MeshBasicMaterial).color.set(p?.ok === false ? COLORS.bad : COLORS.ok);
     // fantasma do objeto
-    const ghostSig = p?.prop ? `${p.prop.kind}|${p.prop.rot}|${p.ok}` : '';
+    const ghostSig = p?.prop ? `${p.prop.kind}|${p.prop.rot}|${p.ok}|${p.prop.url ?? ''}` : '';
     if (this.ghost && this.ghost.sig !== ghostSig) {
       this.disposeObject(this.ghost.object);
       this.ghost = null;
     }
     if (p?.prop && doc) {
       if (!this.ghost) {
-        const object = buildProp(p.prop.kind, p.prop.at, p.prop.rot);
-        object.traverse((o) => {
+        const object = buildProp(p.prop.kind, p.prop.at, p.prop.rot, p.prop.url ? { url: p.prop.url } : undefined);
+        const ghostly = (o: THREE.Object3D) => o.traverse((o) => {
           const mesh = o as THREE.Mesh;
           if (!mesh.isMesh) return;
           const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
@@ -517,6 +590,9 @@ export class BuilderView {
           });
           mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
         });
+        ghostly(object);
+        // o arquivo 3D chega depois: fica fantasma também
+        object.addEventListener('childadded', (e) => ghostly(e.child));
         const holder = new THREE.Group().add(object);
         this.ghost = { sig: ghostSig, object: holder };
         this.scene.add(holder);
@@ -547,6 +623,8 @@ export class BuilderView {
   setSelection(sel: Selection | null): void {
     const doc = this.doc;
     let hexes: HexCoord[] = [];
+    this.selectedEnemy = sel?.type === 'enemy' ? sel.id : null;
+    if (doc) this.syncRoutes(doc);
     if (sel && doc) {
       if (sel.type === 'prop' || sel.type === 'door') hexes = [sel.at];
       if (sel.type === 'window') hexes = [sel.window.a, sel.window.b];
@@ -770,7 +848,8 @@ export class BuilderView {
     o.removeFromParent();
     o.traverse((x) => {
       const mesh = x as THREE.Mesh;
-      if (mesh.isMesh) mesh.geometry?.dispose();
+      // a geometria de um arquivo 3D é de todas as cópias dele (`map-models.ts`)
+      if (mesh.isMesh && !mesh.userData['shared']) mesh.geometry?.dispose();
     });
   }
 

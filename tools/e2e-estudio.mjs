@@ -14,7 +14,8 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const DIST = join(ROOT, 'dist/ibama-game/browser');
+// `E2E_DIST`: outro build (para não mexer no `dist` enquanto outro ponta a ponta roda)
+const DIST = process.env.E2E_DIST ?? join(ROOT, 'dist/ibama-game/browser');
 const OUT = join(ROOT, 'e2e-out');
 mkdirSync(OUT, { recursive: true });
 if (!existsSync(join(DIST, 'index.html'))) {
@@ -122,6 +123,33 @@ try {
   check(doc.trees.length >= 5, 'mata');
   check(doc.ground[12][2] === 'd', 'chão pintado');
 
+  // rota do inimigo: ferramenta Rota, toque nele e nos pontos; depois vaguear e voltar
+  await key('u');
+  await click(11, 7);
+  await click(12, 8);
+  await click(10, 4);
+  doc = await probe('doc');
+  check(doc.enemies[0].patrol.length === 3, `rota com três pontos (${doc.enemies[0].patrol.length})`);
+  await page.getByTestId('inimigo-vagueia').click();
+  doc = await probe('doc');
+  check(!!doc.enemies[0].wander && doc.enemies[0].patrol.length === 1, 'vagueia pelo cômodo');
+  await page.screenshot({ path: join(OUT, 'estudio-vagueia.png') });
+  await key('Control+z');
+  doc = await probe('doc');
+  check(doc.enemies[0].patrol.length === 3 && !doc.enemies[0].wander, 'desfazer volta a rota');
+  await page.screenshot({ path: join(OUT, 'estudio-rota.png') });
+
+  // objeto de arquivo 3D (GLB de public/assets/props): da paleta para o mapa, e bloqueando
+  await key('b');
+  await page.getByTestId('arquivo-tambor').click();
+  await click(6, 6);
+  await page.getByTestId('arquivo-bloqueia').selectOption('high');
+  await page.waitForTimeout(1500);
+  doc = await probe('doc');
+  const drum = doc.props.find((p) => p.kind === 'model');
+  check(drum?.url === 'assets/props/tambor.glb' && drum?.blocks === 'high' && drum.col === 6, 'tambor (GLB) no mapa, bloqueando');
+  await page.screenshot({ path: join(OUT, 'estudio-glb.png') });
+
   // arrastar a parede leste do cômodo: o cômodo cresce
   await key('v');
   await drag([13, 6], [15, 6]);
@@ -142,6 +170,8 @@ try {
   await page.waitForTimeout(8000);
   check(page.url().endsWith(`#/jogo/${doc.id}`), 'a partida abre no mapa do Estúdio');
   check((await page.locator('canvas').count()) > 0, 'tabuleiro desenhado');
+  const models = await page.evaluate(() => window.__ibama?.jogo?.view().models);
+  check(models === 1, `o tambor (GLB) aparece na partida (${models})`);
   await page.screenshot({ path: join(OUT, 'estudio-partida.png') });
 
   // navegador de assets

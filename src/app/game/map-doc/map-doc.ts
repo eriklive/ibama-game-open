@@ -16,13 +16,27 @@ import type { WanderZone } from '../enemies';
 export const MAP_DOC_VERSION = 1;
 
 /** Objeto solto no chão: a carga e os móveis do jogo, mais a decoração (`fuel`, galões). */
-export type PropKind = CoverKind | 'fuel';
+/** O que se põe no hexágono: carga e móveis do jogo, galões (decoração) ou um arquivo 3D (`model`). */
+export type PropKind = CoverKind | 'fuel' | 'model';
 
-export interface DocProp extends HexCoord {
+/** Dados do objeto de arquivo 3D (`kind: 'model'`), os mesmos de `MapModel` no jogo. */
+export interface ModelSpec {
+  /** Caminho a partir da raiz do site (`assets/props/tambor.glb`). */
+  url: string;
+  /** Escala (1 = o tamanho do arquivo, em metros). */
+  scale?: number;
+  /** Bloqueia como carga alta (`high`) ou baixa (`low`); sem isso, é decoração. */
+  blocks?: 'high' | 'low';
+}
+
+export interface DocProp extends HexCoord, Partial<ModelSpec> {
   kind: PropKind;
   /** Giro em graus (passos de 30°: 60° segue o hexágono, 90° encosta numa parede lateral). */
   rot?: number;
 }
+
+/** O objeto tranca a passagem? (decoração e arquivo 3D sem `blocks`, não). */
+export const propBlocks = (p: DocProp): boolean => p.kind !== 'fuel' && (p.kind !== 'model' || !!p.blocks);
 
 export interface DocDoor extends HexCoord {
   /** Como a porta começa (sem isso, encostada). */
@@ -69,6 +83,13 @@ export interface MapDoc {
   /** Id do mapa no jogo (`#/jogo/<id>`). */
   id: string;
   name: string;
+  /** Linha de baixo do título no menu e no lobby ("Resgate na pista"). */
+  subtitle?: string;
+  /**
+   * Número da fase no menu inicial. Só vale para mapa oficial (JSON em `game/fases/`): os mapas
+   * guardados no navegador não entram no menu.
+   */
+  phase?: number;
   cols: number;
   rows: number;
   /** Chão: uma linha de texto por fileira, uma letra por coluna (ver `GROUND_CODE`). */
@@ -581,9 +602,10 @@ export function checkProp(doc: MapDoc, h: HexCoord): string | null {
   return null;
 }
 
-export function placeProp(doc: MapDoc, h: HexCoord, kind: PropKind, rot = 0): MapDoc {
+export function placeProp(doc: MapDoc, h: HexCoord, kind: PropKind, rot = 0, model?: ModelSpec): MapDoc {
   if (checkProp(doc, h)) return doc;
-  const prop: DocProp = { col: h.col, row: h.row, kind, ...(rot ? { rot } : {}) };
+  if (kind === 'model' && !model?.url) return doc;
+  const prop: DocProp = { col: h.col, row: h.row, kind, ...(rot ? { rot } : {}), ...(kind === 'model' ? cleanModel(model!) : {}) };
   return { ...doc, trees: without(doc.trees, [h]), props: [...without(doc.props, [h]), prop] };
 }
 
@@ -601,8 +623,30 @@ export function rotateProp(doc: MapDoc, h: HexCoord, by = 30): MapDoc {
   };
 }
 
-export function setPropKind(doc: MapDoc, h: HexCoord, kind: PropKind): MapDoc {
-  return { ...doc, props: doc.props.map((p) => (p.col === h.col && p.row === h.row ? { ...p, kind } : p)) };
+/** Troca o tipo de um objeto do jogo (um arquivo 3D troca de arquivo por `setPropModel`). */
+export function setPropKind(doc: MapDoc, h: HexCoord, kind: Exclude<PropKind, 'model'>): MapDoc {
+  return {
+    ...doc,
+    props: doc.props.map((p) => (p.col === h.col && p.row === h.row ? { col: p.col, row: p.row, kind, ...(p.rot ? { rot: p.rot } : {}) } : p)),
+  };
+}
+
+const cleanModel = (m: ModelSpec): ModelSpec => ({
+  url: m.url,
+  ...(m.scale && m.scale !== 1 ? { scale: Math.round(m.scale * 100) / 100 } : {}),
+  ...(m.blocks ? { blocks: m.blocks } : {}),
+});
+
+/** Muda o arquivo, a escala ou o bloqueio de um objeto de arquivo 3D. */
+export function setPropModel(doc: MapDoc, h: HexCoord, patch: Partial<ModelSpec>): MapDoc {
+  return {
+    ...doc,
+    props: doc.props.map((p) => {
+      if (p.col !== h.col || p.row !== h.row || p.kind !== 'model') return p;
+      const m = { url: p.url!, scale: p.scale, blocks: p.blocks, ...patch };
+      return { col: p.col, row: p.row, kind: 'model' as const, ...(p.rot ? { rot: p.rot } : {}), ...cleanModel(m) };
+    }),
+  };
 }
 
 export function removeProp(doc: MapDoc, h: HexCoord): MapDoc {
@@ -614,7 +658,7 @@ export function moveProp(doc: MapDoc, from: HexCoord, to: HexCoord): MapDoc {
   if (!p || (from.col === to.col && from.row === to.row)) return doc;
   const rest = removeProp(doc, from);
   if (checkProp(rest, to)) return doc;
-  return placeProp(rest, to, p.kind, p.rot ?? 0);
+  return placeProp(rest, to, p.kind, p.rot ?? 0, p.kind === 'model' ? { url: p.url!, scale: p.scale, blocks: p.blocks } : undefined);
 }
 
 // ---------- personagens ----------
@@ -623,7 +667,8 @@ export function moveProp(doc: MapDoc, from: HexCoord, to: HexCoord): MapDoc {
 export function checkStand(doc: MapDoc, h: HexCoord): string | null {
   if (!inBounds(doc, h)) return 'Fora do mapa';
   if (isWall(doc, h) || has(doc.trees, h) || has(doc.plane, h)) return 'Hexágono bloqueado';
-  if (propAt(doc, h) && propAt(doc, h)!.kind !== 'fuel') return 'Em cima de um objeto';
+  const prop = propAt(doc, h);
+  if (prop && propBlocks(prop)) return 'Em cima de um objeto';
   return null;
 }
 
@@ -686,8 +731,70 @@ export function moveEnemy(doc: MapDoc, id: string, to: HexCoord): MapDoc {
   return updateEnemy(doc, id, {
     patrol: e.patrol.map(mv),
     facing: e.facing && mv(e.facing),
-    wander: e.wander && { cols: [e.wander.cols[0] + dc, e.wander.cols[1] + dc], rows: [e.wander.rows[0] + dr, e.wander.rows[1] + dr] },
+    // a área de vaguear é do lugar, não do inimigo: fica onde está se ele continua dentro dela
+    wander: e.wander && (inRect(to, e.wander) ? e.wander : wanderZoneAt(doc, to)),
   });
+}
+
+/** Como o inimigo se mexe: parado (vigia), numa rota de ida e volta, ou vagueando por uma área. */
+export type EnemyMove = 'parado' | 'rota' | 'vagueia';
+
+export const enemyMove = (e: Pick<DocEnemy, 'patrol' | 'wander'>): EnemyMove =>
+  e.wander ? 'vagueia' : e.patrol.length > 1 ? 'rota' : 'parado';
+
+/** Quantos passos em volta vagueia quem está fora de cômodo. */
+export const WANDER_RADIUS = 4;
+
+/**
+ * Área de vaguear de quem está em `h`: o lado de dentro do cômodo (sem o contorno); fora de
+ * cômodo, um quadrado de `WANDER_RADIUS` passos em volta, cortado na borda do mapa.
+ */
+export function wanderZoneAt(doc: MapDoc, h: HexCoord): WanderZone {
+  const room = roomAt(doc, h);
+  if (room) {
+    const { cols, rows } = room.rect;
+    return { cols: [cols[0] + 1, cols[1] - 1], rows: [rows[0] + 1, rows[1] - 1] };
+  }
+  const r = WANDER_RADIUS;
+  return {
+    cols: [Math.max(0, h.col - r), Math.min(doc.cols - 1, h.col + r)],
+    rows: [Math.max(0, h.row - r), Math.min(doc.rows - 1, h.row + r)],
+  };
+}
+
+/**
+ * Troca o jeito de andar. Parado fica só com o primeiro ponto; rota guarda os pontos que já
+ * tinha (os novos entram pela ferramenta Rota); vagueia ganha a área do lugar onde está. Vigia só
+ * vale parado.
+ */
+export function setEnemyMove(doc: MapDoc, id: string, move: EnemyMove): MapDoc {
+  const e = doc.enemies.find((x) => x.id === id);
+  if (!e) return doc;
+  const start = e.patrol[0];
+  if (move === 'parado') return updateEnemy(doc, id, { patrol: [start], wander: undefined });
+  if (move === 'rota') return updateEnemy(doc, id, { wander: undefined, vigia: undefined });
+  return updateEnemy(doc, id, { patrol: [start], wander: wanderZoneAt(doc, start), vigia: undefined });
+}
+
+/**
+ * Ponto de rota: toque num ponto da rota tira (menos o primeiro, que é onde começa); em outro
+ * hexágono livre, põe no fim. Ter rota tira o vaguear e o vigia.
+ */
+export function toggleWaypoint(doc: MapDoc, id: string, h: HexCoord): MapDoc {
+  const e = doc.enemies.find((x) => x.id === id);
+  if (!e) return doc;
+  const i = e.patrol.findIndex((p) => p.col === h.col && p.row === h.row);
+  if (i === 0) return doc;
+  if (i > 0) return updateEnemy(doc, id, { patrol: e.patrol.filter((_, j) => j !== i) });
+  if (checkStand(doc, h)) return doc;
+  return updateEnemy(doc, id, { patrol: [...e.patrol, { col: h.col, row: h.row }], wander: undefined, vigia: undefined });
+}
+
+/** Leva um ponto da rota (não o primeiro: esse anda com o inimigo inteiro). */
+export function moveWaypoint(doc: MapDoc, id: string, index: number, to: HexCoord): MapDoc {
+  const e = doc.enemies.find((x) => x.id === id);
+  if (!e || index <= 0 || index >= e.patrol.length || checkStand(doc, to)) return doc;
+  return updateEnemy(doc, id, { patrol: e.patrol.map((p, j) => (j === index ? { col: to.col, row: to.row } : p)) });
 }
 
 // ---------- apagar ----------
@@ -738,6 +845,21 @@ export function renameDoc(doc: MapDoc, name: string): MapDoc {
   return { ...doc, name };
 }
 
+/** Id de fase oficial de um mapa do Estúdio: o id sem o `estudio-` (é o nome do JSON exportado). */
+export const officialId = (id: string): string => id.replace(/^estudio-/, '') || id;
+
+/** Muda a linha de baixo do título e o número da fase (vazio/0 tira). */
+export function setDocInfo(doc: MapDoc, info: { subtitle?: string; phase?: number }): MapDoc {
+  const { subtitle: _s, phase: _p, ...rest } = doc;
+  const subtitle = (info.subtitle ?? doc.subtitle ?? '').trim();
+  const phase = info.phase !== undefined ? info.phase : doc.phase;
+  return {
+    ...rest,
+    ...(subtitle ? { subtitle } : {}),
+    ...(phase && phase > 0 ? { phase: Math.round(phase) } : {}),
+  } as MapDoc;
+}
+
 /**
  * Lê um documento de JSON (arquivo importado, `localStorage`): confere o formato e completa o que
  * faltar. Lança erro com a explicação se não for um mapa.
@@ -753,6 +875,8 @@ export function parseDoc(json: unknown): MapDoc {
     version: MAP_DOC_VERSION,
     id: typeof o.id === 'string' && o.id ? o.id : docId(name),
     name,
+    ...(typeof o.subtitle === 'string' && o.subtitle ? { subtitle: o.subtitle } : {}),
+    ...(typeof o.phase === 'number' && o.phase > 0 ? { phase: o.phase } : {}),
     cols: o.cols,
     rows: o.rows,
     ground: o.ground.map((l) => String(l).slice(0, o.cols).padEnd(o.cols!, 'g')),

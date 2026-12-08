@@ -4,7 +4,7 @@
  */
 import type { DoorSpec } from '../door';
 import { HexCoord, hexKey } from '../hex';
-import { GameMap, Ground, Structure } from '../maps';
+import type { CoverKind, GameMap, Ground, MapModel, Structure } from '../maps';
 import { MODELS, ModelDef } from '../model-catalog';
 import { openWorld } from '../world';
 import { DocEnemy, DocRoom, DocWindow, GROUND_CODE, MAP_DOC_VERSION, MapDoc, groundAt, inRect } from './map-doc';
@@ -47,6 +47,16 @@ export function toGameMap(doc: MapDoc): GameMap {
     const def = modelByKey(model);
     return { ...rest, ...(def ? { model: def } : {}) };
   });
+  const models: MapModel[] = doc.props
+    .filter((p) => p.kind === 'model' && p.url)
+    .map((p) => ({
+      col: p.col,
+      row: p.row,
+      url: p.url!,
+      ...(p.rot ? { rot: p.rot } : {}),
+      ...(p.scale ? { scale: p.scale } : {}),
+      ...(p.blocks ? { blocks: p.blocks } : {}),
+    }));
   const parts = {
     cols: doc.cols,
     rows: doc.rows,
@@ -56,9 +66,10 @@ export function toGameMap(doc: MapDoc): GameMap {
     ground,
     plane: doc.plane.map(plain),
     cover: doc.props
-      .filter((p) => p.kind !== 'fuel')
-      .map((p) => ({ col: p.col, row: p.row, kind: p.kind as Exclude<typeof p.kind, 'fuel'>, ...(p.rot ? { rot: p.rot } : {}) })),
+      .filter((p) => p.kind !== 'fuel' && p.kind !== 'model')
+      .map((p) => ({ col: p.col, row: p.row, kind: p.kind as CoverKind, ...(p.rot ? { rot: p.rot } : {}) })),
     props: doc.props.filter((p) => p.kind === 'fuel').map((p) => ({ col: p.col, row: p.row, ...(p.rot ? { rot: p.rot } : {}) })),
+    ...(models.length ? { models } : {}),
   };
   const world = doc.mission ? openWorld(parts, { center: doc.mission.center, radius: doc.mission.radius }, doc.mission.margin) : parts;
   return {
@@ -66,7 +77,8 @@ export function toGameMap(doc: MapDoc): GameMap {
     ...world,
     id: doc.id,
     name: doc.name,
-    subtitle: 'Mapa do Estúdio',
+    subtitle: doc.subtitle ?? 'Mapa do Estúdio',
+    ...(doc.phase ? { phase: doc.phase } : {}),
     available: true,
     starts: doc.starts.map(plain),
     doorStates,
@@ -78,7 +90,7 @@ export function toGameMap(doc: MapDoc): GameMap {
 /** Campos do `GameMap` que viram parte do documento (o resto vai para `extras`). */
 const OWN_FIELDS = new Set([
   'id', 'name', 'subtitle', 'cols', 'rows', 'available', 'phase', 'starts', 'walls', 'doors', 'doorStates', 'trees',
-  'ground', 'cover', 'props', 'plane', 'structures', 'enemies', 'mission', 'world',
+  'ground', 'cover', 'props', 'models', 'plane', 'structures', 'enemies', 'mission', 'world',
 ]);
 
 /**
@@ -109,6 +121,8 @@ export function fromGameMap(map: GameMap, id = `estudio-${map.id}`): MapDoc {
     version: MAP_DOC_VERSION,
     id,
     name: map.name,
+    ...(map.subtitle ? { subtitle: map.subtitle } : {}),
+    ...(map.phase ? { phase: map.phase } : {}),
     cols: map.cols,
     rows: map.rows,
     ground,
@@ -120,6 +134,7 @@ export function fromGameMap(map: GameMap, id = `estudio-${map.id}`): MapDoc {
     props: [
       ...(map.cover ?? []).map((c) => ({ col: c.col, row: c.row, kind: c.kind, ...(c.rot ? { rot: c.rot } : {}) })),
       ...(map.props ?? []).map((p) => ({ col: p.col, row: p.row, kind: 'fuel' as const, ...(p.rot ? { rot: p.rot } : {}) })),
+      ...(map.models ?? []).map((m) => ({ ...m, kind: 'model' as const })),
     ],
     plane: (map.plane ?? []).map(plain),
     starts: map.starts.map(plain),
