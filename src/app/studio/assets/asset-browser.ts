@@ -1,7 +1,7 @@
 import { Component, ElementRef, OnDestroy, WritableSignal, afterNextRender, computed, signal, viewChild } from '@angular/core';
 import * as THREE from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { CharacterRig, ClipName, gltfLoader } from '../../game/character-model';
+import { CharacterRig, ClipName, METER, gltfLoader } from '../../game/character-model';
 import { CHARACTER_MODELS, PROCEDURAL, PROPS, buildProp } from '../catalog';
 import { Animated, ModelViewer, ViewStats } from './model-viewer';
 
@@ -180,6 +180,8 @@ export class AssetBrowser implements OnDestroy {
   /** GLB solto: mostra a cena (ou o esqueleto, se só houver clipes) e os clipes que ele tiver. */
   private showGltf(gltf: GLTF): void {
     const root = gltf.scene;
+    // o glTF é em metros; o visor (boneco de 1,70 m, medidas) está em unidades do mundo
+    root.scale.multiplyScalar(METER);
     let meshes = 0;
     root.traverse((o) => ((o as THREE.Mesh).isMesh ? meshes++ : 0));
     if (!meshes) root.add(new THREE.SkeletonHelper(root));
