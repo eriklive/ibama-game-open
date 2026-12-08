@@ -1,6 +1,6 @@
 # Estúdio: assets e construtor de mapa
 
-O Estúdio (`#/estudio`, link no canto da tela inicial) junta as ferramentas de criação do jogo,
+O Estúdio (`#/estudio`, sem link no jogo: abre pelo endereço) junta as ferramentas de criação do jogo,
 fora da partida. Hoje tem duas abas:
 
 - **Construtor de mapa** (`#/estudio/mapa`): monta mapas em 3D, no estilo do "modo construção" de
