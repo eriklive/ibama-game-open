@@ -36,6 +36,10 @@ node build-assets.mjs "<UBC>" base          # só quando mudar corpo, cabelo ou 
 node refit.mjs                               # base/ → ../../public/assets (aceita --only=ana)
 ```
 
+O fuzil (`rifle` em `gear`) sai do kit em dois nós: `Rifle`, pendurado no peito (com esqueleto),
+e `RifleHeld`, a mesma arma sem esqueleto, com a origem na empunhadura. O jogo esconde um e
+mostra o outro quando o agente saca a arma (pose `cover`, ver `CharacterRig`).
+
 A pasta `base/` fica no repositório. Por isso dá para mexer no kit (`lib/kit.mjs`) e rodar só o
 refit, **sem baixar os pacotes da Quaternius**.
 

@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { CHARACTERS } from './characters.mjs';
 import { bodyMetrics, repaintBody, rasterize } from './lib/bake.mjs';
 import { Density, shadeKit, shadeBodyTexture } from './lib/ao.mjs';
-import { PIECES, measure } from './lib/gear.mjs';
+import { Gear, PIECES, heldRifle, measure } from './lib/gear.mjs';
 import { BodyShape, Kit, KIT, relaxLegs } from './lib/kit.mjs';
 import { dequantizeSkinned } from './lib/glb-space.mjs';
 import { PROPORTIONS, reproportion } from './lib/proportions.mjs';
@@ -47,7 +47,7 @@ async function refit(def) {
   // penteados do molde que o personagem novo não usa (ex.: a barba some debaixo da balaclava)
   for (const n of root.listNodes()) if ((def.dropHair ?? []).includes(n.getName())) { n.getMesh()?.dispose(); n.dispose(); }
   // os acessórios antigos são refeitos aqui
-  for (const n of root.listNodes()) if (n.getName() === 'Gear') { n.getMesh()?.dispose(); n.dispose(); }
+  for (const n of root.listNodes()) if (['Gear', 'Rifle', 'RifleHeld'].includes(n.getName())) { n.getMesh()?.dispose(); n.dispose(); }
   for (const m of root.listMaterials()) if (m.getName() === 'Gear') m.dispose();
 
   const skin = root.listSkins()[0];
@@ -82,7 +82,17 @@ async function refit(def) {
     if (process.env.KIT_DEBUG) console.log(`  ${piece}: ${(kit.idx.length - before) / 3} tri`);
   }
   let hatLine = null;
+  // o fuzil sai do kit: vai num nó próprio, pendurado no peito (`Rifle`), e numa cópia para a
+  // mão (`RifleHeld`); o jogo troca um pelo outro quando o agente saca a arma
+  const jointNames = joints.map((j) => j.getName());
+  const slung = new Gear(jointNames);
+  const held = new Gear(jointNames);
   for (const [piece, opts] of def.gear ?? []) {
+    if (piece === 'rifle') {
+      PIECES.rifle(slung, H, M, opts ?? {});
+      heldRifle(held, opts ?? {});
+      continue;
+    }
     const r = PIECES[piece](kit, H, M, { ...opts, surface: opts?.surface ?? surfaceNear(body) });
     if (typeof r === 'number') hatLine = r;
   }
@@ -108,6 +118,13 @@ async function refit(def) {
     const mat = doc.createMaterial('Gear').setRoughnessFactor(0.78).setMetallicFactor(0).setDoubleSided(true);
     const node = doc.createNode('Gear').setMesh(doc.createMesh('Gear').addPrimitive(kit.toPrimitive(doc, mat))).setSkin(skin);
     armature.addChild(node);
+    if (!slung.empty) {
+      armature.addChild(doc.createNode('Rifle').setMesh(doc.createMesh('Rifle').addPrimitive(slung.toPrimitive(doc, mat))).setSkin(skin));
+      // sem esqueleto: o jogo põe na mão a cada quadro (ver `CharacterRig`)
+      const prim = held.toPrimitive(doc, mat);
+      prim.setAttribute('JOINTS_0', null).setAttribute('WEIGHTS_0', null);
+      armature.addChild(doc.createNode('RifleHeld').setMesh(doc.createMesh('RifleHeld').addPrimitive(prim)));
+    }
   }
   await doc.transform(prune(), dedup(), quantize(), meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
   const dir = path.join(OUT, 'characters', def.id);

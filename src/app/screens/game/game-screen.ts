@@ -33,6 +33,7 @@ import {
   initialMatchState,
   isGrouped,
   isLed,
+  lineOf,
   chaseAgentsOf,
   chaseStatsOf,
   chaseTrack,
@@ -480,6 +481,12 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     effect(() => this.rollConfirmBtn()?.nativeElement.focus({ preventScroll: true }));
     // zoom num móvel: o foco vai para "Fechar" (Esc também fecha)
     effect(() => this.propCloseBtn()?.nativeElement.focus({ preventScroll: true }));
+    // agrupados e parados, os agentes ficam em postura tática (a fila diz quem é a frente e quem é o fim)
+    effect(() => {
+      const core = this.core();
+      const line = core.group.length > 1 ? lineOf(core) : null;
+      this.board?.setSquad(line);
+    });
     // troca de modo no menu: o tabuleiro remonta o mundo em segundo plano
     effect(() => {
       const mode = this.renderMode();
@@ -1439,7 +1446,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private async playReline(act: RelineAct, epoch: number): Promise<boolean> {
     if (!this.board) return this.dispatch(act);
     this.phase.set('walking');
-    await this.board.moveUnits(act.line[0], new Map(Object.entries(act.paths).map(([id, p]) => [id, [...p]])));
+    // quem vai para a frente cruza com quem volta, cada um por um lado do grupo
+    await this.board.moveUnits(act.line[0], new Map(Object.entries(act.paths).map(([id, p]) => [id, [...p]])), undefined, {
+      pass: true,
+      line: act.line,
+    });
     if (this.destroyed || this.epoch !== epoch) return false;
     return this.dispatch(act);
   }
@@ -2417,7 +2428,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (walk && this.board) {
       const leader = walk.type === 'rally' ? walk.leader : activeAgent(b.before);
       const paths = new Map(Object.entries(walk.paths).map(([who, p]) => [who, [...p]]));
-      if (!(await this.walkUnits(leader, paths, walk, spots))) return false;
+      const line = walk.type === 'move' ? walk.line : undefined;
+      if (!(await this.walkUnits(leader, paths, walk, spots, line))) return false;
       if (walk.type === 'move' && walk.left?.length) this.sayLeft(walk.left, 'ficou para trás');
       if (walk.type === 'rally') {
         this.sound.play('eq.agrupar');
@@ -2442,6 +2454,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     paths: ReadonlyMap<string, HexCoord[]>,
     commit: GameAction,
     spots: readonly SpotAct[] = [],
+    line?: readonly string[],
   ): Promise<boolean> {
     const epoch = this.epoch;
     this.phase.set('walking');
@@ -2461,7 +2474,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       if (who === leaderId) this.agentSteps(hex, together);
       // quem entra no cone de visão é avistado na hora, mesmo só de passagem
       flush((s) => !paths.get(s.agent)?.length || (s.agent === who && sameHex(s.at, hex)));
-    });
+    }, { line });
     if (this.destroyed || this.epoch !== epoch) return false;
     flush(() => true);
     return this.dispatch(commit);

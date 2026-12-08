@@ -215,20 +215,7 @@ export const PIECES = {
       .makeTranslation(0, y, z)
       .multiply(new THREE.Matrix4().makeRotationZ(side * angle))
       .multiply(new THREE.Matrix4().makeTranslation(px, py, pz));
-    const L = length;
-    // eixo: x ao longo da arma, cano para o lado +x (sobe para o ombro oposto)
-    g.add(new THREE.BoxGeometry(L * 0.36, 0.05, 0.04), metal, 'spine_03', { matrix: m(-L * 0.02) });            // caixa da culatra
-    g.add(new THREE.BoxGeometry(L * 0.26, 0.042, 0.044), furniture, 'spine_03', { matrix: m(L * 0.28) });       // guarda-mão
-    g.add(new THREE.CylinderGeometry(0.008, 0.008, L * 0.2, 8), metal, 'spine_03', { matrix: m(L * 0.5).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
-    g.add(new THREE.BoxGeometry(L * 0.24, 0.06, 0.036), furniture, 'spine_03', { matrix: m(-L * 0.32, -0.008) }); // coronha
-    g.add(new THREE.BoxGeometry(0.032, 0.085, 0.03), metal, 'spine_03', { matrix: m(L * 0.06, -0.06).multiply(new THREE.Matrix4().makeRotationZ(-0.15)) }); // carregador
-    g.add(new THREE.BoxGeometry(0.026, 0.06, 0.028), furniture, 'spine_03', { matrix: m(-L * 0.12, -0.045).multiply(new THREE.Matrix4().makeRotationZ(0.3)) }); // empunhadura
-    if (scope) {
-      g.add(new THREE.CylinderGeometry(0.018, 0.018, L * 0.3, 12), '#121314', 'spine_03', { matrix: m(-L * 0.01, 0.05).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
-      for (const k of [-1, 1]) g.add(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 12), '#202224', 'spine_03', { matrix: m(-L * 0.01 + k * L * 0.15, 0.05).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
-    } else {
-      g.add(new THREE.BoxGeometry(L * 0.22, 0.014, 0.03), '#121314', 'spine_03', { matrix: m(0, 0.032) }); // trilho
-    }
+    rifleParts(g, m, { scope, length, metal, furniture });
   },
 
   /** Espingarda atravessada nas costas. */
@@ -245,3 +232,34 @@ export const PIECES = {
     g.add(new THREE.BoxGeometry(0.03, 0.3, 0.075), wood, 'spine_03', { matrix: m(-0.22, 0.12) });
   },
 };
+
+/**
+ * Peças do fuzil (`PIECES.rifle`), no sistema da arma: x ao longo dela, cano para +x, y para
+ * cima. `m(px, py, pz)` leva um ponto da arma para onde ela fica.
+ */
+function rifleParts(g, m, { scope, length: L, metal, furniture }) {
+  g.add(new THREE.BoxGeometry(L * 0.36, 0.05, 0.04), metal, 'spine_03', { matrix: m(-L * 0.02) });            // caixa da culatra
+  g.add(new THREE.BoxGeometry(L * 0.26, 0.042, 0.044), furniture, 'spine_03', { matrix: m(L * 0.28) });       // guarda-mão
+  g.add(new THREE.CylinderGeometry(0.008, 0.008, L * 0.2, 8), metal, 'spine_03', { matrix: m(L * 0.5).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
+  g.add(new THREE.BoxGeometry(L * 0.24, 0.06, 0.036), furniture, 'spine_03', { matrix: m(-L * 0.32, -0.008) }); // coronha
+  g.add(new THREE.BoxGeometry(0.032, 0.085, 0.03), metal, 'spine_03', { matrix: m(L * 0.06, -0.06).multiply(new THREE.Matrix4().makeRotationZ(-0.15)) }); // carregador
+  g.add(new THREE.BoxGeometry(0.026, 0.06, 0.028), furniture, 'spine_03', { matrix: m(-L * 0.12, -0.045).multiply(new THREE.Matrix4().makeRotationZ(0.3)) }); // empunhadura
+  if (scope) {
+    g.add(new THREE.CylinderGeometry(0.018, 0.018, L * 0.3, 12), '#121314', 'spine_03', { matrix: m(-L * 0.01, 0.05).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
+    for (const k of [-1, 1]) g.add(new THREE.CylinderGeometry(0.022, 0.022, 0.03, 12), '#202224', 'spine_03', { matrix: m(-L * 0.01 + k * L * 0.15, 0.05).multiply(new THREE.Matrix4().makeRotationZ(Math.PI / 2)) });
+  } else {
+    g.add(new THREE.BoxGeometry(L * 0.22, 0.014, 0.03), '#121314', 'spine_03', { matrix: m(0, 0.032) }); // trilho
+  }
+}
+
+/**
+ * O mesmo fuzil de `PIECES.rifle`, para ir na mão (nó `RifleHeld`, sem esqueleto): com a origem
+ * na empunhadura, onde a mão direita segura, o cano para +x e o alto da arma para +y. Quem anima
+ * (`CharacterRig`) põe a origem na mão direita e aponta o +x para a esquerda.
+ */
+export function heldRifle(g, { scope = false, length = 0.62, metal = '#1c1e21', furniture = '#2c3035' } = {}) {
+  const grip = { x: -length * 0.12, y: -0.06 };
+  const m = (px, py = 0, pz = 0) => new THREE.Matrix4().makeTranslation(px - grip.x, py - grip.y, pz);
+  rifleParts(g, m, { scope, length, metal, furniture });
+}
+
