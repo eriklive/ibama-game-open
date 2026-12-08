@@ -1,0 +1,10 @@
+<header class="bar">
+  <span class="brand">Estúdio</span>
+  <nav aria-label="Ferramentas do Estúdio">
+    @for (t of tools; track t.path) {
+      <a [routerLink]="t.path" routerLinkActive="on" [attr.data-testid]="'estudio-aba-' + t.path">{{ t.label }}</a>
+    }
+  </nav>
+  <a class="back" routerLink="/">Voltar ao jogo</a>
+</header>
+<main class="body"><router-outlet /></main>

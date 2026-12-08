@@ -1,0 +1,485 @@
+{
+  "version": 1,
+  "id": "exemplo-sitio",
+  "name": "Sítio (exemplo)",
+  "cols": 22,
+  "rows": 14,
+  "ground": [
+    "gggggggggggggggggggggg",
+    "gggggggggggggggggggggg",
+    "gggggggggggggggggggggg",
+    "ggggggffffffffffgggggg",
+    "ggggggffffffffffgggggg",
+    "ggggggffffffffffgggggg",
+    "ggggggffffffffffgggggg",
+    "ggggggffffffffffgggggg",
+    "ggggggffdfffffffgggggg",
+    "ggggggffdfffffffgggggg",
+    "ggggggggdggggggggggggg",
+    "ggggggggdggggggggggggg",
+    "ggggggggdggggggggggggg",
+    "ggggggggdggggggggggggg"
+  ],
+  "trees": [
+    {
+      "col": 1,
+      "row": 0
+    },
+    {
+      "col": 2,
+      "row": 0
+    },
+    {
+      "col": 3,
+      "row": 0
+    },
+    {
+      "col": 5,
+      "row": 0
+    },
+    {
+      "col": 6,
+      "row": 0
+    },
+    {
+      "col": 7,
+      "row": 0
+    },
+    {
+      "col": 9,
+      "row": 0
+    },
+    {
+      "col": 10,
+      "row": 0
+    },
+    {
+      "col": 11,
+      "row": 0
+    },
+    {
+      "col": 11,
+      "row": 12
+    },
+    {
+      "col": 12,
+      "row": 13
+    },
+    {
+      "col": 13,
+      "row": 0
+    },
+    {
+      "col": 13,
+      "row": 12
+    },
+    {
+      "col": 13,
+      "row": 13
+    },
+    {
+      "col": 14,
+      "row": 0
+    },
+    {
+      "col": 14,
+      "row": 12
+    },
+    {
+      "col": 14,
+      "row": 13
+    },
+    {
+      "col": 15,
+      "row": 0
+    },
+    {
+      "col": 15,
+      "row": 12
+    },
+    {
+      "col": 16,
+      "row": 13
+    },
+    {
+      "col": 17,
+      "row": 0
+    },
+    {
+      "col": 17,
+      "row": 12
+    },
+    {
+      "col": 17,
+      "row": 13
+    },
+    {
+      "col": 18,
+      "row": 0
+    },
+    {
+      "col": 18,
+      "row": 12
+    },
+    {
+      "col": 18,
+      "row": 13
+    },
+    {
+      "col": 19,
+      "row": 0
+    },
+    {
+      "col": 19,
+      "row": 2
+    },
+    {
+      "col": 19,
+      "row": 3
+    },
+    {
+      "col": 19,
+      "row": 4
+    },
+    {
+      "col": 19,
+      "row": 6
+    },
+    {
+      "col": 19,
+      "row": 7
+    },
+    {
+      "col": 19,
+      "row": 8
+    },
+    {
+      "col": 19,
+      "row": 10
+    },
+    {
+      "col": 19,
+      "row": 11
+    },
+    {
+      "col": 19,
+      "row": 12
+    },
+    {
+      "col": 20,
+      "row": 1
+    },
+    {
+      "col": 20,
+      "row": 2
+    },
+    {
+      "col": 20,
+      "row": 3
+    },
+    {
+      "col": 20,
+      "row": 5
+    },
+    {
+      "col": 20,
+      "row": 6
+    },
+    {
+      "col": 20,
+      "row": 7
+    },
+    {
+      "col": 20,
+      "row": 9
+    },
+    {
+      "col": 20,
+      "row": 10
+    },
+    {
+      "col": 20,
+      "row": 11
+    },
+    {
+      "col": 20,
+      "row": 13
+    },
+    {
+      "col": 21,
+      "row": 0
+    },
+    {
+      "col": 21,
+      "row": 1
+    },
+    {
+      "col": 21,
+      "row": 2
+    },
+    {
+      "col": 21,
+      "row": 4
+    },
+    {
+      "col": 21,
+      "row": 5
+    },
+    {
+      "col": 21,
+      "row": 6
+    },
+    {
+      "col": 21,
+      "row": 8
+    },
+    {
+      "col": 21,
+      "row": 9
+    },
+    {
+      "col": 21,
+      "row": 10
+    },
+    {
+      "col": 21,
+      "row": 12
+    },
+    {
+      "col": 21,
+      "row": 13
+    }
+  ],
+  "walls": [
+    {
+      "col": 6,
+      "row": 3
+    },
+    {
+      "col": 6,
+      "row": 4
+    },
+    {
+      "col": 6,
+      "row": 5
+    },
+    {
+      "col": 6,
+      "row": 6
+    },
+    {
+      "col": 6,
+      "row": 7
+    },
+    {
+      "col": 6,
+      "row": 8
+    },
+    {
+      "col": 6,
+      "row": 9
+    },
+    {
+      "col": 7,
+      "row": 3
+    },
+    {
+      "col": 7,
+      "row": 9
+    },
+    {
+      "col": 8,
+      "row": 3
+    },
+    {
+      "col": 9,
+      "row": 3
+    },
+    {
+      "col": 9,
+      "row": 9
+    },
+    {
+      "col": 10,
+      "row": 3
+    },
+    {
+      "col": 10,
+      "row": 9
+    },
+    {
+      "col": 11,
+      "row": 3
+    },
+    {
+      "col": 11,
+      "row": 9
+    },
+    {
+      "col": 12,
+      "row": 3
+    },
+    {
+      "col": 12,
+      "row": 9
+    },
+    {
+      "col": 13,
+      "row": 9
+    },
+    {
+      "col": 14,
+      "row": 3
+    },
+    {
+      "col": 14,
+      "row": 9
+    },
+    {
+      "col": 15,
+      "row": 3
+    },
+    {
+      "col": 15,
+      "row": 4
+    },
+    {
+      "col": 15,
+      "row": 5
+    },
+    {
+      "col": 15,
+      "row": 6
+    },
+    {
+      "col": 15,
+      "row": 7
+    },
+    {
+      "col": 15,
+      "row": 8
+    },
+    {
+      "col": 15,
+      "row": 9
+    },
+    {
+      "col": 10,
+      "row": 4
+    },
+    {
+      "col": 10,
+      "row": 5
+    },
+    {
+      "col": 10,
+      "row": 7
+    },
+    {
+      "col": 10,
+      "row": 8
+    }
+  ],
+  "doors": [
+    {
+      "col": 8,
+      "row": 9
+    },
+    {
+      "col": 10,
+      "row": 6
+    },
+    {
+      "col": 13,
+      "row": 3,
+      "state": "locked"
+    }
+  ],
+  "windows": [
+    {
+      "a": {
+        "col": 7,
+        "row": 3
+      },
+      "b": {
+        "col": 8,
+        "row": 3
+      },
+      "width": 1.6
+    }
+  ],
+  "rooms": [
+    {
+      "id": "comodo-1",
+      "kind": "house",
+      "rect": {
+        "cols": [
+          6,
+          15
+        ],
+        "rows": [
+          3,
+          9
+        ]
+      }
+    }
+  ],
+  "props": [
+    {
+      "col": 8,
+      "row": 5,
+      "kind": "table"
+    },
+    {
+      "col": 12,
+      "row": 4,
+      "kind": "bed"
+    },
+    {
+      "col": 14,
+      "row": 8,
+      "kind": "shelf"
+    },
+    {
+      "col": 3,
+      "row": 4,
+      "kind": "crates",
+      "rot": 30
+    },
+    {
+      "col": 17,
+      "row": 10,
+      "kind": "sacks"
+    }
+  ],
+  "plane": [],
+  "starts": [
+    {
+      "col": 3,
+      "row": 11
+    },
+    {
+      "col": 2,
+      "row": 10
+    },
+    {
+      "col": 4,
+      "row": 12
+    }
+  ],
+  "enemies": [
+    {
+      "id": "caseiro-1",
+      "name": "Caseiro",
+      "model": "garimpeiro",
+      "npc": "caseiro",
+      "patrol": [
+        {
+          "col": 12,
+          "row": 6
+        }
+      ]
+    }
+  ],
+  "subtitle": "Fase de exemplo montada no Estúdio"
+}

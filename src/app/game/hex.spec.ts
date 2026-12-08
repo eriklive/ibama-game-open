@@ -6,7 +6,8 @@ import { CHARACTERS, MAPS, MOVE_DICE, PHASES, phaseTitle, playArea } from './map
 describe('mapas e personagens', () => {
   it('o mapa de teste é 12x12 e vem primeiro entre os disponíveis', () => {
     const available = MAPS.filter((m) => m.available);
-    expect(available.map((m) => m.id)).toEqual(['teste-12x12', 'aeroporto']);
+    // os mapas em JSON (`game/fases/`) vêm depois dos do código
+    expect(available.map((m) => m.id).slice(0, 2)).toEqual(['teste-12x12', 'aeroporto']);
     expect(available[0].cols).toBe(12);
     expect(available[0].rows).toBe(12);
   });

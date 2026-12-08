@@ -374,7 +374,7 @@ interface Part {
  * semitransparentes: é assim que a mata esmaece onde taparia um personagem. As duas
  * levas fazem sombra, então trocar uma árvore de leva não muda a sombra guardada.
  */
-class Forest {
+export class Forest {
   readonly root = new THREE.Group();
   private readonly geos = [
     new THREE.CylinderGeometry(0.07, 0.11, 1, 6).translate(0, 0.5, 0),

@@ -136,7 +136,9 @@ const armRootQuat = new THREE.Quaternion();
 /** Quanto da cor de `tint` entra no material (0 = nada, 1 = cor cheia). */
 const TINT_STRENGTH = 0.6;
 
-const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+/** Leitor de GLB com o decodificador meshopt (os assets do jogo vêm comprimidos). */
+export const gltfLoader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+const loader = gltfLoader;
 const cache = new Map<string, Promise<GLTF>>();
 /** Clipes do arquivo mais as poses algemadas e as dos vigias, montadas uma vez por biblioteca. */
 const clipCache = new WeakMap<GLTF, THREE.AnimationClip[]>();
@@ -281,6 +283,21 @@ export class CharacterRig {
     root.name = 'character';
     root.add(inner);
     return new CharacterRig(root, scale, clipsOf(anims), owned);
+  }
+
+  /** Nomes de todos os clipes que este modelo toca (para o navegador de assets do Estúdio). */
+  get clipNames(): string[] {
+    return [...this.actions.keys()];
+  }
+
+  /** Duração de um clipe em segundos (0 se não houver). */
+  clipDuration(name: string): number {
+    return this.actions.get(name as ClipName)?.getClip().duration ?? 0;
+  }
+
+  /** Velocidade de todos os clipes (1 = normal; 0 pausa). */
+  setSpeed(scale: number): void {
+    this.mixer.timeScale = scale;
   }
 
   /** Toca um clipe em loop, com crossfade a partir do atual. */

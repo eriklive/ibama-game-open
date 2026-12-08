@@ -3,7 +3,11 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
+    "assets:manifest": "node tools/asset-manifest.mjs",
+    "fases": "node tools/fases-index.mjs",
+    "prestart": "npm run assets:manifest && npm run fases",
     "start": "ng serve",
+    "prebuild": "npm run assets:manifest && npm run fases",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
     "test": "npm run test:server && ng test",
@@ -11,7 +15,9 @@
     "server": "tsx watch server/main.ts",
     "server:build": "esbuild server/main.ts --bundle --platform=node --target=node22 --format=cjs --outfile=dist/server/main.cjs --external:bufferutil --external:utf-8-validate --log-level=warning",
     "server:start": "npm run server:build && node dist/server/main.cjs",
-    "e2e:coop": "npm run build && npm run server:build && node tools/e2e-coop.mjs"
+    "e2e:coop": "npm run build && npm run server:build && node tools/e2e-coop.mjs",
+    "e2e:estudio": "npm run build && node tools/e2e-estudio.mjs",
+    "pretest": "npm run fases"
   },
   "private": true,
   "packageManager": "npm@10.9.9",
