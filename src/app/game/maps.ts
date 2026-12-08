@@ -9,6 +9,7 @@ import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea } from './
 import { Terrain, openWorld } from './world';
 import { inStructure, wallAxis } from './structure';
 import { FASES } from './fases';
+import { MapVessel, vesselBlocks } from './water';
 import { toGameMap } from './map-doc/convert';
 import { parseDoc } from './map-doc/map-doc';
 
@@ -28,8 +29,11 @@ export type CoverKind =
   | 'shelves'
   | 'tv';
 
-/** Tipo de chão de um hexágono (só muda a aparência; quem bloqueia são paredes e árvores). */
-export type Ground = 'grass' | 'runway' | 'apron' | 'floor' | 'dirt';
+/**
+ * Tipo de chão de um hexágono. Os secos só mudam a aparência (quem bloqueia são paredes e árvores);
+ * `water` é rio ou lago: o leito fica fundo, a superfície ondula e quem entra nada (ver `water.ts`).
+ */
+export type Ground = 'grass' | 'runway' | 'apron' | 'floor' | 'dirt' | 'water';
 
 /** Retângulo de hexágonos (colunas e fileiras, inclusive): a planta de uma estrutura. */
 export interface HexRect {
@@ -117,6 +121,8 @@ export interface GameMap {
   plane?: HexCoord[];
   /** Objetos de arquivo 3D (GLB de `public/assets`), postos pelo Estúdio (ver `MapModel`). */
   models?: MapModel[];
+  /** Embarcações boiando nos hexágonos de água: bote e draga (ver `water.ts`). */
+  vessels?: MapVessel[];
   /**
    * Estruturas cobertas (hangar, casa…). Toda estrutura com telhado segue as mesmas regras
    * (ver `structureView`): o telhado some com um agente dentro ou perto de uma das portas
@@ -248,6 +254,7 @@ export const COVER_HEIGHT: Record<CoverKind, 'high' | 'low'> = {
 const coverOf = (map: GameMap, height: 'high' | 'low'): HexCoord[] => [
   ...(map.cover ?? []).filter((c) => COVER_HEIGHT[c.kind] === height),
   ...(map.models ?? []).filter((m) => m.blocks === height),
+  ...vesselBlocks(map, height),
 ];
 
 const areas = new WeakMap<GameMap, HexArea>();

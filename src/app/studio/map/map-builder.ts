@@ -22,7 +22,7 @@ import { PROPS, fileLabel, modelFiles, propEntry } from '../catalog';
 import { BuilderView, WallView } from './builder-view';
 
 const GROUNDS: Ground[] = ['grass', 'dirt', 'floor', 'runway', 'apron'];
-const GROUND_SWATCH: Record<Ground, string> = { grass: '#4f9a4a', dirt: '#a47b4b', floor: '#c9b48f', runway: '#4a5258', apron: '#8d9498' };
+const GROUND_SWATCH: Record<Ground, string> = { grass: '#4f9a4a', dirt: '#a47b4b', floor: '#c9b48f', runway: '#4a5258', apron: '#8d9498', water: '#2f7f8f' };
 const DOOR_STATES: DoorState[] = ['encostada', 'aberta', 'trancada', 'bloqueada'];
 /** Rascunho: o mapa aberto da última vez. */
 const LAST_KEY = 'ibama-estudio-ultimo';
@@ -72,7 +72,7 @@ export class MapBuilder implements OnDestroy {
   protected readonly grounds = GROUNDS;
   protected readonly groundLabel = GROUND_LABEL;
   protected readonly groundSwatch = GROUND_SWATCH;
-  protected readonly propGroups = ['Carga', 'Móveis', 'Missão'].map((g) => ({ name: g, items: PROPS.filter((p) => p.group === g) }));
+  protected readonly propGroups = ['Carga', 'Móveis', 'Missão', 'Água'].map((g) => ({ name: g, items: PROPS.filter((p) => p.group === g) }));
   protected readonly windowWidths = WINDOW_WIDTHS;
   protected readonly enemyTemplates = ENEMY_TEMPLATES;
   protected readonly modelKeys = Object.keys(MODELS);

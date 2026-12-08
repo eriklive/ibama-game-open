@@ -6,7 +6,8 @@ import { commonDoors } from '../door';
 import { HexCoord, hexKey, hexNeighbors, reachableHexes } from '../hex';
 import { CHARACTERS, blockedHexes, lowCoverHexes, playArea } from '../maps';
 import { toGameMap } from './convert';
-import { MapDoc, inBounds, inRect, onPerimeter, roomAt } from './map-doc';
+import { MapDoc, groundAt, inBounds, inRect, onPerimeter, roomAt } from './map-doc';
+import { VESSELS, vesselHexes } from '../water';
 
 export interface DocIssue {
   /** `erro` impede de jogar; `aviso` provavelmente não é o que se quer; `nota` só informa. */
@@ -101,6 +102,12 @@ export function validateDoc(doc: MapDoc): DocIssue[] {
   // objetos
   for (const p of doc.props) {
     if (wallKeys.has(hexKey(p))) err('Objeto em cima de parede', p);
+  }
+  // embarcações: boiando, com o casco inteiro na água
+  for (const v of map.vessels ?? []) {
+    const dry = vesselHexes(v).filter((h) => groundAt(doc, h) !== 'water');
+    if (dry.some((h) => h.col === v.col && h.row === v.row)) err(`${VESSELS[v.kind].name} fora da água`, v);
+    else if (dry.length) warn(`${VESSELS[v.kind].name} encosta na margem (precisa de água em volta)`, v);
   }
   for (const t of doc.trees) {
     const room = roomAt(doc, t);

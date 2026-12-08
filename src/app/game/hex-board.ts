@@ -30,6 +30,8 @@ import { Terrain } from './world';
 import { WorldStream, forestFloor, rutPieces } from './world-stream';
 import { StaticShadow, castsMovingShadow } from './static-shadow';
 import { HexTile, TILT_HIDDEN, TileField } from './tile-field';
+import { WATER, swimmerY, waterHexes } from './water';
+import { VesselFleet, WaterSurface } from './water-view';
 import { Door, commonDoors, isOpen, seeThroughDoors } from './door';
 import { Vigia, lineOfSight } from './enemies';
 import { SentryProps } from './sentry-props';
@@ -181,6 +183,8 @@ export const GROUND: Record<Ground, [number, number, number]> = {
   apron: [0x8d9498, 0x858c90, 0x959ca0],
   floor: [0xc9b48f, 0xc1ac87, 0xd1bc97],
   dirt: [0xa47b4b, 0x9a7244, 0xad8554],
+  // leito do rio, visto através da água (o hexágono fica rebaixado em `WATER.bed`)
+  water: [0x4d6a52, 0x48644d, 0x527058],
 };
 
 export interface BoardUnit {
@@ -550,6 +554,10 @@ export class HexBoard {
   private readonly raycaster = new THREE.Raycaster();
   /** Chão da missão (instanciado); `tiles` é o índice por `hexKey`. */
   private field!: TileField;
+  /** Hexágonos de água (chave de `hexKey`): leito rebaixado; quem está neles nada. */
+  private readonly waterKeys = new Set<string>();
+  private water: WaterSurface | null = null;
+  private fleet: VesselFleet | null = null;
   private get tiles(): ReadonlyMap<string, HexTile> {
     return this.field.tiles;
   }
@@ -3152,6 +3160,7 @@ export class HexBoard {
     this.scene.add(this.field.root);
     this.buildRunwayMarks();
     this.buildDirtTrack();
+    this.buildWater();
 
     const last = hexToWorld({ col: this.map.cols - 1, row: this.map.rows - 1 }, HEX_SIZE);
     Object.assign(this.bounds, { minX: 0, maxX: last.x, minZ: 0, maxZ: last.z + HEX_SIZE });
@@ -3174,6 +3183,35 @@ export class HexBoard {
     base.receiveShadow = true;
     this.scene.add(base);
     if (this.worldBounds) this.farGround = base;
+  }
+
+  /**
+   * Rio ou lago: os hexágonos de água descem até o leito, a superfície ondulante cobre os de dentro
+   * da área jogável e as embarcações boiam nela (ver `water-view.ts`).
+   */
+  private buildWater(): void {
+    for (const k of waterHexes(this.map)) this.waterKeys.add(k);
+    if (!this.waterKeys.size) return;
+    const inside = this.field.list.filter((t) => this.waterKeys.has(hexKey(t.coord)));
+    for (const t of inside) t.y = t.lift = WATER.bed;
+    this.water = new WaterSurface(
+      inside.map((t) => t.coord),
+      (h) => this.waterKeys.has(hexKey(h)),
+      HEX_SIZE,
+    );
+    this.scene.add(this.water.mesh);
+    if (this.map.vessels?.length) {
+      this.fleet = new VesselFleet(this.map.vessels, HEX_SIZE);
+      // balançam o tempo todo: a sombra é a móvel (redesenhada a cada quadro)
+      this.fleet.root.traverse((o) => (o.castShadow = false));
+      castsMovingShadow(this.fleet.root);
+      this.scene.add(this.fleet.root);
+    }
+  }
+
+  /** O ponto (x, z) cai num hexágono de água? */
+  private inWater(x: number, z: number): boolean {
+    return this.waterKeys.size > 0 && this.waterKeys.has(hexKey(worldToHex(x, z, HEX_SIZE)));
   }
 
   /**
@@ -4727,7 +4765,7 @@ export class HexBoard {
       // alcance, visão e auras não pintam: são luz por cima (ver `refreshAuras`)
       tile.color.set(zone ?? (isSel ? COLORS.selected : onPath ? COLORS.path : tile.baseColor));
       tile.emissive.set(isSel ? 0x6b5200 : onPath ? 0x5a4a14 : 0x000000);
-      tile.lift = isSel ? 0.2 : onPath ? 0.1 : 0;
+      tile.lift = (this.waterKeys.has(key) ? WATER.bed : 0) + (isSel ? 0.2 : onPath ? 0.1 : 0);
     }
     this.field.markAll();
   }
@@ -5323,11 +5361,15 @@ export class HexBoard {
         // personagem com modelo: fica de pé sobre o hexágono (acompanha a flutuação do caminho)
         // e vira suavemente para onde vai; quem está na vez é marcado só pelo anel
         u.rig.update(dt * this.animRate(u.id));
-        const ground = this.groundAt(u.group.position.x, u.group.position.z) + BASE_TOP;
-        u.ground = u.ground === undefined ? ground : u.ground + (ground - u.ground) * (1 - Math.exp(-dt * 14));
+        // na água, nada: afunda até o peito e sobe e desce com a onda
+        const { x, z } = u.group.position;
+        const swimming = this.inWater(x, z);
+        const ground = swimming ? swimmerY(x, z, t) : this.groundAt(x, z) + BASE_TOP;
+        u.ground = u.ground === undefined ? ground : u.ground + (ground - u.ground) * (1 - Math.exp(-dt * (swimming ? 6 : 14)));
         u.group.position.y = u.ground + u.hop + this.readyBounce(u.id, t);
         const turn = Math.atan2(Math.sin(u.yaw - u.group.rotation.y), Math.cos(u.yaw - u.group.rotation.y));
         u.group.rotation.y += turn * (1 - Math.exp(-dt * (u.turnRate ?? 12)));
+        if (swimming) u.shadow.visible = false;
         u.shadow.position.set(u.group.position.x, u.ground - BASE_TOP + 0.01, u.group.position.z);
         u.shadow.scale.setScalar(1.1);
         continue;
@@ -5426,6 +5468,8 @@ export class HexBoard {
     }
     // só o que mudou neste quadro vai para a placa de vídeo
     field.flush();
+    this.water?.update(t);
+    this.fleet?.update(t, dt);
 
     this.updateProps(t);
     this.updatePlaneDoor(dt);

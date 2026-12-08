@@ -12,12 +12,15 @@ import { HexCoord, hexKey, hexNeighbors } from '../hex';
 import type { CoverKind, Ground, HexRect, StructureKind } from '../maps';
 import type { Vigia } from '../enemies';
 import type { WanderZone } from '../enemies';
+import { VesselKind, isVesselKind } from '../water';
 
 export const MAP_DOC_VERSION = 1;
 
-/** Objeto solto no chão: a carga e os móveis do jogo, mais a decoração (`fuel`, galões). */
-/** O que se põe no hexágono: carga e móveis do jogo, galões (decoração) ou um arquivo 3D (`model`). */
-export type PropKind = CoverKind | 'fuel' | 'model';
+/**
+ * O que se põe no hexágono: carga e móveis do jogo, galões (decoração), um arquivo 3D (`model`)
+ * ou uma embarcação (`bote`, `draga`: só na água, viram `GameMap.vessels`).
+ */
+export type PropKind = CoverKind | 'fuel' | 'model' | VesselKind;
 
 /** Dados do objeto de arquivo 3D (`kind: 'model'`), os mesmos de `MapModel` no jogo. */
 export interface ModelSpec {
@@ -115,7 +118,7 @@ export interface MapDoc {
 }
 
 /** Letra de cada chão nas linhas de `MapDoc.ground`. */
-export const GROUND_CODE: Record<Ground, string> = { grass: 'g', runway: 'r', apron: 'a', floor: 'f', dirt: 'd' };
+export const GROUND_CODE: Record<Ground, string> = { grass: 'g', runway: 'r', apron: 'a', floor: 'f', dirt: 'd', water: 'w' };
 const CODE_GROUND = Object.fromEntries(Object.entries(GROUND_CODE).map(([g, c]) => [c, g])) as Record<string, Ground>;
 
 /** Nome de cada chão na interface. */
@@ -125,6 +128,7 @@ export const GROUND_LABEL: Record<Ground, string> = {
   floor: 'Piso',
   runway: 'Asfalto',
   apron: 'Pátio',
+  water: 'Água',
 };
 
 // ---------- leitura ----------
@@ -593,9 +597,10 @@ export const windowsAt = (doc: MapDoc, h: HexCoord): DocWindow[] =>
 
 // ---------- objetos ----------
 
-/** Por que não dá para pôr objeto em `h` (ou `null`). */
-export function checkProp(doc: MapDoc, h: HexCoord): string | null {
+/** Por que não dá para pôr objeto (do tipo `kind`, se dito) em `h` (ou `null`). */
+export function checkProp(doc: MapDoc, h: HexCoord, kind?: PropKind): string | null {
   if (!inBounds(doc, h)) return 'Fora do mapa';
+  if (kind && isVesselKind(kind) && groundAt(doc, h) !== 'water') return 'Barco só vai na água';
   if (isWall(doc, h) || doorAt(doc, h)) return 'Objeto não vai em parede nem porta';
   if (has(doc.plane, h)) return 'Embaixo do avião';
   if (startAt(doc, h) >= 0 || enemyAt(doc, h)) return 'Hexágono ocupado por personagem';
@@ -603,7 +608,7 @@ export function checkProp(doc: MapDoc, h: HexCoord): string | null {
 }
 
 export function placeProp(doc: MapDoc, h: HexCoord, kind: PropKind, rot = 0, model?: ModelSpec): MapDoc {
-  if (checkProp(doc, h)) return doc;
+  if (checkProp(doc, h, kind)) return doc;
   if (kind === 'model' && !model?.url) return doc;
   const prop: DocProp = { col: h.col, row: h.row, kind, ...(rot ? { rot } : {}), ...(kind === 'model' ? cleanModel(model!) : {}) };
   return { ...doc, trees: without(doc.trees, [h]), props: [...without(doc.props, [h]), prop] };
@@ -657,7 +662,7 @@ export function moveProp(doc: MapDoc, from: HexCoord, to: HexCoord): MapDoc {
   const p = propAt(doc, from);
   if (!p || (from.col === to.col && from.row === to.row)) return doc;
   const rest = removeProp(doc, from);
-  if (checkProp(rest, to)) return doc;
+  if (checkProp(rest, to, p.kind)) return doc;
   return placeProp(rest, to, p.kind, p.rot ?? 0, p.kind === 'model' ? { url: p.url!, scale: p.scale, blocks: p.blocks } : undefined);
 }
 

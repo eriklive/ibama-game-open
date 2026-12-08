@@ -12,6 +12,8 @@ import type { Hit, Preview, Selection } from '../../game/map-doc/tools';
 import { HANGAR_ROOF, HOUSE_ROOF, buildHangar, buildHouse, buildPlane } from '../../game/scenery';
 import { Forest, forestFloor } from '../../game/world-stream';
 import { HEX_SIZE, buildProp } from '../catalog';
+import { WATER } from '../../game/water';
+import { WaterSurface } from '../../game/water-view';
 
 /** Raio visível do hexágono (o mesmo vão entre hexágonos do tabuleiro). */
 const TILE_R = 0.94;
@@ -71,6 +73,8 @@ export class BuilderView {
   private doc: MapDoc | null = null;
   private tiles: THREE.InstancedMesh | null = null;
   private tileSize = '';
+  private water: WaterSurface | null = null;
+  private waterSig: string | null = null;
   private pillars: THREE.InstancedMesh | null = null;
   private pillarsOf: unknown = null;
   private readonly forest = new Forest();
@@ -203,6 +207,7 @@ export class BuilderView {
     }
     const tiles = this.tiles!;
     const color = new THREE.Color();
+    this.syncWater(doc);
     const walls = new Set([...doc.walls, ...doc.doors].map(hexKey));
     const trees = new Set(doc.trees.map(hexKey));
     const cover = new Set(doc.props.filter(propBlocks).map(hexKey));
@@ -220,6 +225,36 @@ export class BuilderView {
       }
     }
     if (tiles.instanceColor) tiles.instanceColor.needsUpdate = true;
+  }
+
+  /** Água: o leito desce e a superfície (a mesma do jogo) cobre os hexágonos de água. */
+  private syncWater(doc: MapDoc): void {
+    const keys = new Set<string>();
+    for (let row = 0; row < doc.rows; row++) for (let col = 0; col < doc.cols; col++) if (groundAt(doc, { col, row }) === 'water') keys.add(hexKey({ col, row }));
+    const sig = [...keys].join(' ');
+    if (sig === this.waterSig && this.tiles?.userData['water'] === this.waterSig) return;
+    this.waterSig = sig;
+    const tiles = this.tiles!;
+    tiles.userData['water'] = sig;
+    const m = new THREE.Matrix4();
+    let i = 0;
+    for (let row = 0; row < doc.rows; row++) {
+      for (let col = 0; col < doc.cols; col++) {
+        const c = hexToWorld({ col, row }, HEX_SIZE);
+        tiles.setMatrixAt(i++, m.makeTranslation(c.x, keys.has(hexKey({ col, row })) ? WATER.bed : 0, c.z));
+      }
+    }
+    tiles.instanceMatrix.needsUpdate = true;
+    this.water?.dispose();
+    this.water = null;
+    if (!keys.size) return;
+    const hexes = [...keys].map((k) => {
+      const [col, row] = k.split(',').map(Number);
+      return { col, row };
+    });
+    this.water = new WaterSurface(hexes, (h) => keys.has(hexKey(h)), HEX_SIZE);
+    this.water.mesh.raycast = () => {}; // o clique atravessa até o hexágono
+    this.world.add(this.water.mesh);
   }
 
   /** Paredes soltas (fora dos cômodos): pilares de pedra, como no tabuleiro. */
@@ -840,6 +875,7 @@ export class BuilderView {
     this.frusta[0].setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
     this.forest.cull(this.frusta, 1);
     this.doors?.update(dt);
+    this.water?.update(this.clock.elapsedTime);
     for (const p of this.pawns.values()) p.rig?.update(dt);
     this.renderer.render(this.scene, this.camera);
   };
@@ -862,6 +898,7 @@ export class BuilderView {
     this.canvas.removeEventListener('pointercancel', this.onCancel);
     this.canvas.removeEventListener('pointerleave', this.onLeave);
     for (const p of this.pawns.values()) p.rig?.dispose();
+    this.water?.dispose();
     this.controls.dispose();
     this.forest.dispose();
     this.renderer.dispose();

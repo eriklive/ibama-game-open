@@ -13,6 +13,7 @@ Textos, nomes e comentários em português.
 | `src/app/game/net/` | Cooperativo no cliente: protocolo, `NetClient`, `NetService`, `OnlineMatch` (o lado de rede da tela do jogo). |
 | `server/` | Servidor Node + WebSocket do cooperativo: salas (`room.ts`, pura), `hub.ts`, HTTP/estático. Roda sem DOM (`tsc -p server/tsconfig.json`). |
 | `src/app/game/*.ts` | Regras e dados de cada sistema (perseguição, portas, cabine, interrogatório…) e a parte 3D (`hex-board.ts`, `*-view.ts`, `*-layer.ts`). |
+| `game/water.ts`, `water-view.ts`, `vessel-models.ts` | Água: ondas (uma fonte para o shader e para quem boia), flutuação, bote e draga. Ver `docs/agua.md`. |
 | `src/app/ui/<nome>/` | **Componentes de interface** da partida: um por pasta (`.ts` + `.html` + `.css`). |
 | `src/app/ui/hud/hud-base.css` | Base visual compartilhada da HUD (botões, `.paper`, `.stencil`, `.pad-glyph`, `.objective`, `.sr-only`, `fade-in`, `slap`). |
 | `src/app/screens/<tela>/` | Uma tela por rota. **Orquestra**: liga estado, tabuleiro 3D e componentes de UI. |

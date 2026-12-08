@@ -20,6 +20,8 @@ import { buildDiningTable } from '../game/prop-models';
 import { buildCover, buildFuelProps, buildHangar, buildHouse, buildPlane } from '../game/scenery';
 import type { ModelSpec, PropKind } from '../game/map-doc/map-doc';
 import { buildMapModel } from '../game/map-models';
+import { VESSELS, WATER, isVesselKind } from '../game/water';
+import { buildVessel } from '../game/vessel-models';
 
 /** Tamanho do hexágono nas cenas do Estúdio (o mesmo do tabuleiro: raio 1). */
 export const HEX_SIZE = 1;
@@ -32,7 +34,7 @@ export interface PropEntry {
   /** Onde encosta (o jogo já monta o móvel colado nessa parede). */
   wall?: string;
   /** Grupo na paleta. */
-  group: 'Carga' | 'Móveis' | 'Missão';
+  group: 'Carga' | 'Móveis' | 'Missão' | 'Água';
 }
 
 const height = (kind: CoverKind): 'alta' | 'baixa' => (COVER_HEIGHT[kind] === 'high' ? 'alta' : 'baixa');
@@ -53,6 +55,8 @@ export const PROPS: PropEntry[] = [
   { kind: 'tv', name: 'Rack da TV', height: height('tv'), wall: 'leste', group: 'Móveis' },
   { kind: 'supplies', name: 'Suprimentos', height: height('supplies'), group: 'Missão' },
   { kind: 'keys', name: 'Quadro de chaves', height: height('keys'), wall: 'fundo', group: 'Missão' },
+  { kind: 'bote', name: VESSELS.bote.name, height: 'baixa', group: 'Água' },
+  { kind: 'draga', name: VESSELS.draga.name, height: 'alta', group: 'Água' },
 ];
 
 /** Entrada do objeto de arquivo 3D (não está em `PROPS`: a paleta lista os arquivos). */
@@ -91,6 +95,14 @@ export function buildProp(kind: PropKind, h: HexCoord = { col: 0, row: 0 }, rot 
       );
     }
     return holder;
+  }
+  if (isVesselKind(kind)) {
+    // parado na linha d'água (no jogo, boia: ver `VesselFleet`)
+    const holder = new THREE.Group();
+    const vessel = buildVessel(kind);
+    vessel.position.y = WATER.level - VESSELS[kind].hull.draft;
+    vessel.rotation.y = (rot * Math.PI) / 180;
+    return holder.add(vessel);
   }
   const model =
     kind === 'fuel'

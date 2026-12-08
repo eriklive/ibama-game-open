@@ -1,0 +1,344 @@
+{
+  "version": 1,
+  "id": "rio-garimpo",
+  "name": "Rio (teste de água)",
+  "subtitle": "Draga no meio do rio, botes na margem",
+  "cols": 26,
+  "rows": 18,
+  "ground": [
+    "ggggggggddwwwwwwddgggggggg",
+    "gggggggggdwwwwwwwdgggggggg",
+    "ggggggggggdwwwwwwwdggggggg",
+    "ggggggggggddwwwwwwdggggggg",
+    "ggggggggggddwwwwwwddgggggg",
+    "gggggggggggdwwwwwwddgggggg",
+    "gggggggggggdwwwwwwddgggggg",
+    "gggggggggggdwwwwwwdggggggg",
+    "ggggggggggdwwwwwwwdggggggg",
+    "ggggggggggdwwwwwwddggggggg",
+    "gggggggggdwwwwwwwdgggggggg",
+    "gggggggggdwwwwwwdggggggggg",
+    "ggggggggdwwwwwwwdggggggggg",
+    "gggggggddwwwwwwdgggggggggg",
+    "gggggggdwwwwwwwdgggggggggg",
+    "gggggggdwwwwwwdggggggggggg",
+    "ggggggddwwwwwwdggggggggggg",
+    "ggggggddwwwwwwdggggggggggg"
+  ],
+  "trees": [
+    {
+      "col": 0,
+      "row": 0
+    },
+    {
+      "col": 24,
+      "row": 0
+    },
+    {
+      "col": 1,
+      "row": 1
+    },
+    {
+      "col": 24,
+      "row": 1
+    },
+    {
+      "col": 25,
+      "row": 1
+    },
+    {
+      "col": 0,
+      "row": 2
+    },
+    {
+      "col": 1,
+      "row": 2
+    },
+    {
+      "col": 24,
+      "row": 2
+    },
+    {
+      "col": 25,
+      "row": 2
+    },
+    {
+      "col": 1,
+      "row": 3
+    },
+    {
+      "col": 24,
+      "row": 3
+    },
+    {
+      "col": 25,
+      "row": 3
+    },
+    {
+      "col": 1,
+      "row": 4
+    },
+    {
+      "col": 2,
+      "row": 4
+    },
+    {
+      "col": 25,
+      "row": 4
+    },
+    {
+      "col": 0,
+      "row": 5
+    },
+    {
+      "col": 2,
+      "row": 5
+    },
+    {
+      "col": 24,
+      "row": 5
+    },
+    {
+      "col": 25,
+      "row": 5
+    },
+    {
+      "col": 1,
+      "row": 6
+    },
+    {
+      "col": 24,
+      "row": 6
+    },
+    {
+      "col": 25,
+      "row": 6
+    },
+    {
+      "col": 0,
+      "row": 7
+    },
+    {
+      "col": 1,
+      "row": 7
+    },
+    {
+      "col": 24,
+      "row": 7
+    },
+    {
+      "col": 25,
+      "row": 7
+    },
+    {
+      "col": 1,
+      "row": 8
+    },
+    {
+      "col": 24,
+      "row": 8
+    },
+    {
+      "col": 25,
+      "row": 8
+    },
+    {
+      "col": 1,
+      "row": 9
+    },
+    {
+      "col": 24,
+      "row": 9
+    },
+    {
+      "col": 25,
+      "row": 9
+    },
+    {
+      "col": 2,
+      "row": 10
+    },
+    {
+      "col": 22,
+      "row": 10
+    },
+    {
+      "col": 24,
+      "row": 10
+    },
+    {
+      "col": 25,
+      "row": 10
+    },
+    {
+      "col": 1,
+      "row": 11
+    },
+    {
+      "col": 3,
+      "row": 11
+    },
+    {
+      "col": 24,
+      "row": 11
+    },
+    {
+      "col": 24,
+      "row": 12
+    },
+    {
+      "col": 25,
+      "row": 12
+    },
+    {
+      "col": 0,
+      "row": 13
+    },
+    {
+      "col": 1,
+      "row": 13
+    },
+    {
+      "col": 24,
+      "row": 13
+    },
+    {
+      "col": 25,
+      "row": 13
+    },
+    {
+      "col": 1,
+      "row": 14
+    },
+    {
+      "col": 22,
+      "row": 14
+    },
+    {
+      "col": 24,
+      "row": 14
+    },
+    {
+      "col": 0,
+      "row": 15
+    },
+    {
+      "col": 2,
+      "row": 15
+    },
+    {
+      "col": 24,
+      "row": 15
+    },
+    {
+      "col": 25,
+      "row": 15
+    },
+    {
+      "col": 0,
+      "row": 16
+    },
+    {
+      "col": 1,
+      "row": 16
+    },
+    {
+      "col": 22,
+      "row": 16
+    },
+    {
+      "col": 24,
+      "row": 16
+    },
+    {
+      "col": 25,
+      "row": 16
+    },
+    {
+      "col": 0,
+      "row": 17
+    },
+    {
+      "col": 1,
+      "row": 17
+    },
+    {
+      "col": 2,
+      "row": 17
+    },
+    {
+      "col": 22,
+      "row": 17
+    },
+    {
+      "col": 25,
+      "row": 17
+    }
+  ],
+  "walls": [],
+  "doors": [],
+  "windows": [],
+  "rooms": [],
+  "props": [
+    {
+      "col": 13,
+      "row": 9,
+      "kind": "draga",
+      "rot": 20
+    },
+    {
+      "col": 13,
+      "row": 2,
+      "kind": "bote",
+      "rot": 160
+    },
+    {
+      "col": 10,
+      "row": 15,
+      "kind": "bote",
+      "rot": 330
+    },
+    {
+      "col": 20,
+      "row": 6,
+      "kind": "sacks"
+    },
+    {
+      "col": 21,
+      "row": 7,
+      "kind": "fuel"
+    }
+  ],
+  "plane": [],
+  "starts": [
+    {
+      "col": 4,
+      "row": 8
+    },
+    {
+      "col": 4,
+      "row": 9
+    },
+    {
+      "col": 5,
+      "row": 8
+    }
+  ],
+  "enemies": [
+    {
+      "id": "garimpeiro-1",
+      "name": "Garimpeiro",
+      "model": "garimpeiro",
+      "patrol": [
+        {
+          "col": 20,
+          "row": 9
+        },
+        {
+          "col": 20,
+          "row": 3
+        }
+      ]
+    }
+  ]
+}
