@@ -81,3 +81,10 @@ Cada item diz o que foi decidido, por quê e como desfazer se não gostar. Em or
 8. **Ficou de fora:** objeto que ocupa mais de um hexágono (o modelo pode passar do hexágono,
    mas só aquele bloqueia), colisão pelo formato do modelo e GLB animado parado no mapa (toca
    nada: aparece na pose do arquivo).
+
+## Achado pelo caminho (não é do Estúdio)
+
+- **`npm run e2e:coop` falha na parte de 3 jogadores** (rolar o dado logo depois de um jogador
+  cair e voltar: "Não deu: já rolou nesta vez"; e daí o turno inimigo não anima). Falha igual
+  no commit de antes do Estúdio (`7d38f52`), então já estava assim; a parte de 2 jogadores
+  passa inteira. Não mexi: vale olhar à parte.
