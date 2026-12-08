@@ -4,6 +4,7 @@ import { MAPS, blockedHexes, lowCoverHexes } from '../maps';
 import { fromGameMap, toGameMap } from './convert';
 import { addRoom, checkStand, moveProp, newDoc, placeDoor, placeEnemy, placeProp, placeWindow, setPropModel } from './map-doc';
 import { validateDoc } from './validate';
+import { machineHexes } from '../machine';
 
 describe('conversão documento ⇄ GameMap', () => {
   it('monta paredes, portas, janelas, móveis e inimigos do jeito do jogo', () => {
@@ -23,6 +24,30 @@ describe('conversão documento ⇄ GameMap', () => {
     expect(map.enemies[0].model?.url).toContain('garimpeiro.glb');
     expect(blockedHexes(map).has('5,4')).toBe(true);
     expect(map.ground?.get('5,5')).toBe('floor');
+  });
+
+  it('retroescavadeira: vira máquina, bloqueia a pegada inteira, e cada ponto vira um alvo', () => {
+    let d = newDoc('Garimpo', 20, 14);
+    d = placeProp(d, { col: 10, row: 7 }, 'retro', 60);
+    const map = toGameMap(d);
+    expect(map.machines).toEqual([{ id: 'retro-10-7', kind: 'retroescavadeira', col: 10, row: 7, rot: 60 }]);
+    expect(map.cover ?? []).toEqual([]);
+    const hexes = machineHexes(map.machines![0]);
+    for (const h of hexes) expect(blockedHexes(map).has(hexKey(h))).toBe(true);
+    expect(map.burnables?.map((b) => b.id)).toEqual(['retro-10-7:cabine', 'retro-10-7:motor', 'retro-10-7:hidraulica']);
+    // ida e volta: a máquina volta a ser objeto, sem duplicar os alvos
+    const again = toGameMap(fromGameMap(map, map.id));
+    expect(again.machines).toEqual(map.machines);
+    expect(again.burnables?.map((b) => b.id)).toEqual(map.burnables?.map((b) => b.id));
+    expect(validateDoc(d).filter((i) => i.level === 'erro')).toEqual([]);
+  });
+
+  it('retroescavadeira em cima de parede ou saindo do mapa: erro na conferência', () => {
+    let d = addRoom(newDoc('Garimpo', 20, 14), { cols: [3, 9], rows: [2, 7] });
+    d = placeProp(d, { col: 11, row: 4 }, 'retro');
+    expect(validateDoc(d).some((i) => i.text.startsWith('Retroescavadeira em cima'))).toBe(true);
+    d = placeProp(newDoc('Beira', 20, 14), { col: 1, row: 7 }, 'retro');
+    expect(validateDoc(d).some((i) => i.text === 'Retroescavadeira saindo do mapa')).toBe(true);
   });
 
   for (const source of MAPS.filter((m) => m.available)) {

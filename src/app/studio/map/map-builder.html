@@ -186,6 +186,7 @@
               type="button"
               [class.on]="tool() === 'prop' && opts().prop === p.kind"
               (click)="setOpt('prop', p.kind, 'prop')"
+              [attr.data-testid]="'objeto-' + p.kind"
               [title]="p.name + ' · ' + p.height + (p.wall ? ' · encosta na parede do ' + p.wall : '')"
             >
               <span class="pname">{{ p.name }}</span>

@@ -39,7 +39,7 @@ export interface MatchStage {
   doing(text: string | null): void;
   // a animação da leva de cada intenção (`mine`: o gesto foi meu; quem assiste vê só o resultado)
   showRoll(a: Act<'roll'>): void;
-  /** Anda pelo caminho da leva (`move`, `rally`, `enterPlane`); `false` se não deu. */
+  /** Anda pelo caminho da leva (`move`, `rally`, `enterPlane`, `enterMachine`); `false` se não deu. */
   walk(b: Batch, epoch: number): Promise<boolean>;
   /** Depois de andar: a percepção, o fim do movimento. */
   afterMove(): void;
@@ -178,6 +178,13 @@ export class MatchFlow {
         // quem entrou segue para a cabine (fluxo local dele); quem assiste vê só a chegada
         if ((await s.walk(b, epoch)) && !mine) {
           s.say(`${agentName(activeAgent(b.before))} entrou no avião`);
+          s.afterMove();
+        }
+        return;
+      case 'enterMachine':
+        // quem subiu segue para a cabine (fluxo local dele); quem assiste vê só a chegada
+        if ((await s.walk(b, epoch)) && !mine) {
+          s.say(`${agentName(activeAgent(b.before))} subiu na cabine da retroescavadeira`);
           s.afterMove();
         }
         return;
@@ -331,6 +338,8 @@ export function watchedDoing(b: Batch): string | null | undefined {
   switch (b.cause.intent.type) {
     case 'enterPlane':
       return 'dentro do avião';
+    case 'enterMachine':
+      return 'na cabine da retroescavadeira';
     case 'startTalk': {
       const a = b.actions[0];
       return a?.type === 'startTalk' ? `conversando com ${findEnemy(b.before, a.enemy)?.name ?? 'o suspeito'}` : null;

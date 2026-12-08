@@ -6,6 +6,7 @@ import { commonDoors } from '../door';
 import { HexCoord, hexKey, hexNeighbors, reachableHexes } from '../hex';
 import { CHARACTERS, blockedHexes, lowCoverHexes, playArea } from '../maps';
 import { toGameMap } from './convert';
+import { cabDoorSpot, machineHexes } from '../machine';
 import { MapDoc, inBounds, inRect, onPerimeter, roomAt } from './map-doc';
 
 export interface DocIssue {
@@ -101,6 +102,22 @@ export function validateDoc(doc: MapDoc): DocIssue[] {
   // objetos
   for (const p of doc.props) {
     if (wallKeys.has(hexKey(p))) err('Objeto em cima de parede', p);
+  }
+  // máquinas: a pegada inteira (não só o hexágono do meio) precisa estar livre, e a cabine com uma porta
+  const solidKeys = new Set([...wallKeys, ...doc.doors.map(hexKey), ...doc.trees.map(hexKey)]);
+  const taken = new Map<string, string>();
+  for (const m of map.machines ?? []) {
+    const hexes = machineHexes(m);
+    const at = { col: m.col, row: m.row };
+    if (hexes.some((h) => !inBounds(doc, h))) err('Retroescavadeira saindo do mapa', at);
+    if (hexes.some((h) => solidKeys.has(hexKey(h)))) err('Retroescavadeira em cima de parede, porta ou árvore', at);
+    const others = doc.props.filter((p) => !(p.col === m.col && p.row === m.row) && hexes.some((h) => h.col === p.col && h.row === p.row));
+    if (others.length) warn('Objeto debaixo da retroescavadeira', others[0]);
+    for (const h of hexes) {
+      if (taken.has(hexKey(h)) && taken.get(hexKey(h)) !== m.id) warn('Duas retroescavadeiras uma em cima da outra', at);
+      taken.set(hexKey(h), m.id);
+    }
+    if (!cabDoorSpot(m, blocked)) warn('Ninguém chega à porta da cabine da retroescavadeira', at);
   }
   for (const t of doc.trees) {
     const room = roomAt(doc, t);

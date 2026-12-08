@@ -30,6 +30,13 @@ export interface Burnable {
    * `olhar dentro` e `queimar` (ver `plane.ts`).
    */
   inspect?: boolean;
+  /**
+   * Ponto de queima de uma máquina (`GameMap.machines`): o id da máquina. Não se queima pelo
+   * botão "Queimar" solto, mas pela ficha da máquina (ver `machine.ts`).
+   */
+  machine?: string;
+  /** Só se queima de dentro da cabine da máquina (o painel e os comandos). */
+  inside?: boolean;
 }
 
 /** Distância do agente até o hexágono mais próximo do alvo. */

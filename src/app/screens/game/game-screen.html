@@ -1,4 +1,4 @@
-<div class="game" [style.--door-w.px]="sheetSpace()" [class.intro]="!!intro()" [class.approach-mode]="approaching()" [class.focus-mode]="prop() || interrogation() || cabinInside()" [class.door-focus]="phase() === 'door' || phase() === 'plane'" [class.chase-mode]="!!chaseHud() || !!chaseOffer() || !!targetPrompt()" [class.rolling]="phase() === 'rolling'" [class.break-in-cine]="breakInCine()">
+<div class="game" [style.--door-w.px]="sheetSpace()" [class.intro]="!!intro()" [class.approach-mode]="approaching()" [class.focus-mode]="prop() || interrogation() || cabinInside()" [class.door-focus]="phase() === 'door' || phase() === 'plane' || phase() === 'machine'" [class.chase-mode]="!!chaseHud() || !!chaseOffer() || !!targetPrompt()" [class.rolling]="phase() === 'rolling'" [class.break-in-cine]="breakInCine()">
   <canvas #board class="board" aria-label="Tabuleiro hexagonal em 3D. Toque num hexágono claro para escolher o destino e toque de novo para confirmar. Toque numa peça para ver o personagem."></canvas>
   <!-- Modo Corrida: o mapa de corrida, por cima do tabuleiro (ver game/runner-session.ts) -->
   <canvas #runner class="board runner" [class.on]="runnerOn()" aria-label="Corrida: arraste para os lados para virar nas curvas, para cima para pular e para baixo para deslizar."></canvas>
@@ -254,6 +254,23 @@
       (pick)="planeSheetPick($event)"
       (space)="onSheetSpace($event)"
       (back)="closePlaneMenu()" />
+  }
+
+  <!-- Ficha da máquina (a retroescavadeira): subir na cabine e queimar os pontos de fora -->
+  @if (phase() === 'machine' && machineOpen()) {
+    <app-action-sheet
+      class="action-sheet"
+      testId="machine"
+      ariaLabel="Ações da retroescavadeira"
+      [kicker]="'Inutilizar · ' + active().name"
+      title="Retroescavadeira"
+      [state]="machineSheetState()"
+      [memo]="machineMemo()"
+      [options]="machineSheetOptions()"
+      [backGlyph]="glyph('cancel')"
+      (pick)="machineSheetPick($event)"
+      (space)="onSheetSpace($event)"
+      (back)="closeMachineMenu()" />
   }
 
   <!-- Perseguição: o carimbo "Perseguir?" nas fichas da direita (ui/action-sheet) -->
@@ -520,7 +537,7 @@
     Sem bilhete na tela: o GPS e o rádio só aparecem destacados se a percepção passou,
     e se pegam tocando neles. "Voltar" desmonta o interior e volta ao tabuleiro.
   -->
-  @if (cabinInside()) {
+  @if (cabinInside() && !cabinMachine()) {
     <div class="focus-stage prop-stage" data-testid="cabin-focus"></div>
     <div class="aim-actions">
       <div class="cabin-actions">
@@ -531,6 +548,36 @@
           label="Sair do avião e voltar ao tabuleiro"
           [glyph]="glyph('cancel')"
           (pressed)="leavePlane()" />
+      </div>
+    </div>
+  }
+
+  <!--
+    Na cabine da retroescavadeira: a vista entra pela porta, o painel aparece destacado e tocar
+    nele (ou "Atear fogo") desce e abre a confirmação de queimar a cabine. Deslizar mostra as
+    alavancas da retro; tocar no resto conta o que tem ali.
+  -->
+  @if (cabinInside() && cabinMachine()) {
+    <div class="focus-stage prop-stage" data-testid="machine-cab-focus"></div>
+    <div class="aim-actions">
+      <div class="slip inspect-slip prop-slip" role="status" aria-live="polite" data-testid="machine-cab-hint">
+        <strong>Cabine da retroescavadeira</strong>
+        <span>{{ cabSlip() }}</span>
+      </div>
+      <button type="button" class="paper machine-cab-burn" data-testid="machine-cab-burn" (click)="machineCabBurn()"
+        aria-label="Atear fogo na cabine: encerra a vez">
+        <span class="stencil">Atear fogo</span>
+        <span class="typed">encerra a vez</span>
+        @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
+      </button>
+      <div class="cabin-actions">
+        <app-back-button
+          class="cabin-leave"
+          style="--tilt: -1.5deg"
+          testId="machine-cab-leave"
+          label="Descer da cabine e voltar ao tabuleiro"
+          [glyph]="glyph('cancel')"
+          (pressed)="leaveMachine()" />
       </div>
     </div>
   }

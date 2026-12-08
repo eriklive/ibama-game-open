@@ -20,6 +20,7 @@ import { buildDiningTable } from '../game/prop-models';
 import { buildCover, buildFuelProps, buildHangar, buildHouse, buildPlane } from '../game/scenery';
 import type { ModelSpec, PropKind } from '../game/map-doc/map-doc';
 import { buildMapModel } from '../game/map-models';
+import { MACHINE_SPECS } from '../game/machine';
 
 /** Tamanho do hexágono nas cenas do Estúdio (o mesmo do tabuleiro: raio 1). */
 export const HEX_SIZE = 1;
@@ -53,6 +54,8 @@ export const PROPS: PropEntry[] = [
   { kind: 'tv', name: 'Rack da TV', height: height('tv'), wall: 'leste', group: 'Móveis' },
   { kind: 'supplies', name: 'Suprimentos', height: height('supplies'), group: 'Missão' },
   { kind: 'keys', name: 'Quadro de chaves', height: height('keys'), wall: 'fundo', group: 'Missão' },
+  // ocupa vários hexágonos a partir deste (ver `machineHexes`); entra-se na cabine e queima-se ponto a ponto
+  { kind: 'retro', name: 'Retroescavadeira', height: 'alta', group: 'Missão' },
 ];
 
 /** Entrada do objeto de arquivo 3D (não está em `PROPS`: a paleta lista os arquivos). */
@@ -82,10 +85,11 @@ export async function modelFiles(): Promise<string[]> {
  * arquivo (`model`) chega depois: aqui sai um grupo vazio que o recebe quando o GLB carregar.
  */
 export function buildProp(kind: PropKind, h: HexCoord = { col: 0, row: 0 }, rot = 0, spec?: Pick<ModelSpec, 'url' | 'scale'>): THREE.Object3D {
-  if (kind === 'model') {
+  if (kind === 'model' || kind === 'retro') {
     const holder = new THREE.Group();
-    if (spec?.url) {
-      buildMapModel({ url: spec.url, rot, scale: spec.scale }).then(
+    const url = kind === 'retro' ? MACHINE_SPECS.retroescavadeira.url : spec?.url;
+    if (url) {
+      buildMapModel({ url, rot, scale: kind === 'retro' ? 1 : spec?.scale }).then(
         (o) => holder.add(o),
         () => holder.add(missingModel()),
       );

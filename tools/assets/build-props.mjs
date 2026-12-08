@@ -152,34 +152,42 @@ function retroescavadeira() {
   // faróis no capô
   for (const s of [-1, 1]) k.box(steel, 0.05, 0.12, 0.18, 2.1, 1.85, s * 0.33);
 
-  // cabine: base, colunas, teto, vidros, giroflex
-  const CX0 = -1.15, CX1 = 0.35, CW = 0.82, FLOOR = 1.2, ROOF = 2.85;
+  // cabine: piso, laterais baixas, colunas, teto, vidros, giroflex. O interior (banco, comandos,
+  // painel) é do jogo (`buildRetroCabin`, prop-models.ts), montado só com alguém lá dentro: por
+  // isso os vidros (`vidro`) e cada lateral baixa (`lateral-n`, do lado −Z; `lateral-s`, +Z) são
+  // malhas próprias, que o tabuleiro esconde do lado de onde a câmera olha.
+  const CX0 = -1.15, CX1 = 0.35, CW = 0.82, FLOOR = 1.2, ROOF = 2.85, SILL = FLOOR + 0.5;
+  const sideN = mat('lateral-n', 0xe0a526, 0.6, 0.25);
+  const sideS = mat('lateral-s', 0xe0a526, 0.6, 0.25);
   k.box(dark, CX1 - CX0 + 0.1, 0.12, CW * 2 + 0.1, (CX0 + CX1) / 2, FLOOR, 0);
-  k.box(yellow, CX1 - CX0, 0.45, CW * 2, (CX0 + CX1) / 2, FLOOR + 0.28, 0);
+  k.box(yellow, 0.06, SILL - FLOOR, CW * 2, CX1, (FLOOR + SILL) / 2, 0);
+  k.box(yellow, 0.06, SILL - FLOOR, CW * 2, CX0, (FLOOR + SILL) / 2, 0);
+  k.box(sideN, CX1 - CX0, SILL - FLOOR, 0.06, (CX0 + CX1) / 2, (FLOOR + SILL) / 2, -CW);
+  k.box(sideS, CX1 - CX0, SILL - FLOOR, 0.06, (CX0 + CX1) / 2, (FLOOR + SILL) / 2, CW);
   for (const x of [CX0, CX1]) for (const s of [-1, 1]) k.box(black, 0.08, ROOF - FLOOR, 0.08, x, (FLOOR + ROOF) / 2, s * CW);
   k.box(yellow, CX1 - CX0 + 0.3, 0.1, CW * 2 + 0.26, (CX0 + CX1) / 2 + 0.05, ROOF + 0.05, 0);
   k.box(dark, CX1 - CX0 + 0.1, 0.06, CW * 2 + 0.06, (CX0 + CX1) / 2, ROOF - 0.03, 0);
-  const GH = ROOF - FLOOR - 0.55, GY = FLOOR + 0.5 + GH / 2;
+  const GH = ROOF - SILL - 0.05, GY = SILL + GH / 2;
   k.box(glass, 0.03, GH, CW * 2 - 0.08, CX1 + 0.01, GY, 0);
   k.box(glass, 0.03, GH, CW * 2 - 0.08, CX0 - 0.01, GY, 0);
   for (const s of [-1, 1]) k.box(glass, CX1 - CX0 - 0.08, GH, 0.03, (CX0 + CX1) / 2, GY, s * (CW + 0.01));
-  // banco e volante (vistos pelo vidro)
-  k.box(dark, 0.45, 0.12, 0.5, -0.5, FLOOR + 0.6, 0);
-  k.box(dark, 0.1, 0.55, 0.5, -0.72, FLOOR + 0.9, 0);
-  k.rod(black, [0.05, FLOOR + 0.5, 0], [-0.05, FLOOR + 0.95, 0], 0.04);
-  k.add(black, new THREE.TorusGeometry(0.17, 0.02, 5, 14).rotateY(Math.PI / 2).rotateZ(0.5).translate(-0.07, FLOOR + 1.0, 0));
+  // degraus das portas, dos dois lados
+  for (const s of [-1, 1]) k.box(dark, 0.4, 0.04, 0.22, -0.5, 0.75, s * (CW + 0.18));
   k.add(beacon, new THREE.CylinderGeometry(0.08, 0.09, 0.14, 12).translate(-0.6, ROOF + 0.17, 0.55));
 
   // pá carregadeira (frente): braços articulados atrás do capô, pá baixa à frente
+  // cada braço (com o cilindro) é uma malha própria (`braco-n`, `braco-s`): passa na frente da
+  // porta da cabine, e o tabuleiro esconde o do lado de onde a câmera olha lá dentro
   const PIV = [-0.05, 2.15], TIP = [2.45, 0.55];
   for (const s of [-1, 1]) {
     const z = s * 1.0;
-    k.beam(yellow, PIV, [1.6, 1.25], 0.22, 0.14, z);
-    k.beam(yellow, [1.6, 1.25], TIP, 0.2, 0.14, z);
-    k.axle(steel, 0.08, 0.2, PIV[0], PIV[1], z, 10);
+    const arm = mat(s < 0 ? 'braco-n' : 'braco-s', 0xe0a526, 0.6, 0.25);
+    k.beam(arm, PIV, [1.6, 1.25], 0.22, 0.14, z);
+    k.beam(arm, [1.6, 1.25], TIP, 0.2, 0.14, z);
+    k.axle(arm, 0.08, 0.2, PIV[0], PIV[1], z, 10);
     // cilindro de levante: do chassi ao braço
-    k.rod(dark, [0.45, 1.05, s * 0.88], [1.05, 1.6, s * 0.88], 0.07);
-    k.rod(steel, [1.05, 1.6, s * 0.88], [1.4, 1.42, s * 0.88], 0.04);
+    k.rod(arm, [0.45, 1.05, s * 0.88], [1.05, 1.6, s * 0.88], 0.07);
+    k.rod(arm, [1.05, 1.6, s * 0.88], [1.4, 1.42, s * 0.88], 0.04);
   }
   k.box(yellow, 0.18, 0.18, 2.0, 1.6, 1.25, 0);
   // a caçamba: fundo, costas, laterais, lâmina e barro dentro

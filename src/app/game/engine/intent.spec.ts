@@ -4,6 +4,7 @@ import { EnemySpawn, spawnEnemy } from '../enemies';
 import { HexCoord, hexKey, rectArea } from '../hex';
 import { findMap } from '../maps';
 import { KEY_PANEL_ID } from '../plane';
+import { MapMachine, machineBurnables, machineHexes } from '../machine';
 import type { HiddenItem } from '../search';
 import {
   GameAction,
@@ -61,6 +62,7 @@ const world = (extra: Partial<MatchWorld> = {}): MatchWorld => ({
   objectives: [
     { id: 'queimar', text: 'Queimar a pilha', burn: 'pilha', primary: true, unlocksEnd: true },
   ],
+  machines: [],
   ...extra,
 });
 
@@ -568,6 +570,31 @@ describe('intenções: achados, avião, queima, fim', () => {
     expect(types(resolveIntent(inside, w, { type: 'take', item: 'gps-aviao' }, always(1)))).toEqual(
       ['take'],
     );
+  });
+
+  it('retroescavadeira: sobe na cabine sem gastar movimento; cada ponto queima e passa a vez', () => {
+    const retro: MapMachine = { id: 'retro', kind: 'retroescavadeira', col: 6, row: 8 };
+    const hexes = machineHexes(retro);
+    const w = world({
+      machines: [retro],
+      burnables: machineBurnables(retro),
+      blocked: new Set([...WALL, ...hexes.map(hexKey)]),
+    });
+    const s = { ...scene(), positions: { helena: { col: 6, row: 9 }, davi: { col: 1, row: 1 } } };
+    const enter = ok(resolveIntent(s, w, { type: 'enterMachine', machine: 'retro' }, always(1)));
+    const inside = apply(s, enter.actions);
+    expect(inside.movesLeft).toBe(s.movesLeft);
+    const at = inside.positions['helena'];
+    expect(hexes.some((h) => hexKey(h) === hexKey(at))).toBe(false);
+    expect(hexes.some((h) => Math.abs(h.col - at.col) <= 1 && Math.abs(h.row - at.row) <= 1)).toBe(true);
+    // a cabine queima de lá; o motor também (colado)
+    expect(types(resolveIntent(inside, w, { type: 'burn', target: 'retro:cabine' }, always(1)))).toEqual(['burn', 'nextAgent']);
+    const burned = { ...inside, burned: ['retro:cabine'] };
+    expect(resolveIntent(burned, w, { type: 'enterMachine', machine: 'retro' }, always(1))).toEqual({ error: 'a cabine já queimou' });
+    // longe da máquina, não sobe
+    const far = { ...s, positions: { ...s.positions, helena: { col: 1, row: 10 } } };
+    expect(resolveIntent(far, w, { type: 'enterMachine', machine: 'retro' }, always(1))).toEqual({ error: 'longe da máquina' });
+    expect(resolveIntent(s, w, { type: 'enterMachine', machine: 'outra' }, always(1))).toEqual({ error: 'máquina desconhecida: outra' });
   });
 
   it('queimar colado no alvo: quem vigia perto vê, e a vez passa', () => {

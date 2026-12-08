@@ -1,7 +1,7 @@
 /**
  * Alvos que se tocam direto no tabuleiro para interagir: as portas fechadas, o quadro de chaves,
- * os móveis com algo percebido, os NPCs rendidos com conversa e os queimáveis (o avião, os
- * suprimentos). Puro: a tela monta o contexto, pergunta o alvo pelo id e decide a ação pelo
+ * os móveis com algo percebido, os NPCs rendidos com conversa, os queimáveis (o avião, os
+ * suprimentos) e as máquinas (a retroescavadeira: um alvo só, com a ficha dos pontos de queima). Puro: a tela monta o contexto, pergunta o alvo pelo id e decide a ação pelo
  * `what` (ver `GameScreen.tapTarget`).
  */
 import type { Burnable } from './burn';
@@ -14,6 +14,7 @@ import type { GameMap } from './maps';
 import { npcClass } from './npc-dialogue';
 import { nextToPanel } from './plane';
 import { HiddenItem, canReach } from './search';
+import { MACHINE_SPECS, MapMachine, machineDisabled, machineHexes } from './machine';
 
 /** Prefixo do id de alvo das portas fechadas (`porta:<col,row>`). */
 export const DOOR_TARGET = 'porta:';
@@ -23,6 +24,8 @@ export const KEY_TARGET = 'quadro-chaves';
 export const SPOT_TARGET = 'movel:';
 /** Prefixo do id de alvo dos NPCs rendidos (`npc:<id>`). */
 export const NPC_TARGET = 'npc:';
+/** Prefixo do id de alvo das máquinas (`maquina:<id>`): a ficha dela traz a cabine e os pontos de queima. */
+export const MACHINE_TARGET = 'maquina:';
 
 /** O que o alvo é (a tela escolhe a ação por isto). */
 export type TapTargetKind =
@@ -30,7 +33,8 @@ export type TapTargetKind =
   | { readonly kind: 'keys' }
   | { readonly kind: 'spot'; readonly item: HiddenItem }
   | { readonly kind: 'npc'; readonly enemy: EnemyState }
-  | { readonly kind: 'burn'; readonly target: Burnable };
+  | { readonly kind: 'burn'; readonly target: Burnable }
+  | { readonly kind: 'machine'; readonly machine: MapMachine };
 
 export interface TapTarget {
   readonly id: string;
@@ -102,7 +106,21 @@ export function tapTargetOf(id: string, ctx: TapContext): TapTarget | null {
       what: { kind: 'npc', enemy: e },
     };
   }
-  const t = (ctx.map?.burnables ?? []).find((b) => b.id === id && !ctx.burned.has(b.id));
+  if (id.startsWith(MACHINE_TARGET)) {
+    const m = ctx.map?.machines?.find((x) => MACHINE_TARGET + x.id === id);
+    if (!m || machineDisabled(m, ctx.burned)) return null;
+    const hexes = machineHexes(m);
+    const spec = MACHINE_SPECS[m.kind];
+    return {
+      id,
+      near: (h) => canBurn(h, { id, name: spec.name, short: spec.short, hexes }),
+      spare: 0,
+      far: `Chegue colado n${spec.name} para interagir`,
+      what: { kind: 'machine', machine: m },
+    };
+  }
+  // os pontos de queima das máquinas não se tocam soltos: vão pela ficha da máquina
+  const t = (ctx.map?.burnables ?? []).find((b) => b.id === id && !b.machine && !ctx.burned.has(b.id));
   return t
     ? {
         id,
@@ -120,8 +138,11 @@ export function tapTargetOf(id: string, ctx: TapContext): TapTarget | null {
  */
 export function tapTargetList(ctx: TapContext): { id: string; hexes: HexCoord[] }[] {
   const list = (ctx.map?.burnables ?? [])
-    .filter((b) => !ctx.burned.has(b.id))
+    .filter((b) => !b.machine && !ctx.burned.has(b.id))
     .map((b) => ({ id: b.id, hexes: [...b.hexes] }));
+  for (const m of ctx.map?.machines ?? []) {
+    if (!machineDisabled(m, ctx.burned)) list.push({ id: MACHINE_TARGET + m.id, hexes: machineHexes(m) });
+  }
   for (const [key, d] of ctx.doors) if (!isOpen(d)) list.push({ id: DOOR_TARGET + key, hexes: [d.hex] });
   const panel = ctx.map?.keyPanel;
   if (panel && ctx.panelNoticed) list.push({ id: KEY_TARGET, hexes: [panel.spot] });

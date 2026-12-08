@@ -98,6 +98,12 @@ foto em PNG.
 - **Objeto novo sem código**: ponha o GLB (em metros) em `public/assets/props/` e liste em
   `public/assets/LICENSES.md`. Ele aparece na paleta em "Arquivos 3D"; no mapa vira
   `GameMap.models` (desenho em `game/map-models.ts`, bloqueio em `blockedHexes`/`lowCoverHexes`).
+- **Máquina do garimpo** (a retroescavadeira, paleta "Missão"): ocupa vários hexágonos em volta do
+  hexágono do meio (`machineHexes`, em `game/machine.ts`), vira `GameMap.machines` e cada ponto de queima
+  dela entra em `burnables` (`retro-<col>-<row>:cabine`, `:motor`, `:hidraulica`). Na partida, tocar
+  nela abre a ficha: subir na cabine (o interior é `buildRetroCabin`) e queimar o painel lá dentro,
+  ou queimar o motor e a hidráulica por fora. Inutilizada com os três; objetivo `burnAll`
+  (`machinePointIds`). A conferência acusa a máquina em cima de parede, porta, árvore ou fora do mapa.
 - **Objeto novo no jogo e no construtor** (com regra própria, feito por código): o tipo em `CoverKind` e `COVER_HEIGHT` (`maps.ts`), o
   modelo em `buildCover` (`scenery.ts`) e uma linha em `PROPS` (`studio/catalog.ts`).
 - **Ferramenta nova**: uma linha em `TOOLS` e os `case` em `ToolController` (`map-doc/tools.ts`),

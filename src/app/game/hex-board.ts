@@ -23,7 +23,8 @@ import {
   buildPlane,
   buildRoomFog,
 } from './scenery';
-import { CabinInfo, PropInfo, buildDiningTable, buildPlaneInterior, disposeModel } from './prop-models';
+import { CabinInfo, PropInfo, buildDiningTable, buildPlaneInterior, buildRetroCabin, disposeModel } from './prop-models';
+import { MACHINE_SPECS, MapMachine, machineHexes, machineToWorld } from './machine';
 import { CABIN_GPS, CABIN_RADIO } from './plane-cabin';
 import { RENDER_PROFILES, RenderProfile } from './render-settings';
 import { Terrain } from './world';
@@ -684,6 +685,8 @@ export class HexBoard {
     group: THREE.Group;
     parts: Map<string, PropInfo>;
     agentId: string;
+    /** O que some por fora enquanto alguém está dentro (o avião inteiro; da máquina, os vidros e uma lateral). */
+    hidden: THREE.Object3D[];
     /**
      * Trilho da câmera dentro do avião: do painel (`front`, t = 0) ao fundo (`back`, t = 1), no
      * mundo. Deslizar o dedo (ou o direcional) pede um ponto (`goal`); `t` vai atrás, suave.
@@ -726,6 +729,12 @@ export class HexBoard {
   private outlinesOn = false;
   /** Incêndios acesos: chamas, fumaça e luz que tremula, e os materiais trocados pelos queimados. */
   private readonly fires = new Map<string, Fire>();
+  /** Máquinas do garimpo (a retroescavadeira): o embrulho de cada uma (o GLB entra quando carregar). */
+  private readonly machineModels = new Map<string, THREE.Group>();
+  /** Vidros de cabine que estouraram no fogo (voltam ao recomeçar). */
+  private readonly brokenGlass: THREE.Object3D[] = [];
+  /** Últimos alvos com contorno (refeitos quando o GLB de uma máquina chega). */
+  private lastOutlines: readonly { id: string; hexes: readonly HexCoord[] }[] = [];
   private flameTex?: THREE.Texture;
   private smokeTex?: THREE.Texture;
   private glowTex?: THREE.Texture;
@@ -1330,25 +1339,63 @@ export class HexBoard {
    */
   enterPlaneCabin(agentId: string, taken: ReadonlySet<string>, insets: CloseUpInsets = { bottom: 0, right: 0 }): boolean {
     const pl = this.planeModel;
-    const u = this.units.get(agentId);
-    if (!pl || !u) return false;
-    this.leavePlaneCabin();
+    if (!pl || !this.units.has(agentId)) return false;
+    this.leaveCabin();
     pl.updateWorldMatrix(true, false);
     const at = new THREE.Vector3().setFromMatrixPosition(pl.matrixWorld);
     const group = buildPlaneInterior(CABIN_GPS, CABIN_RADIO, taken);
     group.position.set(at.x, this.groundAt(at.x, at.z), at.z);
-    this.scene.add(group);
-    group.updateWorldMatrix(true, true);
-    const info = group.userData['cabin'] as CabinInfo;
+    return this.openCabin(group, group, [pl], agentId, insets);
+  }
+
+  /**
+   * Sobe na cabine da máquina `machineId` (a retroescavadeira): o interior (`buildRetroCabin`) é
+   * montado no lugar da cabine do modelo, aberto do lado em que o agente está; no modelo somem só
+   * os vidros e a lateral baixa desse lado (o resto da máquina continua em volta da vista). A peça
+   * tocável é o painel (`burnId`, o ponto de queima da cabine). Devolve `false` sem o modelo.
+   */
+  enterMachineCabin(machineId: string, agentId: string, burnId: string, insets: CloseUpInsets = { bottom: 0, right: 0 }): boolean {
+    const holder = this.machineModels.get(machineId);
+    const model = holder?.children[0];
+    const u = this.units.get(agentId);
+    const object = model?.children[0];
+    if (!holder || !model || !object || !u) return false;
+    this.leaveCabin();
+    holder.updateWorldMatrix(true, true);
+    // o lado da porta: onde o agente está, no espaço do modelo (giro dentro de `model`)
+    const local = model.worldToLocal(this.worldOf(u.hex).clone());
+    const side: 1 | -1 = local.z >= 0 ? 1 : -1;
+    const inner = buildRetroCabin(burnId, side);
+    inner.position.copy(object.position);
+    const group = new THREE.Group().add(inner);
+    model.matrixWorld.decompose(group.position, group.quaternion, group.scale);
+    const hidden: THREE.Object3D[] = [];
+    object.traverse((o) => {
+      // os vidros todos; a lateral baixa e o braço da pá só do lado da porta
+      if (o.name.endsWith('-vidro') || new RegExp(`-(lateral|braco)-${side > 0 ? 's' : 'n'}$`).test(o.name)) hidden.push(o);
+    });
+    return this.openCabin(group, inner, hidden, agentId, insets);
+  }
+
+  /**
+   * Monta a cabine (`root` vai para a cena; `inner` leva `userData.cabin`), esconde `hidden` e o
+   * agente e trava a câmera olhando pela porta, como no zoom de um móvel.
+   */
+  private openCabin(root: THREE.Group, inner: THREE.Object3D, hidden: THREE.Object3D[], agentId: string, insets: CloseUpInsets): boolean {
+    const u = this.units.get(agentId);
+    if (!u) return false;
+    this.scene.add(root);
+    root.updateWorldMatrix(true, true);
+    const info = inner.userData['cabin'] as CabinInfo;
     const parts = new Map<string, PropInfo>();
     for (const [id, p] of info.items) parts.set(id, { facing: info.facing, focus: info.focus, ...p });
-    const box = info.focus.clone().applyMatrix4(group.matrixWorld);
+    const box = info.focus.clone().applyMatrix4(inner.matrixWorld);
     const center = box.getCenter(new THREE.Vector3());
-    const back = info.back.clone().applyMatrix4(group.matrixWorld).getCenter(new THREE.Vector3());
-    this.cabin = { group, parts, agentId, track: { front: center.clone(), back, t: 0, goal: 0 } };
-    pl.visible = false;
+    const back = info.back.clone().applyMatrix4(inner.matrixWorld).getCenter(new THREE.Vector3());
+    this.cabin = { group: root, parts, agentId, hidden, track: { front: center.clone(), back, t: 0, goal: 0 } };
+    for (const o of hidden) o.visible = false;
     const size = box.getSize(new THREE.Vector3());
-    const dir = info.facing.clone().transformDirection(group.matrixWorld).setY(0).normalize();
+    const dir = info.facing.clone().transformDirection(inner.matrixWorld).setY(0).normalize();
     const side = new THREE.Vector3(-dir.z, 0, dir.x);
     this.inspect = {
       target: center,
@@ -1473,6 +1520,11 @@ export class HexBoard {
    * câmera volta, suave, para a de sempre. A porta continua como está (ver `setPlaneDoor`).
    */
   leavePlaneCabin(): void {
+    this.leaveCabin();
+  }
+
+  /** Sai da cabine (do avião ou da máquina): o interior é descartado e o que sumiu por fora volta. */
+  leaveCabin(): void {
     const c = this.cabin;
     if (!c) return;
     if (this.taking && [...c.parts.values()].includes(this.taking.info)) this.finishTaking();
@@ -1480,7 +1532,7 @@ export class HexBoard {
     this.cabin = null;
     this.scene.remove(c.group);
     disposeModel(c.group);
-    if (this.planeModel) this.planeModel.visible = true;
+    for (const o of c.hidden) o.visible = true;
     this.endCloseUp();
   }
 
@@ -3533,6 +3585,25 @@ export class HexBoard {
         (e) => console.warn(`Objeto 3D não carregou: ${m.url}`, e),
       );
     }
+    // máquinas do garimpo: o GLB centrado no hexágono do meio, girado; ocupa os hexágonos de `machineHexes`
+    for (const m of this.map.machines ?? []) {
+      const tile = this.tiles.get(hexKey(m));
+      if (!tile) continue;
+      const holder = new THREE.Group();
+      holder.name = `maquina:${m.id}`;
+      this.machineModels.set(m.id, holder);
+      this.field.attach(tile, this.housed(m, holder));
+      buildMapModel({ url: MACHINE_SPECS[m.kind].url, rot: m.rot }).then(
+        (model) => {
+          holder.add(model);
+          this.modelsLoaded++;
+          // o contorno sai das malhas: quem pediu antes do arquivo chegar ganha o contorno agora
+          const keys = new Set(machineHexes(m).map(hexKey));
+          if (this.lastOutlines.some((t) => t.hexes.some((h) => keys.has(hexKey(h))))) this.setTargetOutlines(this.lastOutlines);
+        },
+        (e) => console.warn(`Máquina não carregou: ${m.kind}`, e),
+      );
+    }
     for (const key of lowCoverHexes(this.map)) {
       const [col, row] = key.split(',').map(Number);
       for (const n of hexNeighbors({ col, row })) this.crouchSpots.add(hexKey(n));
@@ -3772,6 +3843,10 @@ export class HexBoard {
       const key = hexKey(h);
       for (const m of this.doorViews?.modelsOf(key) ?? []) models.add(m);
       if (planeKeys.has(key) && this.planeModel) models.add(this.planeModel);
+      for (const m of this.map.machines ?? []) {
+        const holder = this.machineModels.get(m.id);
+        if (holder && machineHexes(m).some((h) => hexKey(h) === key)) models.add(holder);
+      }
       const cargo = this.cargoModels.get(key);
       if (cargo) models.add(cargo);
     }
@@ -3786,6 +3861,7 @@ export class HexBoard {
    * contorno (ver `ignite`).
    */
   setTargetOutlines(targets: readonly { id: string; hexes: readonly HexCoord[] }[]): void {
+    this.lastOutlines = targets;
     for (const id of [...this.outlined.keys()]) if (!id.startsWith(NPC_TARGET)) this.dropOutline(id);
     for (const t of targets) {
       const models = [...this.modelsOn(t.hexes)];
@@ -4208,13 +4284,14 @@ export class HexBoard {
    * Ateia fogo num alvo: o modelo escurece (materiais trocados por cópias queimadas) e
    * nascem chamas, fumaça e uma luz alaranjada que tremula. O fogo não apaga sozinho.
    */
-  ignite(id: string, hexes: readonly HexCoord[]): void {
+  ignite(id: string, hexes: readonly HexCoord[], opts: { at?: THREE.Vector3; char?: boolean; flames?: boolean } = {}): void {
     if (this.fires.has(id) || !hexes.length) return;
+    const { at, char = true, flames = true } = opts;
     const target = this.targets.get(id);
     if (target) target.sprite.visible = false;
 
     this.dropOutline(id);
-    const models = this.modelsOn(hexes);
+    const models = char ? this.modelsOn(hexes) : new Set<THREE.Object3D>();
     // o fade do close-up troca os materiais: volta aos originais antes de queimar
     for (const o of [...this.occluders.keys()]) {
       for (const model of models) {
@@ -4263,16 +4340,19 @@ export class HexBoard {
       return x - Math.floor(x);
     };
     let n = 0;
-    for (const h of hexes) {
-      const c = this.worldOf(h);
-      for (let k = 0; k < perHex; k++, n++) {
+    // fogo num ponto (o motor da máquina): as chamas saem dali, juntas, um pouco acima
+    const spots = !flames ? [] : at ? [at] : hexes.map((h) => this.worldOf(h));
+    for (const c of spots) {
+      const count = at ? 12 : perHex;
+      const lift = at ? at.y - 0.2 : 0;
+      for (let k = 0; k < count; k++, n++) {
         const smoke = k % 3 === 2;
         const sprite = new THREE.Sprite(smoke ? smokeMat.clone() : flameMat.clone());
         group.add(sprite);
         particles.push({
           sprite,
           smoke,
-          base: new THREE.Vector3(c.x + (rnd(n) - 0.5) * 0.9, (big ? 0.5 : 0.3) + rnd(n + 7) * 0.5, c.z + (rnd(n + 3) - 0.5) * 0.8),
+          base: new THREE.Vector3(c.x + (rnd(n) - 0.5) * 0.9, lift + (big ? 0.5 : 0.3) + rnd(n + 7) * 0.5, c.z + (rnd(n + 3) - 0.5) * 0.8),
           offset: rnd(n + 11),
           speed: smoke ? 0.22 + rnd(n + 5) * 0.12 : 0.9 + rnd(n + 5) * 0.7,
           size: smoke ? 1.1 + rnd(n + 9) * 0.6 : (big ? 0.55 : 0.75) + rnd(n + 9) * 0.45,
@@ -4282,7 +4362,7 @@ export class HexBoard {
     }
     // clarão alaranjado no chão: faz o papel da luz do fogo sem acender uma luz de verdade
     // (uma luz nova no meio da partida obrigaria a recompilar todos os materiais da cena)
-    const center = this.centerOf(hexes);
+    const center = at ?? this.centerOf(hexes);
     const glow = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1),
       new THREE.MeshBasicMaterial({
@@ -4294,7 +4374,8 @@ export class HexBoard {
     );
     glow.rotation.x = -Math.PI / 2;
     glow.position.set(center.x, 0.06, center.z);
-    glow.scale.setScalar(big ? 6 : 3.6);
+    glow.scale.setScalar(at ? 3.6 : big ? 6 : 3.6);
+    glow.visible = flames;
     group.add(glow);
 
     const holder = this.housed(hexes[0], group);
@@ -4302,6 +4383,32 @@ export class HexBoard {
     // o interior da estrutura é reavaliado no próximo quadro (o fogo novo entra junto)
     this.structureKey = '';
     this.fires.set(id, { holder, group, particles, glow, charred, born: this.clock.elapsedTime });
+  }
+
+  /** Onde fica um ponto da máquina no mundo (`at` em metros, no espaço do GLB). */
+  machinePoint(m: MapMachine, at: readonly [number, number, number]): THREE.Vector3 {
+    const w = machineToWorld(m, at[0], at[2]);
+    return new THREE.Vector3(w.x, this.groundAt(w.x, w.z) + at[1] * METER, w.z);
+  }
+
+  /**
+   * Fogo num ponto da máquina (`burnId`, ver `machine.ts`): as chamas saem do ponto `at`, sem
+   * escurecer o modelo (ele escurece inteiro quando a máquina fica inutilizada, `charMachine`).
+   */
+  igniteMachinePoint(m: MapMachine, burnId: string, at: readonly [number, number, number], cab = false): void {
+    this.ignite(burnId, machineHexes(m), { at: this.machinePoint(m, at), char: false });
+    // a cabine pegando fogo: os vidros estouram (e as chamas lá dentro aparecem)
+    if (!cab) return;
+    this.machineModels.get(m.id)?.traverse((o) => {
+      if (!o.name.endsWith('-vidro') || !o.visible) return;
+      o.visible = false;
+      this.brokenGlass.push(o);
+    });
+  }
+
+  /** A máquina inutilizada: o modelo inteiro escurece (sem chamas novas). */
+  charMachine(m: MapMachine): void {
+    this.ignite(`carvao:${m.id}`, machineHexes(m), { flames: false });
   }
 
   /** Apaga todos os incêndios e devolve os modelos ao normal (usado ao recomeçar). */
@@ -4319,6 +4426,7 @@ export class HexBoard {
       (fire.glow.material as THREE.Material).dispose();
     }
     this.fires.clear();
+    for (const o of this.brokenGlass.splice(0)) o.visible = true;
     for (const t of this.targets.values()) t.sprite.visible = true;
   }
 

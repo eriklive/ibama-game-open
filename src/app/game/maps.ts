@@ -8,6 +8,7 @@ import type { HiddenItem } from './search';
 import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea } from './hex';
 import { Terrain, openWorld } from './world';
 import { inStructure, wallAxis } from './structure';
+import { MapMachine, machineHexes } from './machine';
 import { FASES } from './fases';
 import { toGameMap } from './map-doc/convert';
 import { parseDoc } from './map-doc/map-doc';
@@ -117,6 +118,12 @@ export interface GameMap {
   plane?: HexCoord[];
   /** Objetos de arquivo 3D (GLB de `public/assets`), postos pelo Estúdio (ver `MapModel`). */
   models?: MapModel[];
+  /**
+   * Máquinas do garimpo (a retroescavadeira, ver `machine.ts`): bloqueiam os hexágonos que ocupam
+   * e cada ponto de queima delas entra em `burnables` (ver `machineBurnables`; `toGameMap` já
+   * junta).
+   */
+  machines?: MapMachine[];
   /**
    * Estruturas cobertas (hangar, casa…). Toda estrutura com telhado segue as mesmas regras
    * (ver `structureView`): o telhado some com um agente dentro ou perto de uma das portas
@@ -264,7 +271,9 @@ export function playArea(map: GameMap): HexArea {
 
 /** Hexágonos em que ninguém entra e através dos quais ninguém enxerga: paredes, árvores, o avião e a carga alta. */
 export const blockedHexes = (map: GameMap): Set<string> =>
-  new Set([...map.walls, ...(map.trees ?? []), ...(map.plane ?? []), ...coverOf(map, 'high')].map(hexKey));
+  new Set(
+    [...map.walls, ...(map.trees ?? []), ...(map.plane ?? []), ...coverOf(map, 'high'), ...(map.machines ?? []).flatMap(machineHexes)].map(hexKey),
+  );
 
 /** Carga baixa: ninguém entra, mas não bloqueia a visão (só esconde quem está colado nela). */
 export const lowCoverHexes = (map: GameMap): Set<string> => new Set(coverOf(map, 'low').map(hexKey));

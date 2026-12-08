@@ -7,6 +7,7 @@ import { HexCoord, hexKey } from '../hex';
 import type { CoverKind, GameMap, Ground, MapModel, Structure } from '../maps';
 import { MODELS, ModelDef } from '../model-catalog';
 import { openWorld } from '../world';
+import { MapMachine, machineBurnables } from '../machine';
 import { DocEnemy, DocRoom, DocWindow, GROUND_CODE, MAP_DOC_VERSION, MapDoc, groundAt, inRect } from './map-doc';
 
 const plain = ({ col, row }: HexCoord): HexCoord => ({ col, row });
@@ -57,6 +58,10 @@ export function toGameMap(doc: MapDoc): GameMap {
       ...(p.scale ? { scale: p.scale } : {}),
       ...(p.blocks ? { blocks: p.blocks } : {}),
     }));
+  // máquinas: o id sai do hexágono do meio (fica igual entre um "Jogar" e outro)
+  const machines: MapMachine[] = doc.props
+    .filter((p) => p.kind === 'retro')
+    .map((p) => ({ id: `retro-${p.col}-${p.row}`, kind: 'retroescavadeira' as const, col: p.col, row: p.row, ...(p.rot ? { rot: p.rot } : {}) }));
   const parts = {
     cols: doc.cols,
     rows: doc.rows,
@@ -66,15 +71,20 @@ export function toGameMap(doc: MapDoc): GameMap {
     ground,
     plane: doc.plane.map(plain),
     cover: doc.props
-      .filter((p) => p.kind !== 'fuel' && p.kind !== 'model')
+      .filter((p) => p.kind !== 'fuel' && p.kind !== 'model' && p.kind !== 'retro')
       .map((p) => ({ col: p.col, row: p.row, kind: p.kind as CoverKind, ...(p.rot ? { rot: p.rot } : {}) })),
     props: doc.props.filter((p) => p.kind === 'fuel').map((p) => ({ col: p.col, row: p.row, ...(p.rot ? { rot: p.rot } : {}) })),
     ...(models.length ? { models } : {}),
+    ...(machines.length ? { machines } : {}),
   };
   const world = doc.mission ? openWorld(parts, { center: doc.mission.center, radius: doc.mission.radius }, doc.mission.margin) : parts;
+  const extras = doc.extras as Partial<GameMap> | undefined;
+  // os pontos de queima das máquinas entram nos alvos (os do mapa original continuam)
+  const burnables = [...(extras?.burnables ?? []).filter((b) => !b.machine), ...machines.flatMap(machineBurnables)];
   return {
-    ...(doc.extras as Partial<GameMap>),
+    ...extras,
     ...world,
+    ...(burnables.length ? { burnables } : {}),
     id: doc.id,
     name: doc.name,
     subtitle: doc.subtitle ?? 'Mapa do Estúdio',
@@ -90,7 +100,7 @@ export function toGameMap(doc: MapDoc): GameMap {
 /** Campos do `GameMap` que viram parte do documento (o resto vai para `extras`). */
 const OWN_FIELDS = new Set([
   'id', 'name', 'subtitle', 'cols', 'rows', 'available', 'phase', 'starts', 'walls', 'doors', 'doorStates', 'trees',
-  'ground', 'cover', 'props', 'models', 'plane', 'structures', 'enemies', 'mission', 'world',
+  'ground', 'cover', 'props', 'models', 'machines', 'plane', 'structures', 'enemies', 'mission', 'world',
 ]);
 
 /**
@@ -116,7 +126,13 @@ export function fromGameMap(map: GameMap, id = `estudio-${map.id}`): MapDoc {
     const key = keyOfModel(model);
     return { ...rest, ...(key ? { model: key } : {}) };
   });
-  const extras = Object.fromEntries(Object.entries(map).filter(([k]) => !OWN_FIELDS.has(k)));
+  const extras = Object.fromEntries(
+    Object.entries(map)
+      .filter(([k]) => !OWN_FIELDS.has(k))
+      // os pontos de queima das máquinas voltam a sair delas (`toGameMap`)
+      .map(([k, v]) => [k, k === 'burnables' ? (v as GameMap['burnables'])!.filter((b) => !b.machine) : v])
+      .filter(([k, v]) => k !== 'burnables' || (v as unknown[]).length),
+  );
   return {
     version: MAP_DOC_VERSION,
     id,
@@ -135,6 +151,7 @@ export function fromGameMap(map: GameMap, id = `estudio-${map.id}`): MapDoc {
       ...(map.cover ?? []).map((c) => ({ col: c.col, row: c.row, kind: c.kind, ...(c.rot ? { rot: c.rot } : {}) })),
       ...(map.props ?? []).map((p) => ({ col: p.col, row: p.row, kind: 'fuel' as const, ...(p.rot ? { rot: p.rot } : {}) })),
       ...(map.models ?? []).map((m) => ({ ...m, kind: 'model' as const })),
+      ...(map.machines ?? []).map((m) => ({ col: m.col, row: m.row, kind: 'retro' as const, ...(m.rot ? { rot: m.rot } : {}) })),
     ],
     plane: (map.plane ?? []).map(plain),
     starts: map.starts.map(plain),

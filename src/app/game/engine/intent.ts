@@ -19,6 +19,7 @@
  * | `startTalk` / `ask` / `endTalk` | `startTalk` / `ask` / `endTalk` (e o `spot` do comparsa entregue, se ele já enxerga alguém) |
  * | `inspectPlane` | `noteClue` (avião trancado), se ainda não anotado |
  * | `enterPlane` | `move` de custo 0 até a porta do avião, `spot`, `notice` da cabine |
+ * | `enterMachine` | `move` de custo 0 até a porta da cabine da máquina, `spot` |
  * | `take` | `take` (achado, chave do avião ou peça da cabine) |
  * | `leaveKey` | `leaveKey` |
  * | `burn` | `burn` e o fim da vez |
@@ -55,6 +56,7 @@ import {
   canEnterPlane,
   planeDoorSpot,
 } from '../plane-cabin';
+import { cabDoorSpot, canEnterCab, machineHexes } from '../machine';
 import { canReach, needsNoticeRoll } from '../search';
 import { MOVE_DICE, type HexRect } from '../maps';
 import { planApproach } from './approach';
@@ -129,6 +131,8 @@ export type GameIntent =
   | { readonly type: 'inspectPlane' }
   /** Entrar no avião (com a chave): vai até a porta e rola a percepção da cabine. */
   | { readonly type: 'enterPlane' }
+  /** Subir na cabine da máquina `machine` (a retroescavadeira): vai até a porta dela. */
+  | { readonly type: 'enterMachine'; readonly machine: string }
   /** Pegar `item`: um achado, a chave do avião (`KEY_PANEL_ID`) ou uma peça da cabine. */
   | { readonly type: 'take'; readonly item: string }
   /** Fechar o quadro de chaves sem pegar a chave. */
@@ -156,6 +160,7 @@ export const INTENT_TYPES: readonly IntentType[] = [
   'endTalk',
   'inspectPlane',
   'enterPlane',
+  'enterMachine',
   'take',
   'leaveKey',
   'burn',
@@ -575,6 +580,26 @@ export function resolveIntent(
         !s.noticeRolled.includes(noticeKey(CABIN_NOTICE_ID, agent))
       ) {
         return done(batch.push(planNotice(agent, CABIN_NOTICE_ID, rng)));
+      }
+      return done(null);
+    }
+    case 'enterMachine': {
+      const m = world.machines.find((x) => x.id === intent.machine);
+      if (!m || !from) return fail(`máquina desconhecida: ${intent.machine}`);
+      if (!canBurn(from, { id: m.id, name: '', short: '', hexes: machineHexes(m) })) return fail('longe da máquina');
+      if (!canEnterCab(m, new Set(state.burned))) return fail('a cabine já queimou');
+      // até a porta da cabine: o hexágono livre colado na máquina mais perto dela (não gasta movimento)
+      const blocked = moveBlocked(state, world);
+      const door = cabDoorSpot(m, blocked);
+      const path =
+        door && !sameHex(door, from)
+          ? pathTo(reachableHexes(from, Number.MAX_SAFE_INTEGER, world.area, blocked), door)
+          : [];
+      if (path.length) {
+        const paths = { [agent]: path };
+        spotsAlong(batch, world, paths);
+        const why = batch.push({ type: 'move', paths, cost: 0 });
+        if (why) return fail(why);
       }
       return done(null);
     }

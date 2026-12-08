@@ -118,6 +118,18 @@ import {
 import { BREAK_IN_SCENE, breakInVerdict } from '../../game/break-in-scene';
 import { BURN_RULES, Burnable, burnTarget, canBurn, seeFire } from '../../game/burn';
 import {
+  MACHINE_CAB_CLUTTER,
+  MACHINE_SPECS,
+  MapMachine,
+  burnPointId,
+  cabPoint,
+  cabSummary,
+  canEnterCab,
+  machineDisabled,
+  machineHexes,
+  pointsLeft,
+} from '../../game/machine';
+import {
   KEY_PANEL_ID,
   PlaneState,
   WITNESS_LINE,
@@ -137,7 +149,7 @@ import {
   CABIN_NOTICE_ID,
   canEnterPlane,
 } from '../../game/plane-cabin';
-import { MissionProgress, Verdict, canEndMission, missionVerdict, objectiveState, visibleObjectives } from '../../game/mission';
+import { MissionProgress, Verdict, canEndMission, missionVerdict, objectiveBurns, objectiveState, visibleObjectives } from '../../game/mission';
 import { IntroTarget, STRUCTURE_TOP, introTargets } from '../../game/mission-intro';
 import { IntroMark, MissionIntro } from '../../ui/mission-intro/mission-intro';
 import { LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../game/tactical-board';
@@ -213,7 +225,7 @@ type AskAct = Act<'ask'>;
 type EndTalkAct = Act<'endTalk'>;
 
 /** `watching`: a vez é de um agente que não é meu (cooperativo): só assisto. */
-type Phase = 'rolling' | 'moving-choice' | 'watching' | 'walking' | 'checking' | 'door' | 'plane' | 'cabin' | 'interrogating' | 'ending' | 'chase' | 'enemy' | 'over';
+type Phase = 'rolling' | 'moving-choice' | 'watching' | 'walking' | 'checking' | 'door' | 'plane' | 'machine' | 'cabin' | 'interrogating' | 'ending' | 'chase' | 'enemy' | 'over';
 
 /**
  * Zoom num móvel já percebido (o quadro de chaves, o armário de um esconderijo): a câmera fica
@@ -462,6 +474,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
           notice: this.notice()?.text ?? null, intro: !!this.intro(), lesson: this.lesson(),
           players: Object.fromEntries(CHARACTERS.map((ch) => [ch.id, this.chipPlayer(ch)])),
           models: this.board?.modelsLoaded ?? 0,
+          burned: c.burned,
         };
       },
       hexPoint: (col: number, row: number) => {
@@ -1014,13 +1027,18 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const from = this.positions().get(this.active().id);
     if (!from) return null;
     const burnables = this.map?.burnables ?? [];
-    // o avião (`inspect`) só se queima pelo menu de inspecionar (`planeBurn`)
-    const direct = burnTarget(from, burnables.filter((t) => !t.inspect), this.burned());
+    // um ponto da máquina, escolhido na ficha dela (ou lá dentro da cabine)
+    const chosen = this.chosenBurn();
+    if (chosen) return burnables.find((t) => t.id === chosen && !this.burned().has(t.id) && canBurn(from, t)) ?? null;
+    // o avião (`inspect`) só se queima pelo menu de inspecionar (`planeBurn`); as máquinas, pela ficha delas
+    const direct = burnTarget(from, burnables.filter((t) => !t.inspect && !t.machine), this.burned());
     if (direct || !this.planeBurn()) return direct;
     return burnables.find((t) => t.inspect && !this.burned().has(t.id) && canBurn(from, t)) ?? null;
   });
   /** O "Queimar" do menu do avião está valendo (o avião entra como alvo para a confirmação). */
   private readonly planeBurn = signal(false);
+  /** Ponto de queima de uma máquina escolhido na ficha dela (id do alvo, `retro-1:motor`). */
+  private readonly chosenBurn = signal<string | null>(null);
   /** Quem está vigiando perto e veria o fogo (entra em alerta ao queimar). */
   protected readonly burnWitnesses = computed(() => {
     const target = this.burnable();
@@ -1384,7 +1402,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       // o agente da vez caiu na minha mão: rola, se ainda não rolou
       if (this.match.rolled()) this.beginChoosing();
       else this.requestRoll();
-    } else if (!mine && ['moving-choice', 'door', 'plane'].includes(phase)) {
+    } else if (!mine && ['moving-choice', 'door', 'plane', 'machine'].includes(phase)) {
       this.closeApproach();
       this.closeGrouping();
       this.closeBurn();
@@ -2240,6 +2258,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     else if (w.kind === 'keys') void this.openProp('keys');
     else if (w.kind === 'spot') void this.openProp(w.item);
     else if (w.kind === 'npc') void this.startInterrogation(w.enemy.id);
+    else if (w.kind === 'machine') this.openMachineMenu(w.machine);
     else if (w.target.inspect) this.openPlaneMenu();
     else this.startBurn();
   }
@@ -3672,6 +3691,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (!keepFrame) this.board?.frameGroupOn(null);
     this.burning.set(false);
     this.planeBurn.set(false);
+    this.chosenBurn.set(null);
   }
 
   /** Confirma: o alvo pega fogo, quem vigia perto entra em alerta e a vez do agente acaba. */
@@ -3737,7 +3757,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** O fogo pega (o estado muda aqui). Devolve se o fósforo estava na tela. */
   private setFire(target: Burnable, witnesses: EnemyState[], act: GameAction): boolean {
     if (!this.dispatch(act)) return false;
-    this.board?.ignite(target.id, target.hexes);
+    const machine = this.machineOf(target);
+    if (machine) this.lightMachine(machine, target);
+    else this.board?.ignite(target.id, target.hexes);
     const plane = !!target.inspect;
     this.sound.ignite(target.id, target.hexes, plane);
     this.sound.play(plane ? 'fogo.aviao' : 'fogo.pegar', { at: target.hexes[0] });
@@ -3753,10 +3775,11 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const seen = witnesses.length
       ? ` ${namesOf(witnesses)} ${witnesses.length === 1 ? 'viu o fogo e vai correr' : 'viram o fogo e vão correr'}!`
       : '';
-    const unlocked = this.canEnd() && this.map?.objectives?.some((o) => o.unlocksEnd && 'burn' in o && o.burn === target.id);
+    const unlocked = this.canEnd() && this.map?.objectives?.some((o) => o.unlocksEnd && objectiveBurns(o, target.id) && objectiveState(o, this.progress()) === 'done');
     this.say(
       // "n" + "o avião" = "no avião"; "n" + "os suprimentos…" = "nos suprimentos…"
       `${this.nameOf((act as { agent: string }).agent)} ateou fogo n${target.name}!${seen}` +
+        (machine ? ` ${this.machineProgressLine(machine)}` : '') +
         (unlocked ? ' A equipe já pode encerrar a operação.' : ''),
       'alert',
     );
@@ -3984,6 +4007,15 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** Toque na cabine: na peça, pega; no resto, diz o que tem ali. */
   private tapCabin(part: string): void {
     if (!this.cabinInside()) return;
+    if (this.cabinMachine()) {
+      if (part !== 'other') this.machineCabBurn();
+      else {
+        this.sound.play('ui.hex');
+        this.cabinEvent({ type: 'poke' });
+        this.cabNote.set(MACHINE_CAB_CLUTTER[(this.cabinState().pokes - 1) % MACHINE_CAB_CLUTTER.length]);
+      }
+      return;
+    }
     if (part !== 'other') {
       this.takeCabin(part);
       return;
@@ -4025,9 +4057,202 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.cabinEvent({ type: 'closed' });
     removeEventListener('resize', this.onCabinResize);
     if (was === 'outside') return;
-    this.board?.leavePlaneCabin();
-    this.board?.setPlaneDoor(false, was !== 'leaving');
+    this.board?.leaveCabin();
+    if (!this.cabinMachine()) this.board?.setPlaneDoor(false, was !== 'leaving');
+    this.cabinMachine.set(null);
     this.board?.setInputEnabled(true);
+  }
+
+  // ---------- máquinas do garimpo (a retroescavadeira; a regra está em `machine.ts`) ----------
+
+  /** Máquina com a ficha aberta (colado nela). */
+  protected readonly machineOpen = signal<MapMachine | null>(null);
+  /** Máquina em cuja cabine alguém está (com `cabinState`; `null` no avião). */
+  protected readonly cabinMachine = signal<MapMachine | null>(null);
+  /** Bilhete da cabine da máquina (o que se vê ao tocar no resto dela). */
+  protected readonly cabNote = signal<string | null>(null);
+
+  /** A máquina de um ponto de queima, se ele for de uma. */
+  private machineOf(t: Burnable): MapMachine | undefined {
+    return t.machine ? this.map?.machines?.find((m) => m.id === t.machine) : undefined;
+  }
+
+  /** O ponto de queima `t` da máquina pega fogo; com o último, ela escurece inteira. */
+  private lightMachine(m: MapMachine, t: Burnable): void {
+    const point = MACHINE_SPECS[m.kind].points.find((p) => burnPointId(m.id, p.id) === t.id);
+    if (point) this.board?.igniteMachinePoint(m, t.id, point.at, point.place === 'cab');
+    if (machineDisabled(m, this.burned())) this.board?.charMachine(m);
+  }
+
+  /** "Falta queimar a cabine." / "A retroescavadeira está inutilizada." */
+  private machineProgressLine(m: MapMachine): string {
+    const left = pointsLeft(m, this.burned());
+    const name = MACHINE_SPECS[m.kind].name;
+    if (!left.length) return `${name[0].toUpperCase()}${name.slice(1)} está inutilizada.`;
+    return `Falta queimar ${left.map((p) => p.name).join(' e ')}.`;
+  }
+
+  /** Carimbo da ficha da máquina: quantos pontos já queimaram. */
+  protected readonly machineSheetState = computed((): SheetState | null => {
+    const m = this.machineOpen();
+    if (!m) return null;
+    const all = MACHINE_SPECS[m.kind].points.length;
+    const done = all - pointsLeft(m, this.burned()).length;
+    return { text: `${done} de ${all} pontos queimados`, tone: done ? 'alert' : 'neutral' };
+  });
+
+  /** Bilhete da ficha: o que inutiliza a máquina. */
+  protected readonly machineMemo = computed(() => {
+    const m = this.machineOpen();
+    if (!m) return null;
+    const points = MACHINE_SPECS[m.kind].points.map((p) => p.short);
+    return `Para inutilizar, queime ${points.slice(0, -1).join(', ')} e ${points.at(-1)}. Cada fogo encerra a vez.`;
+  });
+
+  /** Fichas da máquina: subir na cabine (✕) e queimar cada ponto de fora (□, △). */
+  protected readonly machineSheetOptions = computed((): SheetOption[] => {
+    const m = this.machineOpen();
+    if (!m) return [];
+    const burned = this.burned();
+    const cabOpen = canEnterCab(m, burned);
+    const buttons: PadAction[] = ['approach', 'endTurn'];
+    const outside = MACHINE_SPECS[m.kind].points.filter((p) => p.place === 'outside');
+    return [
+      {
+        id: 'cab',
+        name: 'Subir na cabine',
+        note: cabOpen ? 'queimar o painel e os comandos lá dentro' : 'a cabine já queimou',
+        tone: cabOpen ? 'free' : 'never',
+        rolls: false,
+        disabled: !cabOpen,
+        label: cabOpen ? 'Subir na cabine da retroescavadeira: sem rolagem' : 'A cabine já queimou',
+        button: 'confirm',
+        glyph: this.glyph('confirm'),
+      },
+      ...outside.map((p, i): SheetOption => {
+        const done = burned.has(burnPointId(m.id, p.id));
+        return {
+          id: `burn:${p.id}`,
+          name: `Queimar ${p.short}`,
+          note: done ? 'já queimou' : `encerra a vez · ${p.why}`,
+          tone: done ? 'never' : 'free',
+          rolls: false,
+          disabled: done,
+          label: done ? `${p.name} já queimou` : `Queimar ${p.name}: encerra a vez`,
+          button: buttons[i],
+          glyph: buttons[i] ? this.glyph(buttons[i]) : '',
+        };
+      }),
+    ];
+  });
+
+  /** Abre a ficha da máquina (colado nela): subir na cabine ou queimar um ponto de fora. */
+  protected openMachineMenu(m: MapMachine): void {
+    if (this.phase() !== 'moving-choice' || !this.board || machineDisabled(m, this.burned())) return;
+    this.closeApproach();
+    this.closeGrouping();
+    this.closeBurn();
+    this.focusCharacter(this.active().id);
+    this.selected.set(null);
+    this.board.setSelected(null);
+    this.board.setReachable([]);
+    this.machineOpen.set(m);
+    this.phase.set('machine');
+    this.board.focusSpot(machineHexes(m), this.active().id, this.sheetSpace() / 2, 1.2);
+  }
+
+  protected closeMachineMenu(): void {
+    if (this.phase() !== 'machine') return;
+    this.board?.releaseDoorFocus();
+    this.machineOpen.set(null);
+    this.afterMove();
+  }
+
+  protected machineSheetPick(id: string): void {
+    const m = this.machineOpen();
+    if (this.phase() !== 'machine' || !m) return;
+    if (id === 'cab') {
+      void this.enterMachine(m);
+      return;
+    }
+    const point = id.startsWith('burn:') ? id.slice('burn:'.length) : null;
+    if (!point || this.burned().has(burnPointId(m.id, point))) return;
+    this.board?.releaseDoorFocus();
+    this.machineOpen.set(null);
+    this.phase.set('moving-choice');
+    this.chosenBurn.set(burnPointId(m.id, point));
+    this.startBurn();
+  }
+
+  /**
+   * Subir na cabine: o agente anda até a porta (sem gastar movimento) e a vista entra na cabine,
+   * aberta do lado dele; o painel aparece destacado (tocar nele ateia fogo).
+   */
+  private async enterMachine(m: MapMachine): Promise<void> {
+    const board = this.board;
+    const id = this.active().id;
+    const cab = cabPoint(m);
+    if (!board || !cab || !this.positions().get(id) || this.phase() !== 'machine' || !canEnterCab(m, this.burned())) return;
+    const epoch = this.epoch;
+    board.releaseDoorFocus();
+    this.machineOpen.set(null);
+    this.cabinMachine.set(m);
+    this.cabNote.set(null);
+    this.cabinEvent({ type: 'enter', agent: id });
+    this.phase.set('cabin');
+    board.focus(id);
+    if (!(await this.act({ type: 'enterMachine', machine: m.id })) || this.epoch !== epoch) {
+      this.dropCabin();
+      if (this.epoch === epoch) this.afterMove();
+      return;
+    }
+    this.cabinEvent({ type: 'arrived' });
+    if (this.cabinState().stage !== 'opening') return;
+    this.phase.set('cabin');
+    this.sound.play('porta.abrir');
+    this.later(reducedMotion() ? 100 : 350, () => {
+      if (this.epoch !== epoch || this.cabinState().stage !== 'opening') return;
+      board.setInputEnabled(false);
+      if (!board.enterMachineCabin(m.id, id, burnPointId(m.id, cab.id), this.propInsets())) {
+        this.dropCabin();
+        this.afterMove();
+        return;
+      }
+      board.setCabinHighlight(true);
+      this.cabinEvent({ type: 'opened' });
+      this.sound.play('eq.closeup');
+      addEventListener('resize', this.onCabinResize);
+    });
+  }
+
+  /** Texto do bilhete da cabine da máquina. */
+  protected readonly cabSlip = computed(() => {
+    const m = this.cabinMachine();
+    return m ? (this.cabNote() ?? cabSummary(m, this.burned())) : '';
+  });
+
+  /** "Atear fogo" lá dentro: desce da cabine e abre a confirmação de queimar a cabine. */
+  protected machineCabBurn(): void {
+    const m = this.cabinMachine();
+    const cab = m && cabPoint(m);
+    if (!this.cabinInside() || !m || !cab) return;
+    this.cabinEvent({ type: 'leave' });
+    this.dropCabin();
+    this.phase.set('moving-choice');
+    this.chosenBurn.set(burnPointId(m.id, cab.id));
+    this.startBurn();
+    if (!this.burning()) this.afterMove();
+  }
+
+  /** **Descer da cabine** sem queimar: a vista volta e a vez segue. */
+  protected leaveMachine(): void {
+    if (!this.cabinInside() || !this.cabinMachine()) return;
+    const who = this.cabinWho();
+    this.cabinEvent({ type: 'leave' });
+    this.dropCabin();
+    this.sound.play('porta.abrir');
+    this.say(`${who} desceu da cabine`, 'info');
+    this.afterMove();
   }
 
   // ---------- encerrar a operação ----------
@@ -4119,6 +4344,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     this.dropInterrogation();
     this.planeNote.set(null);
     this.planeBurn.set(false);
+    this.machineOpen.set(null);
     this.dropCabin();
     this.closeSpeech();
     this.chaseOffer.set(null);
@@ -4150,7 +4376,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (panel && state.hasKey) this.board?.hidePropItem(panel.spot);
     for (const t of this.map?.burnables ?? []) {
       if (!this.burned().has(t.id)) continue;
-      this.board?.ignite(t.id, t.hexes);
+      const machine = this.machineOf(t);
+      if (machine) this.lightMachine(machine, t);
+      else this.board?.ignite(t.id, t.hexes);
       this.sound.ignite(t.id, t.hexes, !!t.inspect);
     }
     this.refreshVision();
@@ -4439,7 +4667,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         if (cmd.type === 'dir') {
           if (!cmd.x || !this.cabinInside()) return false;
           this.board?.panCabinSide(cmd.x > 0 ? 1 : -1);
-        } else if (pressed(cmd, 'cancel')) this.leavePlane();
+        } else if (pressed(cmd, 'cancel')) {
+          if (this.cabinMachine()) this.leaveMachine();
+          else this.leavePlane();
+        } else if (pressed(cmd, 'confirm') && this.cabinMachine()) this.machineCabBurn();
         else if (pressed(cmd, 'confirm')) {
           const inView = this.board?.cabinItemInView();
           if (inView) this.takeCabin(inView);
@@ -4630,7 +4861,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private world(): MatchWorld {
     return (this.worldMap ??= this.map
       ? buildWorld(this.map)
-      : { mapId: '', area: this.area, blocked: new Set(), lowCover: new Set(), roomWalls: new Set(), structures: [], mapDoors: [], chase: false, burnables: [], hidden: [], keyPanel: null, objectives: [] });
+      : { mapId: '', area: this.area, blocked: new Set(), lowCover: new Set(), roomWalls: new Set(), structures: [], mapDoors: [], chase: false, burnables: [], hidden: [], keyPanel: null, objectives: [], machines: [] });
   }
 
   /** Pinta no tabuleiro o que os inimigos em patrulha enxergam. */

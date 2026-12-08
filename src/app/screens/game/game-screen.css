@@ -355,6 +355,9 @@ button.stamp:active { transform: translateY(3px); box-shadow: 1px 2px 0 rgba(0, 
 /* sair do avião: o mesmo Voltar vermelho dos menus da porta e do avião */
 .cabin-actions .cabin-leave { order: -1; align-self: flex-end; }
 .prop-take:not(:focus) { pointer-events: none; }
+/* cabine da retroescavadeira: o bilhete em cima, "Atear fogo" à esquerda do Voltar */
+.aim-actions .machine-cab-burn { position: absolute; right: 108px; bottom: 0; width: 136px; transform: rotate(-1deg); }
+.aim-actions .machine-cab-burn .stencil { color: var(--red, #b3302a); }
 
 /* inspecionar e conversar pelo teclado: o botão só aparece quando recebe o foco */
 /* (o toque segue valendo enquanto ele tem o foco: no iOS o :focus-visible cai no próprio toque,

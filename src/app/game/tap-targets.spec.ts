@@ -4,9 +4,11 @@ import type { EnemyState } from './enemies';
 import { hexKey, rectArea } from './hex';
 import { INTERROGATION_RULES } from './interrogation';
 import { findMap } from './maps';
+import { MapMachine, machineBurnables, machinePointIds } from './machine';
 import {
   DOOR_TARGET,
   KEY_TARGET,
+  MACHINE_TARGET,
   NPC_TARGET,
   TapContext,
   farRoute,
@@ -60,6 +62,30 @@ describe('tapTargetList', () => {
     expect(ids).toContain(DOOR_TARGET + '5,5');
     expect(ids).toContain(map.burnables![0].id);
     expect(ids).not.toContain(KEY_TARGET);
+  });
+});
+
+describe('máquinas (retroescavadeira)', () => {
+  const retro: MapMachine = { id: 'retro', kind: 'retroescavadeira', col: 20, row: 20 };
+  const withRetro = { ...map, machines: [retro], burnables: [...(map.burnables ?? []), ...machineBurnables(retro)] };
+
+  it('um alvo só por máquina (a ficha dela traz os pontos); os pontos não se tocam soltos', () => {
+    const ids = tapTargetList(ctx({ map: withRetro })).map((t) => t.id);
+    expect(ids).toContain(MACHINE_TARGET + 'retro');
+    expect(ids.some((id) => id.startsWith('retro:'))).toBe(false);
+    expect(tapTargetOf('retro:motor', ctx({ map: withRetro }))).toBeNull();
+    const t = tapTargetOf(MACHINE_TARGET + 'retro', ctx({ map: withRetro }))!;
+    expect(t.what).toEqual({ kind: 'machine', machine: retro });
+    expect(t.near({ col: 20, row: 21 })).toBe(true);
+  });
+
+  it('inutilizada (todos os pontos queimados), deixa de ser alvo', () => {
+    const burned = new Set(machinePointIds(retro));
+    expect(tapTargetOf(MACHINE_TARGET + 'retro', ctx({ map: withRetro, burned }))).toBeNull();
+    expect(tapTargetList(ctx({ map: withRetro, burned })).map((t) => t.id)).not.toContain(MACHINE_TARGET + 'retro');
+    // com um ponto ainda inteiro, continua
+    burned.delete('retro:cabine');
+    expect(tapTargetOf(MACHINE_TARGET + 'retro', ctx({ map: withRetro, burned }))).not.toBeNull();
   });
 });
 

@@ -103,6 +103,7 @@ describe('protocolo', () => {
       ask: { key: '0' },
       take: { item: 'arma' },
       burn: { target: 'aviao' },
+      enterMachine: { machine: 'retro-1' },
       pickChaser: { agent: 'davi' },
       pickTarget: { enemy: 'piloto' },
       chaseResult: { result: 'agarrou', agentAt: 2, enemyAt: 3 },

@@ -50,6 +50,7 @@ export interface IntroTarget {
 /** Onde fica um objetivo no mapa (hexágonos); vazio se o mapa não diz. */
 export function objectiveHexes(map: GameMap, o: Objective): HexCoord[] {
   if ('burn' in o) return map.burnables?.find((b) => b.id === o.burn)?.hexes ?? [];
+  if ('burnAll' in o) return map.burnables?.find((b) => o.burnAll.includes(b.id))?.hexes ?? [];
   if ('surrender' in o) {
     const start = map.enemies.find((e) => e.id === o.surrender)?.patrol[0];
     return start ? [start] : [];

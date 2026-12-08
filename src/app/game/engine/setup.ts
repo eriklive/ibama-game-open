@@ -28,6 +28,7 @@ import {
   sheetStats,
 } from '../stats';
 import { GameState, World, initialGameState } from './state';
+import type { MapMachine } from '../machine';
 
 /** Ordem fixa da equipe (a vez segue esta ordem): Helena, Davi, Iara. */
 export const TEAM: readonly string[] = CHARACTERS.map((c) => c.id);
@@ -43,6 +44,8 @@ export interface MatchWorld extends World {
   readonly keyPanel: KeyPanel | null;
   /** Objetivos da missão (decidem se dá para encerrar a operação). */
   readonly objectives: readonly Objective[];
+  /** Máquinas do garimpo (a retroescavadeira): entra-se na cabine delas. */
+  readonly machines: readonly MapMachine[];
 }
 
 /** O que a sala de espera decide antes de começar. */
@@ -69,6 +72,7 @@ export function buildWorld(map: GameMap): MatchWorld {
     hidden: map.hidden ?? [],
     keyPanel: map.keyPanel ?? null,
     objectives: map.objectives ?? [],
+    machines: map.machines ?? [],
   };
 }
 

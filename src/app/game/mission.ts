@@ -12,6 +12,8 @@ export type Objective = { id: string; text: string; primary?: boolean; unlocksEn
   | { notice: string }
   | { find: string }
   | { burn: string }
+  /** Queimar todos estes alvos (os pontos de uma máquina, ver `machinePointIds`). */
+  | { burnAll: string[] }
 );
 
 export type ObjectiveState = 'open' | 'done' | 'failed';
@@ -32,8 +34,13 @@ export function objectiveState(o: Objective, p: MissionProgress): ObjectiveState
   }
   if ('notice' in o) return p.noticed.has(o.notice) || p.found.has(o.notice) ? 'done' : 'open';
   if ('find' in o) return p.found.has(o.find) ? 'done' : 'open';
+  if ('burnAll' in o) return o.burnAll.every((id) => p.burned.has(id)) ? 'done' : 'open';
   return p.burned.has(o.burn) ? 'done' : 'open';
 }
+
+/** O objetivo é cumprido (ou ajudado) queimando o alvo `id`. */
+export const objectiveBurns = (o: Objective, id: string): boolean =>
+  ('burn' in o && o.burn === id) || ('burnAll' in o && o.burnAll.includes(id));
 
 /** Objetivos que já aparecem: os sem `after` e os que vêm depois de um objetivo cumprido. */
 export function visibleObjectives(objectives: readonly Objective[], p: MissionProgress): Objective[] {

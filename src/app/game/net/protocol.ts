@@ -263,6 +263,8 @@ export function parseIntent(v: unknown): Parsed<GameIntent> {
       return isStr(v['item']) ? good({ type, item: v['item'] }) : bad('item inválido');
     case 'burn':
       return isStr(v['target']) ? good({ type, target: v['target'] }) : bad('alvo inválido');
+    case 'enterMachine':
+      return isStr(v['machine']) ? good({ type, machine: v['machine'] }) : bad('máquina inválida');
     case 'pickChaser':
       return v['agent'] === null || isAgent(v['agent'])
         ? good({ type, agent: v['agent'] as AgentId | null })

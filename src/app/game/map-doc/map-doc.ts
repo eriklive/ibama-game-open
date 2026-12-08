@@ -16,8 +16,12 @@ import type { WanderZone } from '../enemies';
 export const MAP_DOC_VERSION = 1;
 
 /** Objeto solto no chão: a carga e os móveis do jogo, mais a decoração (`fuel`, galões). */
-/** O que se põe no hexágono: carga e móveis do jogo, galões (decoração) ou um arquivo 3D (`model`). */
-export type PropKind = CoverKind | 'fuel' | 'model';
+/**
+ * O que se põe no hexágono: carga e móveis do jogo, galões (decoração), um arquivo 3D (`model`)
+ * ou uma máquina do garimpo (`retro`: a retroescavadeira, que ocupa vários hexágonos a partir
+ * deste, ver `machine.ts`).
+ */
+export type PropKind = CoverKind | 'fuel' | 'model' | 'retro';
 
 /** Dados do objeto de arquivo 3D (`kind: 'model'`), os mesmos de `MapModel` no jogo. */
 export interface ModelSpec {

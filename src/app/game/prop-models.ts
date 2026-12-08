@@ -946,6 +946,129 @@ export function buildPlaneInterior(gpsId: string, radioId: string, taken: Readon
   return g;
 }
 
+// ---------- cabine da retroescavadeira ----------
+
+const RETRO = {
+  mat: 0x2a2b2c,
+  gold: 0xe7c45a,
+  mud: 0x7a5a36,
+  glass: 0x31424b,
+  liner: 0x3a3d40,
+  seat: 0x3b3530,
+  seatDark: 0x2a2522,
+  foam: 0xd8c48a,
+  dash: 0x2d3033,
+  dashEdge: 0x4b4f52,
+  gauge: 0xd8d2bb,
+  yellow: 0xe0a526,
+  knob: 0xc23a2e,
+  lunch: 0xb9bec2,
+  bottle: 0x2f6fb0,
+  book: 0xc9b98a,
+} as const;
+
+/**
+ * Interior da cabine da retroescavadeira (`assets/props/retroescavadeira.glb`), no espaço do GLB
+ * (frente para +X, chão em y = 0; medidas em metros, como em `tools/assets/build-props.mjs`) e
+ * em corte: sem o vidro do lado `side` (−1: −Z; 1: +Z), por onde a câmera olha. O tabuleiro põe
+ * este grupo onde está o modelo e esconde, no modelo, os vidros e a lateral baixa desse lado.
+ *
+ * - Na frente: o **painel** com mostradores, luzes, a chave no contato e o chicote elétrico
+ *   aparecendo embaixo, mais o console do lado: a peça destacável `burnId` (tocar nela ateia
+ *   fogo na cabine, ver `machine.ts`). Volante na coluna e a alavanca da pá carregadeira.
+ * - No meio, o banco do operador, afundado, com a espuma aparecendo.
+ * - Atrás, as duas alavancas da retro. Pelo chão, barro seco, ouro em pó no tapete, a marmita,
+ *   a garrafa d'água e o caderno de horas.
+ */
+export function buildRetroCabin(burnId: string, side: 1 | -1): THREE.Group {
+  const g = new THREE.Group();
+  const p = new Parts();
+  const X0 = -1.15;
+  const X1 = 0.35;
+  const W = 0.82; // meia largura (até a face de dentro do vidro)
+  const F = 1.26; // tampa do piso
+  const SILL = 1.7;
+  const ROOF = 2.82;
+  const xc = (X0 + X1) / 2;
+  const far = -side; // lado de longe (fica o vidro)
+
+  // tapete de borracha, barro e ouro em pó
+  p.box(X1 - X0 - 0.1, 0.02, 2 * W - 0.1, RETRO.mat, xc, F + 0.01, 0);
+  for (const [x, z, r] of [[-0.3, 0.3, 0.14], [-0.9, -0.4, 0.11], [0.1, -0.5, 0.09]] as const) p.cyl(r, r, 0.012, RETRO.mud, x, F + 0.024, z, undefined, 9);
+  for (let i = 0; i < 9; i++) p.box(0.012, 0.004, 0.012, RETRO.gold, -0.75 + ((i * 0.37) % 0.9), F + 0.023, -0.3 + ((i * 0.53) % 0.6));
+  // vidros de longe, da frente e de trás (o modelo some com os dele) e o forro do teto
+  const gh = ROOF - SILL - 0.04;
+  p.box(X1 - X0 - 0.08, gh, 0.02, RETRO.glass, xc, SILL + gh / 2, far * (W + 0.01));
+  p.box(0.02, gh, 2 * W - 0.08, RETRO.glass, X1 + 0.01, SILL + gh / 2, 0);
+  p.box(0.02, gh, 2 * W - 0.08, RETRO.glass, X0 - 0.01, SILL + gh / 2, 0);
+  p.box(X1 - X0, 0.03, 2 * W, RETRO.liner, xc, ROOF - 0.04, 0);
+  p.box(0.12, 0.03, 0.08, RETRO.gauge, xc, ROOF - 0.065, 0);
+
+  // banco do operador, afundado, com a espuma aparecendo
+  const sx = -0.5;
+  p.box(0.36, 0.28, 0.36, C.steelDark, sx, F + 0.14, 0);
+  p.box(0.5, 0.11, 0.5, RETRO.seat, sx, F + 0.33, 0);
+  p.box(0.16, 0.012, 0.12, RETRO.foam, sx + 0.06, F + 0.39, 0.1, [0, 0.4, 0]);
+  p.box(0.1, 0.62, 0.5, RETRO.seat, sx - 0.27, F + 0.7, 0, [0, 0, -0.16]);
+  p.box(0.012, 0.18, 0.14, RETRO.foam, sx - 0.21, F + 0.82, -0.12, [0, 0, -0.16]);
+  p.box(0.08, 0.2, 0.28, RETRO.seatDark, sx - 0.33, F + 1.1, 0, [0, 0, -0.16]);
+  for (const s of [-1, 1]) p.box(0.32, 0.05, 0.06, RETRO.seatDark, sx + 0.02, F + 0.5, s * 0.28);
+
+  // volante na coluna e a alavanca da pá carregadeira (à direita de quem senta)
+  p.cyl(0.03, 0.03, 0.62, RETRO.dash, 0.08, F + 0.55, 0, [0, 0, 0.45], 8);
+  p.ring(0.17, 0.018, C.black, -0.06, F + 0.86, 0, [0, Math.PI / 2, 0.45]);
+  p.cyl(0.012, 0.012, 0.42, C.steel, -0.1, F + 0.5, 0.42, [0, 0, -0.3], 6);
+  p.dome(0.035, C.black, -0.04, F + 0.7, 0.42);
+
+  // atrás: as duas alavancas da retro, em torres
+  for (const s of [-1, 1]) {
+    p.box(0.16, 0.5, 0.14, RETRO.dash, -0.98, F + 0.25, s * 0.34);
+    p.cyl(0.012, 0.012, 0.3, C.steel, -0.95, F + 0.62, s * 0.34, [0, 0, 0.25], 6);
+    p.dome(0.04, RETRO.knob, -0.99, F + 0.76, s * 0.34);
+  }
+
+  // coisas largadas: marmita, garrafa d'água, caderno de horas preso atrás do banco
+  p.box(0.22, 0.08, 0.14, RETRO.lunch, -0.75, F + 0.06, far * 0.55, [0, 0.3, 0]);
+  p.cyl(0.04, 0.04, 0.24, RETRO.bottle, 0.15, F + 0.14, far * 0.6, undefined, 10);
+  p.box(0.015, 0.2, 0.14, RETRO.book, sx - 0.34, F + 0.62, far * 0.18, [0, 0, -0.16]);
+  g.add(body(p));
+
+  // o painel e o console: a peça que se toca para atear fogo na cabine
+  const k = new Parts();
+  const dx = 0.2;
+  k.box(0.24, 0.36, 1.0, RETRO.dash, dx, F + 0.62, 0);
+  k.box(0.28, 0.04, 1.04, RETRO.dashEdge, dx - 0.01, F + 0.82, 0, [0, 0, -0.25]);
+  const face = dx - 0.125;
+  for (const [z, y] of [[-0.28, 0.7], [-0.12, 0.7], [0.12, 0.7], [0.28, 0.7]] as const) {
+    k.cyl(0.045, 0.045, 0.02, C.steelDark, face, F + y, z, [0, 0, Math.PI / 2], 12);
+    k.cyl(0.037, 0.037, 0.022, RETRO.gauge, face - 0.004, F + y, z, [0, 0, Math.PI / 2], 12);
+  }
+  for (const [z, c] of [[-0.35, C.red], [-0.27, 0xe0b12c], [-0.19, 0x58b04a], [0.2, C.red], [0.3, 0xe0b12c]] as const) {
+    k.box(0.01, 0.03, 0.04, c, face - 0.004, F + 0.57, z);
+  }
+  k.box(0.02, 0.025, 0.025, C.brass, face - 0.01, F + 0.55, 0.42);
+  // chicote elétrico aparecendo embaixo do painel
+  for (const [z, c] of [[-0.1, C.red], [-0.05, 0xe0b12c], [0, 0x2f6fb0], [0.05, C.black]] as const) {
+    k.cyl(0.008, 0.008, 0.26, c, dx - 0.08, F + 0.32, z, [0.2 * (z * 10), 0, 0.15], 5);
+  }
+  // console do lado direito, com chaves e o acelerador de mão
+  k.box(0.5, 0.26, 0.16, RETRO.dash, -0.2, F + 0.38, 0.62);
+  for (const x of [-0.35, -0.25, -0.15]) k.box(0.03, 0.02, 0.05, RETRO.yellow, x, F + 0.52, 0.62);
+  const panel = detachable(k, 0.012, 0.04);
+  g.add(panel.item);
+  const items = new Map<string, CabinParts>([[burnId, panel]]);
+
+  // a câmera entra de frente para o painel; deslizando, vê o banco e as alavancas da retro
+  const z0 = side * W;
+  const z1 = -side * W;
+  const zs = [Math.min(z0, z1), Math.max(z0, z1)];
+  // (a câmera fica um pouco para trás, olhando a cara do painel por cima do banco)
+  const focus = new THREE.Box3(new THREE.Vector3(m(-0.8), m(F + 0.15), m(zs[0])), new THREE.Vector3(m(X1 + 0.1), m(ROOF - 0.2), m(zs[1])));
+  const back = new THREE.Box3(new THREE.Vector3(m(X0 - 0.1), m(F + 0.15), m(zs[0])), new THREE.Vector3(m(-0.4), m(ROOF - 0.2), m(zs[1])));
+  g.userData['cabin'] = { facing: new THREE.Vector3(-0.4, 0, side).normalize(), focus, back, items } satisfies CabinInfo;
+  return g;
+}
+
 /**
  * Descarta um modelo montado aqui (o interior do avião, ao sair): geometrias e materiais
  * próprios. Os materiais compartilhados (o dos corpos, o das áreas de toque) ficam.
