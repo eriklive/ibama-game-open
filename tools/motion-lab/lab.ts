@@ -12,6 +12,9 @@ import { HexCoord, hexKey, hexToWorld, pathTo, reachableHexes, rectArea, sameHex
 import { followLeader, lineMoves, lineSwapPaths, toBack, toFront } from '../../src/app/game/group';
 import {
   MOTION,
+  SQUAD_POSES,
+  SquadPose,
+  pickPoses,
   MotionTuning,
   RouteRunner,
   Stance,
@@ -111,6 +114,9 @@ const START: HexCoord[] = [{ col: 7, row: 6 }, { col: 7, row: 7 }, { col: 7, row
 const agents = new Map<string, Agent>();
 let line = ROSTER.map(([id]) => id);
 let poses = new Map<string, Stance>();
+let picks = new Map<string, SquadPose>();
+/** Paradas até aqui: a semente do sorteio das poses (como `HexBoard.squadStops`). */
+let stops = 0;
 
 const status = document.querySelector<HTMLElement>('#status')!;
 const say = (text: string) => (status.textContent = text);
@@ -143,9 +149,9 @@ async function loadAgents(): Promise<void> {
 
 // ---------- postura ----------
 
-function restClip(a: Agent): 'idle' | 'cover' {
-  // agrupado e parado: todos agacham e sacam a arma, cada um cobrindo um lado
-  return opts.stances && poses.has(a.id) ? 'cover' : 'idle';
+function restClip(a: Agent): SquadPose | 'idle' {
+  // agrupado e parado: a pose sorteada para a posição dele
+  return opts.stances && poses.has(a.id) ? picks.get(a.id) ?? 'ready' : 'idle';
 }
 
 function rest(a: Agent, fade: number): void {
@@ -157,8 +163,20 @@ function rest(a: Agent, fade: number): void {
   }
 }
 
+const ROLE_NAME: Record<Stance['role'], string> = { alert: 'Frente', watch: 'Meio', rear: 'Trás' };
+
 function computePoses(at: Map<string, HexCoord>): void {
   poses = squadStances(line, new Map([...at].map(([id, h]) => [id, world(h)])));
+  picks = pickPoses(poses, stops * 7919 + 17);
+  const list = document.querySelector<HTMLElement>('#poses')!;
+  list.innerHTML = line
+    .filter((id) => poses.has(id))
+    .map((id) => {
+      const role = poses.get(id)!.role;
+      const pose = picks.get(id)!;
+      return `<li><b>${ROLE_NAME[role]}</b> · ${agents.get(id)?.name ?? id}: ${SQUAD_POSES[pose].label}</li>`;
+    })
+    .join('');
 }
 
 function restAll(): void {
@@ -174,6 +192,7 @@ let busy = false;
 function walk(paths: Map<string, HexCoord[]>, pass: boolean): Promise<void> {
   const cruise = worldSpeed(MOTION.speed);
   const end = new Map([...agents].map(([id, a]) => [id, paths.get(id)?.at(-1) ?? a.hex]));
+  stops++;
   computePoses(end);
   const movers = [...paths].filter(([, p]) => p.length).map(([id, path], i) => {
     const a = agents.get(id)!;
@@ -390,6 +409,11 @@ drawKnobs();
 const on = (id: string, fn: () => void) => document.querySelector(`#${id}`)!.addEventListener('click', fn);
 on('to-front', () => reline(toFront(line, line.at(-1)!), `${agents.get(line.at(-1)!)!.name} vai para a frente`));
 on('to-back', () => reline(toBack(line, line[0]), `${agents.get(line[0])!.name} vai para o fim da fila`));
+on('reroll', () => {
+  if (busy) return;
+  stops++;
+  restAll();
+});
 on('reset', () => {
   Object.assign(MOTION, DEFAULTS);
   save();
@@ -493,5 +517,5 @@ loadAgents().catch((err) => say(`Não consegui carregar os modelos: ${err}`));
   controls,
   poses: () => poses,
   line: () => line,
-  playing: () => [...agents.values()].map((a) => [a.id, ...(['idle', 'cover', 'walk', 'run'] as const).filter((n) => a.rig.isPlaying(n))]),
+  playing: () => [...agents.values()].map((a) => [a.id, ...(['idle', 'walk', 'run', ...Object.keys(SQUAD_POSES)] as SquadPose[]).filter((n) => a.rig.isPlaying(n))]),
 };

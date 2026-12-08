@@ -6,7 +6,7 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { buildCuffClips } from './cuff-poses';
 import { buildSentryClips } from './sentry-poses';
-import { buildCoverClips } from './cover-poses';
+import { HOLDS, buildCoverClips } from './cover-poses';
 import { METER } from './model-catalog';
 import { MOTION, MotionTuning, gaitWeights } from './squad-motion';
 
@@ -19,7 +19,7 @@ export type { ModelDef } from './model-catalog';
  * (`jump`, `slide`, `trip`, `crash`) são percorridos no tempo da regra (`scrub`). `cuffed` e `kneel`
  * (suspeito algemado, de pé e ajoelhado) não vêm do arquivo: são montados por código a partir do
  * `idle` (`cuff-poses.ts`), assim como `phone` e `smoke` (vigias no celular e fumando,
- * `sentry-poses.ts`), e `cover` (ajoelhado com o fuzil empunhado, `cover-poses.ts`). `kick` (uma joelhada) e `look` (olha de um lado para o outro, em loop) vêm
+ * `sentry-poses.ts`), e as poses armadas do grupo parado (`cover*` ajoelhado, `ready*` de pé, `cover-poses.ts`). `kick` (uma joelhada) e `look` (olha de um lado para o outro, em loop) vêm
  * de clipes CC0 avulsos (`tools/assets/cc0-clips`); o arrombamento não usa o `kick` (ver `LegPose`).
  */
 export type ClipName =
@@ -38,7 +38,13 @@ export type ClipName =
   | 'look'
   | 'phone'
   | 'smoke'
-  | 'cover';
+  | 'cover'
+  | 'cover-aim'
+  | 'cover-scan'
+  | 'ready'
+  | 'ready-aim'
+  | 'ready-scan'
+  | 'ready-high';
 
 /** Se a biblioteca não tem o clipe (arquivo antigo), toca este no lugar, em vez de congelar. */
 const CLIP_FALLBACK: Partial<Record<ClipName, ClipName>> = { sprint: 'run' };
@@ -115,7 +121,7 @@ const legParent = new THREE.Quaternion();
 const legRoot = new THREE.Quaternion();
 
 /** Clipes em que o agente está com o fuzil na mão (os outros, com ele pendurado no peito). */
-const ARMED: readonly ClipName[] = ['cover'];
+const ARMED = Object.keys(HOLDS) as ClipName[];
 /** Da articulação do pulso até o meio da palma (fração do caminho até o osso do dedo médio). */
 const PALM = 0.6;
 const armA = new THREE.Vector3();
@@ -143,7 +149,7 @@ function clipsOf(anims: GLTF): THREE.AnimationClip[] {
     clips = [
       ...anims.animations,
       ...(idle ? [...buildCuffClips(anims.scene, idle), ...buildSentryClips(anims.scene, idle)] : []),
-      ...(crouch ? buildCoverClips(anims.scene, crouch) : []),
+      ...buildCoverClips(anims.scene, { crouch, idle }),
     ];
     clipCache.set(anims, clips);
   }

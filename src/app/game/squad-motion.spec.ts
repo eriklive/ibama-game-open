@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FLANK, MOTION, RouteRunner, bodyLean, buildRoute, gaitWeights, routeAt, squadStances } from './squad-motion';
+import { FLANK, MOTION, ROLE_POSES, SQUAD_POSES, Stance, pickPoses, RouteRunner, bodyLean, buildRoute, gaitWeights, routeAt, squadStances } from './squad-motion';
 
 const S = Math.sqrt(3);
 
@@ -87,6 +87,15 @@ describe('RouteRunner', () => {
     expect(atArc).toBeLessThan(cruise * 0.75);
   });
 
+  it('troca de lugar de um hexágono só: desvia, chega e alcança o hexágono no fim', () => {
+    const route = buildRoute({ x: 0, z: 0 }, [{ x: 0, z: S }], MOTION, 1, 0.5);
+    expect(route.cap).toHaveLength(route.points.length);
+    expect(route.marks).toEqual([route.length]);
+    const { t, hits } = run(new RouteRunner(route, cruise, MOTION));
+    expect(t).toBeLessThan(5);
+    expect(hits).toEqual([0]);
+  });
+
   it('o atraso segura a largada', () => {
     const route = buildRoute({ x: 0, z: 0 }, [{ x: 0, z: S }]);
     const r = new RouteRunner(route, cruise, MOTION, 0.2);
@@ -140,5 +149,39 @@ describe('squadStances', () => {
     const two = squadStances(['a', 'b'], at([['a', 0, 1], ['b', 0, 0]]));
     expect([...two.values()].map((p) => p.role)).toEqual(['alert', 'rear']);
     expect(squadStances(['a'], at([['a', 0, 0]])).size).toBe(0);
+  });
+});
+
+describe('pickPoses', () => {
+  const trio = new Map<string, Stance>([
+    ['a', { role: 'alert', yaw: 0 }],
+    ['b', { role: 'watch', yaw: 1 }],
+    ['c', { role: 'rear', yaw: 3 }],
+  ]);
+
+  it('cada posição tem pelo menos 5 poses; o meio fica de pé quase sempre', () => {
+    for (const list of Object.values(ROLE_POSES)) expect(list.length).toBeGreaterThanOrEqual(5);
+    expect(ROLE_POSES.watch.filter((p) => SQUAD_POSES[p].low)).toHaveLength(1);
+  });
+
+  it('sempre mistura abaixados e de pé, sem repetir pose, e respeita a lista de cada posição', () => {
+    const seen = new Map<string, Set<string>>([['a', new Set()], ['b', new Set()], ['c', new Set()]]);
+    for (let seed = 0; seed < 300; seed++) {
+      const pick = pickPoses(trio, seed);
+      const lows = [...pick.values()].filter((p) => SQUAD_POSES[p].low).length;
+      expect(lows).toBeGreaterThan(0);
+      expect(lows).toBeLessThan(3);
+      expect(new Set(pick.values()).size).toBe(3);
+      for (const [id, p] of pick) {
+        expect(ROLE_POSES[trio.get(id)!.role]).toContain(p);
+        seen.get(id)!.add(p);
+      }
+    }
+    // ao longo das rodadas, aparece de tudo
+    for (const [id, set] of seen) expect(set.size).toBe(ROLE_POSES[trio.get(id)!.role].length);
+  });
+
+  it('a mesma semente dá as mesmas poses', () => {
+    expect([...pickPoses(trio, 42)]).toEqual([...pickPoses(trio, 42)]);
   });
 });

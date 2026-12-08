@@ -38,7 +38,7 @@ import { OUTLINE_LAYER, TargetOutline } from './target-outline';
 import { AuraLayer, AuraStyle, AuraTextures, createAuraTextures, splitHot } from './aura-layer';
 import { BASE_PITCH, INTRO, ScreenEllipse, easeInOutCubic, introZoom } from './mission-intro';
 import { frameGroup } from './group-frame';
-import { MOTION, RouteRunner, Stance, bodyLean, buildRoute, passOffset, routeAt, squadStances, worldSpeed } from './squad-motion';
+import { MOTION, RouteRunner, SQUAD_POSES, SquadPose, Stance, pickPoses, bodyLean, buildRoute, passOffset, routeAt, squadStances, worldSpeed } from './squad-motion';
 
 const HEX_SIZE = 1;
 const HEX_HEIGHT = 0.35;
@@ -775,6 +775,10 @@ export class HexBoard {
   /** Fila do grupo (`setSquad`) e a postura de cada um, calculada quando todos param. */
   private squad: string[] | null = null;
   private squadPoses: Map<string, Stance> | null = null;
+  /** Pose sorteada de cada um nesta parada (`pickPoses`). */
+  private squadPicks = new Map<string, SquadPose>();
+  /** Paradas do grupo até aqui: entra na semente do sorteio (cada parada, um arranjo novo). */
+  private squadStops = 0;
   private inputEnabled = true;
   private disposed = false;
   /** Desenha a cada quadro (ver `setRendering`). */
@@ -1978,6 +1982,7 @@ export class HexBoard {
     if (this.moving || !walks.length) return;
     this.moving = true;
     const squadMoves = !!this.squad && walks.some(([id]) => this.squad!.includes(id));
+    if (squadMoves || opts.line) this.squadStops++;
     if (opts.line && opts.line.length > 1) {
       // a postura já sai das posições de chegada
       this.squad = [...opts.line];
@@ -1986,7 +1991,7 @@ export class HexBoard {
         const hex = paths.get(id)?.at(-1) ?? u?.hex;
         return hex ? [[id, this.worldOf(hex)] as const] : [];
       }));
-      this.squadPoses = squadStances(this.squad, end);
+      this.placeSquad(end);
     }
     // o caminho do líder continua aceso durante a caminhada e cada hexágono "pousa" quando a peça passa
     const lead = paths.get(leaderId) ?? [];
@@ -3518,13 +3523,31 @@ export class HexBoard {
    * rendido a até `COVER_SURRENDERED_RANGE` hexágonos de caminho (contornando paredes):
    * está de pé cuidando dele.
    */
-  private restClip(u: UnitView): 'idle' | 'crouch' | 'cover' {
+  private restClip(u: UnitView): ClipName {
     if (this.crouchSpots.has(hexKey(u.hex)) && !this.seenAgents.has(u.id)) {
       const walls = this.coverWalls();
       if (this.threatNear(u.hex, walls) && !this.surrenderedNear(u.hex, walls)) return 'crouch';
     }
-    // agrupado e parado: todos agacham e sacam a arma, cada um cobrindo um lado (ver `setSquad`)
-    return this.squadStance(u) ? 'cover' : 'idle';
+    // agrupado e parado: a pose sorteada para a posição dele (ver `setSquad`)
+    return this.squadStance(u) ? this.squadPicks.get(u.id) ?? 'ready' : 'idle';
+  }
+
+  /** O clipe atual é um de descanso (parado, sem cena nem gesto). */
+  private resting(u: UnitView): boolean {
+    const rig = u.rig!;
+    return rig.isPlaying('idle') || rig.isPlaying('crouch') || (Object.keys(SQUAD_POSES) as SquadPose[]).some((p) => rig.isPlaying(p));
+  }
+
+  /** Postura e pose de cada um do grupo, com o grupo nas posições `at`. */
+  private placeSquad(at: ReadonlyMap<string, { x: number; z: number }>): void {
+    this.squadPoses = squadStances(this.squad!, at);
+    // a mesma parada sorteia sempre igual (a postura é refeita várias vezes enquanto parados)
+    let seed = this.squadStops * 7919;
+    for (const id of this.squad!) {
+      const p = at.get(id);
+      if (p) seed = (Math.imul(seed ^ Math.round(p.x * 10), 31) + Math.round(p.z * 10)) | 0;
+    }
+    this.squadPicks = pickPoses(this.squadPoses, seed);
   }
 
   /** O agente para: o clipe de descanso e, agrupado, vira para onde a postura do grupo manda. */
@@ -3548,14 +3571,15 @@ export class HexBoard {
         const m = this.units.get(id);
         return m ? [[id, this.worldOf(m.hex)] as const] : [];
       }));
-      this.squadPoses = squadStances(this.squad, at);
+      this.placeSquad(at);
     }
-    return this.squadPoses.get(u.id) ?? null;
+    return this.squadPoses!.get(u.id) ?? null;
   }
 
   /**
    * Fila do grupo (da frente para trás), ou `null` sem grupo: parados, os agentes do grupo assumem
-   * a postura tática (o da frente ajoelha alerta, o de trás vigia as costas, o do meio fica de pé).
+   * a postura tática (a frente, o flanco e a retaguarda), cada um numa pose sorteada da sua
+   * posição, misturando abaixados e de pé (`pickPoses`).
    */
   setSquad(line: readonly string[] | null): void {
     const next = line && line.length > 1 ? [...line] : null;
@@ -3570,7 +3594,7 @@ export class HexBoard {
     this.squadPoses = null;
     for (const u of this.units.values()) {
       if (!u.rig || u.walking || this.doorCrouch.has(u.id)) continue;
-      if (u.rig.isPlaying('idle') || u.rig.isPlaying('crouch') || u.rig.isPlaying('cover')) this.rest(u, 0.4);
+      if (this.resting(u)) this.rest(u, 0.4);
     }
   }
 
@@ -3613,7 +3637,7 @@ export class HexBoard {
     for (const u of this.units.values()) {
       if (!u.rig || this.doorCrouch.has(u.id)) continue;
       if (u.walking) continue;
-      if (u.rig.isPlaying('idle') || u.rig.isPlaying('crouch') || u.rig.isPlaying('cover')) this.rest(u, 0.35);
+      if (this.resting(u)) this.rest(u, 0.35);
     }
   }
 

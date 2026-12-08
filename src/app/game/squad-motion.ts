@@ -145,6 +145,13 @@ export function buildRoute(
       if (k === ARC_SAMPLES / 2) markIdx.push(points.length - 1);
     }
   }
+  if (side && sideAmount && points.length === 2) {
+    // reta de um hexágono só: ganha pontos no meio para poder curvar (com teto e marca junto)
+    const [a, b] = points;
+    points.splice(1, 0, ...Array.from({ length: 7 }, (_, i) => lerp(a, b, (i + 1) / 8)));
+    cap.splice(1, 0, ...Array<number>(7).fill(1));
+    markIdx[markIdx.length - 1] = points.length - 1;
+  }
   if (side && sideAmount && points.length > 1) bend(points, side * sideAmount);
   const dist = [0];
   for (let i = 1; i < points.length; i++) dist.push(dist[i - 1] + len(sub(points[i], points[i - 1])));
@@ -153,13 +160,9 @@ export function buildRoute(
 
 /**
  * Empurra a linha para o lado da corda (início → fim) em até `amount` no meio, em seno: as pontas
- * não saem do lugar. Rota em linha reta de um hexágono só também ganha pontos no meio para curvar.
+ * não saem do lugar.
  */
 function bend(points: P2[], amount: number): void {
-  if (points.length === 2) {
-    const [a, b] = points;
-    points.splice(1, 0, ...Array.from({ length: 7 }, (_, i) => lerp(a, b, (i + 1) / 8)));
-  }
   const a = points[0];
   const chord = sub(points.at(-1)!, a);
   const total = len(chord);
@@ -245,6 +248,11 @@ export class RouteRunner {
     this.v = Math.max(this.v, this.cruise * 0.06);
     this.a = (this.v - before) / dt;
     this.s = Math.min(this.route.length, this.s + this.v * dt);
+    // conta quebrada (rota degenerada): termina a rota em vez de andar para sempre
+    if (!Number.isFinite(this.s)) {
+      this.s = this.route.length;
+      this.a = 0;
+    }
     if (this.done) this.v = 0;
     const hit: number[] = [];
     const marks = this.route.marks;
@@ -342,3 +350,66 @@ export function squadStances(line: readonly string[], positions: ReadonlyMap<str
  */
 /** Desvio lateral da troca de lugar em unidades do mundo. */
 export const passOffset = (tuning: Pick<MotionTuning, 'passSide'> = MOTION): number => tuning.passSide * STEP;
+
+// ---------- poses do grupo parado ----------
+
+/**
+ * Poses de quem está parado no grupo (os clipes vêm de `cover-poses.ts`, menos o `look`, da
+ * biblioteca): `cover*` ajoelhado, `ready*` de pé, todas com o fuzil na mão; `look` é de pé com o
+ * fuzil no peito, olhando em volta.
+ */
+export type SquadPose = 'cover' | 'cover-aim' | 'cover-scan' | 'ready' | 'ready-aim' | 'ready-scan' | 'ready-high' | 'look';
+
+export const SQUAD_POSES: Record<SquadPose, { low: boolean; label: string }> = {
+  cover: { low: true, label: 'ajoelhado, arma em pronto-baixo' },
+  'cover-aim': { low: true, label: 'ajoelhado, mirando' },
+  'cover-scan': { low: true, label: 'ajoelhado, varrendo o setor' },
+  ready: { low: false, label: 'de pé, arma em pronto-baixo' },
+  'ready-aim': { low: false, label: 'de pé, mirando' },
+  'ready-scan': { low: false, label: 'de pé, varrendo o setor' },
+  'ready-high': { low: false, label: 'de pé, arma em pronto-alto' },
+  look: { low: false, label: 'de pé, olhando em volta' },
+};
+
+/**
+ * O que cada posição pode fazer: a frente e a retaguarda tendem a abaixar, o meio quase sempre
+ * fica de pé (uma só opção abaixada).
+ */
+export const ROLE_POSES: Record<Stance['role'], readonly SquadPose[]> = {
+  alert: ['cover', 'cover-aim', 'cover-scan', 'ready-aim', 'ready'],
+  watch: ['ready', 'ready-scan', 'ready-high', 'ready-aim', 'look', 'cover'],
+  rear: ['cover-aim', 'cover-scan', 'cover', 'ready-aim', 'ready-scan'],
+};
+
+/** Gerador pseudoaleatório pequeno (mulberry32): a mesma semente dá as mesmas poses. */
+function random(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Sorteia a pose de cada um do grupo parado, da lista da posição dele (`ROLE_POSES`). Com dois
+ * ou mais, nunca ficam todos abaixados nem todos de pé, e ninguém repete a pose de outro.
+ */
+export function pickPoses(stances: ReadonlyMap<string, Stance>, seed: number): Map<string, SquadPose> {
+  const rnd = random(seed);
+  const ids = [...stances.keys()];
+  let pick = new Map<string, SquadPose>();
+  for (let attempt = 0; attempt < 40; attempt++) {
+    pick = new Map(ids.map((id) => {
+      const list = ROLE_POSES[stances.get(id)!.role];
+      return [id, list[Math.floor(rnd() * list.length)]];
+    }));
+    const poses = [...pick.values()];
+    const lows = poses.filter((p) => SQUAD_POSES[p].low).length;
+    const mixed = ids.length < 2 || (lows > 0 && lows < ids.length);
+    if (mixed && new Set(poses).size === poses.length) break;
+  }
+  return pick;
+}
