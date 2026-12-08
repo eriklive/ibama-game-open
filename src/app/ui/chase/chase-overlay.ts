@@ -60,6 +60,8 @@ export class ChaseOverlay {
   /** Corrida: `null` sem botão (fora da perseguição). */
   readonly sprint = input<SprintView | null>(null);
   readonly sprintPress = output<void>();
+  /** Símbolo do botão do controle que corre (□ no DualShock); vazio sem controle (mostra a tecla C). */
+  readonly padGlyph = input('');
   /** Modo Corrida: a seta do gesto (`null`: nenhuma). Não pega o toque: o arrasto vai para a corrida. */
   readonly hint = input<HintView | null>(null);
 
@@ -92,6 +94,20 @@ export class ChaseOverlay {
         return sp.crit === 'tropeco'
           ? `tropeçou! (${this.sprintRoll(sp)})`
           : `+${sp.percent}% de velocidade (${this.sprintRoll(sp)})${this.critText(sp)}`;
+      default:
+        return 'recuperando o fôlego…';
+    }
+  }
+
+  /** A etiqueta curta embaixo do botão: o que ele faz agora, em poucas palavras. */
+  protected sprintTag(sp: SprintView): string {
+    switch (sp.state) {
+      case 'ready':
+        return 'd20 de vigor: + rápido';
+      case 'rolling':
+        return 'rolando…';
+      case 'active':
+        return sp.crit === 'tropeco' ? 'tropeçou!' : `+${sp.percent}% de velocidade`;
       default:
         return 'recuperando o fôlego…';
     }
