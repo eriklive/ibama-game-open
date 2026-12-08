@@ -24,6 +24,7 @@ import {
   buildRoomFog,
 } from './scenery';
 import { CabinInfo, PropInfo, buildDiningTable, buildPlaneInterior, buildRetroCabin, disposeModel } from './prop-models';
+import { modelHexes } from './footprint';
 import { MACHINE_SPECS, MapMachine, machineHexes, machineToWorld } from './machine';
 import { CABIN_GPS, CABIN_RADIO } from './plane-cabin';
 import { RENDER_PROFILES, RenderProfile } from './render-settings';
@@ -664,6 +665,8 @@ export class HexBoard {
   /** Modelo do avião e da carga por hexágono: o que escurece quando pega fogo. */
   private planeModel?: THREE.Object3D;
   private readonly cargoModels = new Map<string, THREE.Object3D>();
+  /** Objetos de arquivo 3D que bloqueiam, por hexágono da pegada (ver `modelHexes`). */
+  private readonly fileModels = new Map<string, THREE.Object3D>();
   /**
    * Névoa dos cômodos (o quarto do Jô): some de vez quando a porta `door` abre ou um agente
    * já está lá dentro; `amount` cai de 1 a 0 no desfazer.
@@ -3571,11 +3574,17 @@ export class HexBoard {
       this.field.attach(tile, this.housed(h, fuel));
     }
     // objetos de arquivo 3D (Estúdio): o lugar fica guardado e o modelo entra quando carregar
+    // o que bloqueia pinta e ocupa a pegada inteira (`modelHexes`), não só o hexágono do meio
     for (const m of this.map.models ?? []) {
       const tile = this.tiles.get(hexKey(m));
       if (!tile) continue;
-      if (m.blocks) tile.baseColor.set(0xa8987a);
       const holder = new THREE.Group();
+      if (m.blocks) {
+        for (const h of modelHexes(m)) {
+          this.tiles.get(hexKey(h))?.baseColor.set(0xa8987a);
+          this.fileModels.set(hexKey(h), holder);
+        }
+      }
       this.field.attach(tile, this.housed(m, holder));
       buildMapModel(m).then(
         (model) => {
@@ -3849,6 +3858,8 @@ export class HexBoard {
       }
       const cargo = this.cargoModels.get(key);
       if (cargo) models.add(cargo);
+      const file = this.fileModels.get(key);
+      if (file) models.add(file);
     }
     return models;
   }

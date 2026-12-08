@@ -8,7 +8,9 @@
  * hexágonos de parede. `toGameMap` (em `convert.ts`) monta o `GameMap` que a partida usa.
  */
 import type { DoorState } from '../door';
+import { modelHexes } from '../footprint';
 import { HexCoord, hexKey, hexNeighbors } from '../hex';
+import { machineHexes } from '../machine';
 import type { CoverKind, Ground, HexRect, StructureKind } from '../maps';
 import type { Vigia } from '../enemies';
 import type { WanderZone } from '../enemies';
@@ -31,6 +33,11 @@ export interface ModelSpec {
   scale?: number;
   /** Bloqueia como carga alta (`high`) ou baixa (`low`); sem isso, é decoração. */
   blocks?: 'high' | 'low';
+  /**
+   * Tamanho do arquivo visto de cima, em metros, sem giro nem escala (`[x, z]`). O construtor mede
+   * o GLB e grava; com ele o objeto que bloqueia ocupa todos os hexágonos que cobre.
+   */
+  size?: [number, number];
 }
 
 export interface DocProp extends HexCoord, Partial<ModelSpec> {
@@ -40,7 +47,29 @@ export interface DocProp extends HexCoord, Partial<ModelSpec> {
 }
 
 /** O objeto tranca a passagem? (decoração e arquivo 3D sem `blocks`, não). */
-export const propBlocks = (p: DocProp): boolean => p.kind !== 'fuel' && (p.kind !== 'model' || !!p.blocks);
+export const propBlocks = (p: Pick<DocProp, 'kind' | 'blocks'>): boolean => p.kind !== 'fuel' && (p.kind !== 'model' || !!p.blocks);
+
+const footprints = new WeakMap<object, HexCoord[]>();
+
+/**
+ * Os hexágonos que o objeto tranca: a pegada inteira da retroescavadeira e do arquivo 3D que
+ * bloqueia (com o tamanho medido), só o próprio hexágono nos demais. Os objetos do documento são
+ * imutáveis, então a conta fica guardada por objeto.
+ */
+export function propHexes(p: DocProp): HexCoord[] {
+  let out = footprints.get(p);
+  if (!out) {
+    if (p.kind === 'retro') out = machineHexes({ id: '', kind: 'retroescavadeira', col: p.col, row: p.row, rot: p.rot });
+    else if (p.kind === 'model' && p.blocks) out = modelHexes(p);
+    else out = [{ col: p.col, row: p.row }];
+    footprints.set(p, out);
+  }
+  return out;
+}
+
+/** O objeto que tranca o hexágono `h`, pela pegada (não só o que está ancorado nele). */
+export const propCovering = (doc: MapDoc, h: HexCoord): DocProp | undefined =>
+  propAt(doc, h) ?? doc.props.find((p) => propBlocks(p) && propHexes(p).some((x) => x.col === h.col && x.row === h.row));
 
 export interface DocDoor extends HexCoord {
   /** Como a porta começa (sem isso, encostada). */
@@ -598,19 +627,45 @@ export const windowsAt = (doc: MapDoc, h: HexCoord): DocWindow[] =>
 // ---------- objetos ----------
 
 /** Por que não dá para pôr objeto em `h` (ou `null`). */
-export function checkProp(doc: MapDoc, h: HexCoord): string | null {
+/** O objeto a pôr (para `checkProp` saber a pegada). Sem isso, conta só o hexágono. */
+export type PropDraft = Pick<DocProp, 'kind'> & Partial<ModelSpec> & { rot?: number };
+
+/**
+ * Por que o objeto não pode ir em `h` (ou `null`). Objeto que tranca confere a pegada inteira
+ * (ver `propHexes`): paredes, portas, avião, personagens e outro objeto que tranca. O que já está
+ * em `h` é trocado, e árvores debaixo saem.
+ */
+export function checkProp(doc: MapDoc, h: HexCoord, draft?: PropDraft): string | null {
   if (!inBounds(doc, h)) return 'Fora do mapa';
   if (isWall(doc, h) || doorAt(doc, h)) return 'Objeto não vai em parede nem porta';
   if (has(doc.plane, h)) return 'Embaixo do avião';
   if (startAt(doc, h) >= 0 || enemyAt(doc, h)) return 'Hexágono ocupado por personagem';
+  const under = propCovering(doc, h);
+  if (under && !(under.col === h.col && under.row === h.row)) return 'Em cima de outro objeto';
+  if (!draft || !propBlocks(draft)) return null;
+  const hexes = draftHexes(h, draft);
+  if (hexes.length === 1) return null;
+  if (hexes.some((x) => !inBounds(doc, x))) return 'Objeto saindo do mapa';
+  if (hexes.some((x) => isWall(doc, x) || doorAt(doc, x))) return 'Objeto em cima de parede ou porta';
+  if (hexes.some((x) => has(doc.plane, x))) return 'Embaixo do avião';
+  if (hexes.some((x) => startAt(doc, x) >= 0 || enemyAt(doc, x))) return 'Personagem debaixo do objeto';
+  const keys = new Set(hexes.map(hexKey));
+  const other = doc.props.find((p) => !(p.col === h.col && p.row === h.row) && propBlocks(p) && propHexes(p).some((x) => keys.has(hexKey(x))));
+  if (other) return 'Em cima de outro objeto';
   return null;
 }
 
+/** A pegada do objeto ainda não posto (ver `propHexes`). */
+export function draftHexes(h: HexCoord, draft: PropDraft): HexCoord[] {
+  return propHexes({ ...draft, col: h.col, row: h.row });
+}
+
 export function placeProp(doc: MapDoc, h: HexCoord, kind: PropKind, rot = 0, model?: ModelSpec): MapDoc {
-  if (checkProp(doc, h)) return doc;
   if (kind === 'model' && !model?.url) return doc;
+  if (checkProp(doc, h, { kind, rot, ...model })) return doc;
   const prop: DocProp = { col: h.col, row: h.row, kind, ...(rot ? { rot } : {}), ...(kind === 'model' ? cleanModel(model!) : {}) };
-  return { ...doc, trees: without(doc.trees, [h]), props: [...without(doc.props, [h]), prop] };
+  // as árvores debaixo do objeto (da pegada inteira, se ele tranca) saem
+  return { ...doc, trees: without(doc.trees, propHexes(prop)), props: [...without(doc.props, [h]), prop] };
 }
 
 export const normalizeRot = (deg: number): number => ((Math.round(deg) % 360) + 360) % 360;
@@ -639,7 +694,26 @@ const cleanModel = (m: ModelSpec): ModelSpec => ({
   url: m.url,
   ...(m.scale && m.scale !== 1 ? { scale: Math.round(m.scale * 100) / 100 } : {}),
   ...(m.blocks ? { blocks: m.blocks } : {}),
+  ...(m.size ? { size: [round2(m.size[0]), round2(m.size[1])] as [number, number] } : {}),
 });
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/**
+ * Grava o tamanho medido nos objetos de arquivo 3D que ainda não têm (`sizes`: endereço →
+ * `[x, z]` em metros). Devolve o mesmo documento quando não há o que gravar.
+ */
+export function fillModelSizes(doc: MapDoc, sizes: ReadonlyMap<string, [number, number]>): MapDoc {
+  let changed = false;
+  const props = doc.props.map((p) => {
+    if (p.kind !== 'model' || p.size || !p.url) return p;
+    const size = sizes.get(p.url);
+    if (!size) return p;
+    changed = true;
+    return { ...p, ...cleanModel({ url: p.url, scale: p.scale, blocks: p.blocks, size }) };
+  });
+  return changed ? { ...doc, props } : doc;
+}
 
 /** Muda o arquivo, a escala ou o bloqueio de um objeto de arquivo 3D. */
 export function setPropModel(doc: MapDoc, h: HexCoord, patch: Partial<ModelSpec>): MapDoc {
@@ -647,7 +721,9 @@ export function setPropModel(doc: MapDoc, h: HexCoord, patch: Partial<ModelSpec>
     ...doc,
     props: doc.props.map((p) => {
       if (p.col !== h.col || p.row !== h.row || p.kind !== 'model') return p;
-      const m = { url: p.url!, scale: p.scale, blocks: p.blocks, ...patch };
+      // outro arquivo, outro tamanho: o construtor mede de novo
+      const size = patch.url && patch.url !== p.url ? undefined : p.size;
+      const m = { url: p.url!, scale: p.scale, blocks: p.blocks, size, ...patch };
       return { col: p.col, row: p.row, kind: 'model' as const, ...(p.rot ? { rot: p.rot } : {}), ...cleanModel(m) };
     }),
   };
@@ -661,8 +737,8 @@ export function moveProp(doc: MapDoc, from: HexCoord, to: HexCoord): MapDoc {
   const p = propAt(doc, from);
   if (!p || (from.col === to.col && from.row === to.row)) return doc;
   const rest = removeProp(doc, from);
-  if (checkProp(rest, to)) return doc;
-  return placeProp(rest, to, p.kind, p.rot ?? 0, p.kind === 'model' ? { url: p.url!, scale: p.scale, blocks: p.blocks } : undefined);
+  const model = p.kind === 'model' ? { url: p.url!, scale: p.scale, blocks: p.blocks, size: p.size } : undefined;
+  return placeProp(rest, to, p.kind, p.rot ?? 0, model);
 }
 
 // ---------- personagens ----------
@@ -671,7 +747,7 @@ export function moveProp(doc: MapDoc, from: HexCoord, to: HexCoord): MapDoc {
 export function checkStand(doc: MapDoc, h: HexCoord): string | null {
   if (!inBounds(doc, h)) return 'Fora do mapa';
   if (isWall(doc, h) || has(doc.trees, h) || has(doc.plane, h)) return 'Hexágono bloqueado';
-  const prop = propAt(doc, h);
+  const prop = propCovering(doc, h);
   if (prop && propBlocks(prop)) return 'Em cima de um objeto';
   return null;
 }
@@ -810,7 +886,8 @@ export function moveWaypoint(doc: MapDoc, id: string, index: number, to: HexCoor
 export function eraseAt(doc: MapDoc, h: HexCoord): MapDoc {
   const e = enemyAt(doc, h);
   if (e) return removeEnemy(doc, e.id);
-  if (propAt(doc, h)) return removeProp(doc, h);
+  const p = propCovering(doc, h);
+  if (p) return removeProp(doc, p);
   const w = windowsAt(doc, h)[0];
   if (w) return removeWindow(doc, w);
   if (doorAt(doc, h)) return removeDoor(doc, h, false);

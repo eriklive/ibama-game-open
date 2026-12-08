@@ -10,8 +10,9 @@ import { e2eProbe } from '../../game/e2e-probe';
 import { FASES } from '../../game/fases';
 import { fromGameMap } from '../../game/map-doc/convert';
 import { History } from '../../game/map-doc/history';
+import { modelSize } from '../../game/map-models';
 import {
-  DocWindow, ENEMY_TEMPLATES, GROUND_LABEL, MapDoc, PropKind, WINDOW_WIDTHS, docId, doorAt, newDoc, normalizeRot, parseDoc,
+  DocWindow, ENEMY_TEMPLATES, GROUND_LABEL, MapDoc, PropKind, fillModelSizes, WINDOW_WIDTHS, docId, doorAt, newDoc, normalizeRot, parseDoc,
   propAt, removeDoor, removeEnemy, removeProp, removeRoom, removeWalls, removeWindow, renameDoc, resizeDoc, setDocInfo, officialId, ModelSpec, setPropModel, EnemyMove, WANDER_RADIUS, enemyMove, setEnemyMove, rotateProp,
   sameWindow, setDoor, setPropKind, setRoomKind, setWindowWidth, updateEnemy,
 } from '../../game/map-doc/map-doc';
@@ -98,6 +99,7 @@ export class MapBuilder implements OnDestroy {
     selection: () => this.selection(),
     select: (sel) => this.select(sel),
     say: (text) => this.say(text),
+    modelSize: (url) => this.sizeOf(url),
   });
 
   protected readonly issues = computed<DocIssue[]>(() => validateDoc(this.doc()));
@@ -183,6 +185,7 @@ export class MapBuilder implements OnDestroy {
 
   /** Depois de qualquer mudança: redesenha, confere e agenda o salvamento. */
   private sync(): void {
+    this.fillSizes();
     const doc = this.history.value;
     this.doc.set(doc);
     this.canUndo.set(this.history.canUndo);
@@ -209,6 +212,44 @@ export class MapBuilder implements OnDestroy {
     this.stored.set(listStoredMaps());
     if (!ok) this.say('O navegador não deixou salvar (cheio ou modo privado). Exporte o JSON.');
     return ok;
+  }
+
+  // ---------- tamanho dos arquivos 3D ----------
+
+  /** Tamanho medido de cada GLB (`[x, z]` em metros), para a pegada dos objetos de arquivo. */
+  private readonly sizes = new Map<string, [number, number]>();
+  private readonly measuring = new Set<string>();
+
+  /** O tamanho do arquivo, se já foi medido (senão começa a medir e devolve `undefined`). */
+  private sizeOf(url: string): [number, number] | undefined {
+    const size = this.sizes.get(url);
+    if (!size) this.measure(url);
+    return size;
+  }
+
+  private measure(url: string): void {
+    if (!url || this.sizes.has(url) || this.measuring.has(url)) return;
+    this.measuring.add(url);
+    modelSize(url).then(
+      (size) => {
+        this.measuring.delete(url);
+        this.sizes.set(url, size);
+        // um objeto deste arquivo pode estar esperando o tamanho
+        if (this.history.value.props.some((p) => p.kind === 'model' && p.url === url && !p.size)) this.sync();
+      },
+      () => this.measuring.delete(url),
+    );
+  }
+
+  /**
+   * Objetos de arquivo 3D sem tamanho (postos antes da medida, ou de mapas antigos) ganham o
+   * tamanho medido, sem passo no desfazer: é complemento, não gesto.
+   */
+  private fillSizes(): void {
+    const doc = this.history.value;
+    for (const p of doc.props) if (p.kind === 'model' && p.url && !p.size && !this.sizes.has(p.url)) this.measure(p.url);
+    const filled = fillModelSizes(doc, this.sizes);
+    if (filled !== doc) this.history.amend(filled);
   }
 
   private open(doc: MapDoc): void {
@@ -311,6 +352,7 @@ export class MapBuilder implements OnDestroy {
   /** Escolhe um arquivo 3D da paleta (e pega a ferramenta Objeto). */
   protected pickModel(url: string): void {
     this.ctl.opts.model = url;
+    this.measure(url);
     this.setOpt('prop', 'model', 'prop');
   }
 

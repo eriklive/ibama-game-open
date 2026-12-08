@@ -8,6 +8,7 @@ import type { HiddenItem } from './search';
 import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea } from './hex';
 import { Terrain, openWorld } from './world';
 import { inStructure, wallAxis } from './structure';
+import { modelHexes } from './footprint';
 import { MapMachine, machineHexes } from './machine';
 import { FASES } from './fases';
 import { toGameMap } from './map-doc/convert';
@@ -77,6 +78,12 @@ export interface MapModel extends HexCoord {
   /** Escala (1 = o tamanho do arquivo). */
   scale?: number;
   blocks?: 'high' | 'low';
+  /**
+   * Tamanho do arquivo visto de cima, em metros e sem giro nem escala (`[x, z]`). O Estúdio mede e
+   * grava; com ele, um objeto que bloqueia tranca todos os hexágonos que cobre (ver `modelHexes`).
+   * Sem ele, só o hexágono onde está.
+   */
+  size?: [number, number];
 }
 
 export interface GameMap {
@@ -254,7 +261,7 @@ export const COVER_HEIGHT: Record<CoverKind, 'high' | 'low'> = {
 
 const coverOf = (map: GameMap, height: 'high' | 'low'): HexCoord[] => [
   ...(map.cover ?? []).filter((c) => COVER_HEIGHT[c.kind] === height),
-  ...(map.models ?? []).filter((m) => m.blocks === height),
+  ...(map.models ?? []).filter((m) => m.blocks === height).flatMap(modelHexes),
 ];
 
 const areas = new WeakMap<GameMap, HexArea>();

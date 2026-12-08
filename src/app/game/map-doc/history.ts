@@ -36,6 +36,14 @@ export class History<T> {
     this.lastTag = tag;
   }
 
+  /**
+   * Troca o valor atual sem abrir um passo no desfazer (um complemento automático, como o tamanho
+   * medido de um arquivo 3D, que não é gesto de ninguém).
+   */
+  amend(value: T): void {
+    this.current = value;
+  }
+
   /** Fecha o passo atual: a próxima mudança com a mesma tag começa um passo novo. */
   seal(): void {
     this.lastTag = null;

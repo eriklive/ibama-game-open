@@ -9,9 +9,9 @@
 import { HexCoord, hexDistance, hexKey, hexToWorld } from '../hex';
 import type { Ground, HexRect, StructureKind } from '../maps';
 import {
-  DocWindow, ENEMY_TEMPLATES, MapDoc, PropKind, addRoom, addWalls, checkDoor, checkProp, checkRoom, checkStand, checkWindow,
+  DocWindow, ENEMY_TEMPLATES, MapDoc, ModelSpec, PropDraft, PropKind, addRoom, addWalls, checkDoor, checkProp, checkRoom, checkStand, checkWindow,
   doorAt, enemyAt, eraseAt, fillGround, inBounds, isWall, moveEnemy, moveProp, moveRoom, moveWallRun, paintGround,
-  moveWaypoint, placeDoor, placeEnemy, placeProp, placeWindow, propAt, rectBetween, roomAt, setStart, setTrees, startAt,
+  moveWaypoint, placeDoor, placeEnemy, placeProp, placeWindow, propAt, propCovering, draftHexes, rectBetween, roomAt, setStart, setTrees, startAt,
   toggleWaypoint, wallAxisAt, wallLine, wallRun, windowsAt,
 } from './map-doc';
 
@@ -119,6 +119,8 @@ export interface ToolHost {
   select(sel: Selection | null): void;
   /** Recado curto para a barra de status. */
   say(text: string): void;
+  /** Tamanho medido do arquivo 3D (`[x, z]` em metros), se já se sabe (para a pegada do objeto). */
+  modelSize?(url: string): [number, number] | undefined;
 }
 
 /** Hexágonos do pincel em volta de `h`. */
@@ -151,7 +153,9 @@ export function pick(doc: MapDoc, hit: Hit): Selection | null {
   if (e) return { type: 'enemy', id: e.id };
   const s = startAt(doc, h);
   if (s >= 0) return { type: 'start', index: s };
-  if (propAt(doc, h)) return { type: 'prop', at: { ...h } };
+  // objeto grande: qualquer hexágono da pegada escolhe o objeto (pelo hexágono do meio)
+  const p = propCovering(doc, h);
+  if (p) return { type: 'prop', at: { col: p.col, row: p.row } };
   const w = windowAt(doc, hit);
   const existing = w && windowsAt(doc, h).find((x) => hexKey(x.a) === hexKey(w.a) && hexKey(x.b) === hexKey(w.b));
   if (existing) return { type: 'window', window: existing };
@@ -197,6 +201,17 @@ export class ToolController {
     this.preview = hit ? this.hoverPreview(hit) : null;
   }
 
+  /** O arquivo 3D do próximo objeto, com o tamanho medido quando já se sabe. */
+  private modelSpec(): ModelSpec {
+    const size = this.opts.model ? this.host.modelSize?.(this.opts.model) : undefined;
+    return { url: this.opts.model, ...(size ? { size } : {}) };
+  }
+
+  /** O objeto que o toque vai pôr (para conferir a pegada). */
+  private propDraft(): PropDraft {
+    return { kind: this.opts.prop, rot: this.opts.rot, ...(this.opts.prop === 'model' ? this.modelSpec() : {}) };
+  }
+
   private hoverPreview(hit: Hit): Preview | null {
     const doc = this.host.doc();
     const h = hit.hex;
@@ -221,11 +236,14 @@ export class ToolController {
         const msg = w ? checkWindow(doc, w.a, w.b) : 'Janela vai numa parede';
         return { ...why(msg, w ? [w.a, w.b] : [h]), ...(w ? { window: { ...w, width: this.opts.windowWidth } } : {}) };
       }
-      case 'prop':
+      case 'prop': {
+        const draft = this.propDraft();
+        const hexes = draftHexes(h, draft);
         return {
-          ...why(checkProp(doc, h) ?? (this.opts.prop === 'model' && !this.opts.model ? 'Escolha um arquivo na paleta' : null)),
+          ...why(checkProp(doc, h, draft) ?? (this.opts.prop === 'model' && !this.opts.model ? 'Escolha um arquivo na paleta' : null), hexes),
           prop: { kind: this.opts.prop, rot: this.opts.rot, at: h, ...(this.opts.prop === 'model' ? { url: this.opts.model } : {}) },
         };
+      }
       case 'start':
       case 'enemy':
         return why(checkStand(doc, h) ?? (enemyAt(doc, h) ? 'Já há alguém aqui' : null));
@@ -298,12 +316,13 @@ export class ToolController {
         break;
       }
       case 'prop': {
-        const why = checkProp(doc, h);
+        const draft = this.propDraft();
+        const why = checkProp(doc, h, draft);
         if (why) {
           this.host.say(why);
           break;
         }
-        const model = this.opts.prop === 'model' ? { url: this.opts.model } : undefined;
+        const model = this.opts.prop === 'model' ? this.modelSpec() : undefined;
         const out = placeProp(doc, h, this.opts.prop, this.opts.rot, model);
         if (out === doc) {
           this.host.say('Escolha um arquivo na paleta');

@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { hexKey } from '../hex';
 import { MAPS, blockedHexes, lowCoverHexes } from '../maps';
 import { fromGameMap, toGameMap } from './convert';
-import { addRoom, checkStand, moveProp, newDoc, placeDoor, placeEnemy, placeProp, placeWindow, setPropModel } from './map-doc';
+import {
+  addRoom, addWalls, checkProp, checkStand, eraseAt, fillModelSizes, moveProp, newDoc, placeDoor, placeEnemy, placeProp, placeWindow, propCovering,
+  setPropModel,
+} from './map-doc';
 import { validateDoc } from './validate';
 import { machineHexes } from '../machine';
 
@@ -44,9 +47,11 @@ describe('conversão documento ⇄ GameMap', () => {
 
   it('retroescavadeira em cima de parede ou saindo do mapa: erro na conferência', () => {
     let d = addRoom(newDoc('Garimpo', 20, 14), { cols: [3, 9], rows: [2, 7] });
-    d = placeProp(d, { col: 11, row: 4 }, 'retro');
+    // o construtor já recusa pôr assim (a pegada confere); um JSON feito à mão ainda passa pela conferência
+    expect(placeProp(d, { col: 11, row: 4 }, 'retro')).toBe(d);
+    d = { ...d, props: [{ col: 11, row: 4, kind: 'retro' }] };
     expect(validateDoc(d).some((i) => i.text.startsWith('Retroescavadeira em cima'))).toBe(true);
-    d = placeProp(newDoc('Beira', 20, 14), { col: 1, row: 7 }, 'retro');
+    d = { ...newDoc('Beira', 20, 14), props: [{ col: 1, row: 7, kind: 'retro' }] };
     expect(validateDoc(d).some((i) => i.text === 'Retroescavadeira saindo do mapa')).toBe(true);
   });
 
@@ -135,5 +140,67 @@ describe('conferência do aeroporto', () => {
     expect(issues.filter((i) => i.text.startsWith('Portão'))).toEqual([
       { level: 'nota', text: 'Portão de 12 portas lado a lado (fica sempre aberto)', at: { col: 16, row: 18 } },
     ]);
+  });
+});
+
+describe('objeto de arquivo 3D grande', () => {
+  const galpao = { url: 'assets/props/galpao.glb', blocks: 'high' as const, size: [6, 3] as [number, number] };
+
+  it('o que bloqueia tranca a pegada inteira no jogo; sem tamanho, só o hexágono dele', () => {
+    const d = placeProp(newDoc('g', 16, 12), { col: 6, row: 6 }, 'model', 0, galpao);
+    const map = toGameMap(d);
+    expect(map.models?.[0].size).toEqual([6, 3]);
+    const blocked = blockedHexes(map);
+    expect(blocked.has('6,6')).toBe(true);
+    expect(blocked.has('5,6') && blocked.has('7,6')).toBe(true);
+    expect(fromGameMap(map).props[0].size).toEqual([6, 3]);
+    const old = placeProp(newDoc('g', 16, 12), { col: 6, row: 6 }, 'model', 0, { url: galpao.url, blocks: 'high' });
+    expect([...blockedHexes(toGameMap(old))].filter((k) => k !== '6,6').length).toBe([...blockedHexes(toGameMap(newDoc('g', 16, 12)))].length);
+  });
+
+  it('decoração (sem bloquear) não tranca a pegada', () => {
+    const d = placeProp(newDoc('g', 16, 12), { col: 6, row: 6 }, 'model', 0, { ...galpao, blocks: undefined });
+    expect(blockedHexes(toGameMap(d)).has('7,6')).toBe(false);
+  });
+
+  it('o construtor confere a pegada: parede, personagem e outro objeto embaixo', () => {
+    const base = newDoc('g', 16, 12);
+    expect(checkProp(base, { col: 6, row: 6 }, { kind: 'model', ...galpao })).toBeNull();
+    expect(checkProp(base, { col: 0, row: 6 }, { kind: 'model', ...galpao })).toBe('Objeto saindo do mapa');
+    const walled = addWalls(base, [{ col: 7, row: 6 }]);
+    expect(checkProp(walled, { col: 6, row: 6 }, { kind: 'model', ...galpao })).toBe('Objeto em cima de parede ou porta');
+    const crate = placeProp(base, { col: 7, row: 6 }, 'crates');
+    expect(checkProp(crate, { col: 6, row: 6 }, { kind: 'model', ...galpao })).toBe('Em cima de outro objeto');
+    expect(placeProp(crate, { col: 6, row: 6 }, 'model', 0, galpao)).toBe(crate);
+    // e o contrário: caixote dentro da pegada de um objeto já posto
+    const placed = placeProp(base, { col: 6, row: 6 }, 'model', 0, galpao);
+    expect(checkProp(placed, { col: 7, row: 6 }, { kind: 'crates' })).toBe('Em cima de outro objeto');
+    expect(checkStand(placed, { col: 7, row: 6 })).toBe('Em cima de um objeto');
+  });
+
+  it('a borracha e a seleção pegam o objeto por qualquer hexágono da pegada', () => {
+    const placed = placeProp(newDoc('g', 16, 12), { col: 6, row: 6 }, 'model', 0, galpao);
+    expect(propCovering(placed, { col: 7, row: 6 })?.col).toBe(6);
+    expect(eraseAt(placed, { col: 7, row: 6 }).props).toEqual([]);
+  });
+
+  it('tamanho medido entra nos objetos que não têm, e só neles', () => {
+    const d = placeProp(newDoc('g', 16, 12), { col: 6, row: 6 }, 'model', 0, { url: galpao.url, blocks: 'high' });
+    const sizes = new Map([[galpao.url, [6.004, 3] as [number, number]]]);
+    const filled = fillModelSizes(d, sizes);
+    expect(filled.props[0].size).toEqual([6, 3]);
+    expect(fillModelSizes(filled, sizes)).toBe(filled);
+    // trocar o arquivo esquece o tamanho do anterior; mudar a escala, não
+    expect(setPropModel(filled, { col: 6, row: 6 }, { scale: 2 }).props[0].size).toEqual([6, 3]);
+    expect(setPropModel(filled, { col: 6, row: 6 }, { url: 'assets/props/tambor.glb' }).props[0].size).toBeUndefined();
+  });
+
+  it('a conferência avisa objetos um em cima do outro (girar pode encavalar)', () => {
+    let d = placeProp(newDoc('g', 16, 12), { col: 3, row: 6 }, 'model', 0, galpao);
+    d = placeProp(d, { col: 11, row: 6 }, 'model', 0, galpao);
+    expect(d.props.length).toBe(2);
+    expect(validateDoc(d).some((i) => i.text === 'Objetos um em cima do outro')).toBe(false);
+    d = { ...d, props: d.props.map((p) => ({ ...p, col: p.col === 11 ? 6 : p.col })) };
+    expect(validateDoc(d).some((i) => i.text === 'Objetos um em cima do outro')).toBe(true);
   });
 });

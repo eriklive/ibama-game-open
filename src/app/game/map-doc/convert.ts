@@ -57,6 +57,7 @@ export function toGameMap(doc: MapDoc): GameMap {
       ...(p.rot ? { rot: p.rot } : {}),
       ...(p.scale ? { scale: p.scale } : {}),
       ...(p.blocks ? { blocks: p.blocks } : {}),
+      ...(p.size ? { size: [p.size[0], p.size[1]] as [number, number] } : {}),
     }));
   // máquinas: o id sai do hexágono do meio (fica igual entre um "Jogar" e outro)
   const machines: MapMachine[] = doc.props

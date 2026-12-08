@@ -7,7 +7,7 @@ import { HEX_STEP, HexCoord, hexKey, hexToWorld, worldToHex } from '../../game/h
 import { GROUND, WALL_HEIGHT, tone } from '../../game/hex-board';
 import { CHARACTERS } from '../../game/maps';
 import { METER, MODELS, ModelDef } from '../../game/model-catalog';
-import { DocRoom, MapDoc, groundAt, inRect, perimeter, propBlocks } from '../../game/map-doc/map-doc';
+import { DocRoom, MapDoc, groundAt, inRect, perimeter, propBlocks, propHexes } from '../../game/map-doc/map-doc';
 import type { Hit, Preview, Selection } from '../../game/map-doc/tools';
 import { HANGAR_ROOF, HOUSE_ROOF, buildHangar, buildHouse, buildPlane } from '../../game/scenery';
 import { Forest, forestFloor } from '../../game/world-stream';
@@ -205,7 +205,7 @@ export class BuilderView {
     const color = new THREE.Color();
     const walls = new Set([...doc.walls, ...doc.doors].map(hexKey));
     const trees = new Set(doc.trees.map(hexKey));
-    const cover = new Set(doc.props.filter(propBlocks).map(hexKey));
+    const cover = new Set(doc.props.filter(propBlocks).flatMap(propHexes).map(hexKey));
     let i = 0;
     for (let row = 0; row < doc.rows; row++) {
       for (let col = 0; col < doc.cols; col++) {

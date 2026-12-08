@@ -22,7 +22,7 @@ mesmas funções do tabuleiro (`buildHouse`, `buildHangar`, `DoorViews`, `buildC
 | Parede | P | Arraste uma linha reta, numa fileira ou numa coluna. Dentro de um cômodo vira divisória; fora, muro de pedra. |
 | Porta | O | Toque numa parede de cômodo. No inspetor: encostada, aberta, trancada (com a fechadura) ou bloqueada. |
 | Janela | J | Toque numa parede de casa; a janela fica do lado mais perto do toque. Largura de 0,8, 1,6 ou 2,4 m. |
-| Objeto | B | Escolha na paleta e toque. R gira em passos de 30°. A paleta tem também os **Arquivos 3D** (GLB de `public/assets`): no inspetor, escala e se bloqueia (decoração, baixa ou alta). |
+| Objeto | B | Escolha na paleta e toque. R gira em passos de 30°. A paleta tem também os **Arquivos 3D** (GLB de `public/assets`): no inspetor, escala e se bloqueia (decoração, baixa ou alta). O construtor mede o arquivo (`size`, em metros) e o que bloqueia tranca todos os hexágonos que cobre, conforme o giro e a escala; tocar em qualquer um deles escolhe o objeto. |
 | Chão | G | Pincel de chão (grama, terra, piso, asfalto, pátio). `[` e `]` mudam o raio. |
 | Balde | F | Pinta a mancha inteira do mesmo chão. |
 | Mata | T | Pincel de árvores (Shift corta). |
@@ -120,13 +120,12 @@ foto em PNG.
 - Carga e decoração aceitam giro (`rot`, em graus) no mapa.
 - `findMap` acha também os mapas registrados por `registerMap` (os do Estúdio).
 - `MAPS` inclui as fases em JSON de `game/fases/` (`mergeMaps`).
-- `GameMap.models`: objetos de arquivo 3D, desenhados pelo tabuleiro e bloqueando como a carga.
+- `GameMap.models`: objetos de arquivo 3D, desenhados pelo tabuleiro e bloqueando como a carga. A pegada (`modelHexes` em `game/footprint.ts`) conta o hexágono com 20% da área coberta; sem `size`, só o hexágono do objeto.
 
 ## Próximos passos
 
 As decisões tomadas pelo caminho estão em `docs/estudio-decisoes.md`.
 
-- **Objetos de arquivo maiores**: GLB que ocupa vários hexágonos (hoje bloqueia só o dele).
 - **Objetivos e itens escondidos** editáveis no inspetor (hoje vêm do mapa original intactos, em
   `extras`). Na rota: inserir ponto no meio e mostrar o caminho que o inimigo faz de verdade.
 - **Comportamento**: para mudar regras e roteiros sem mexer no código, o caminho é descrever o que

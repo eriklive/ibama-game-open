@@ -1,5 +1,6 @@
 import type { Burnable } from './burn';
-import { HexCoord, hexDistance, hexKey, hexNeighbors, hexToWorld } from './hex';
+import { HexCoord, hexKey, hexNeighbors, hexToWorld } from './hex';
+import { footprintHexes } from './footprint';
 import { METER } from './model-catalog';
 
 /**
@@ -118,27 +119,11 @@ export function machineToWorld(m: MapMachine, x: number, z: number): { x: number
  */
 export function machineHexes(m: MapMachine): HexCoord[] {
   const spec = MACHINE_SPECS[m.kind];
-  const halfL = (spec.length / 2) * METER - 0.3;
-  const halfW = (spec.width / 2) * METER - 0.5;
-  const c = hexToWorld(m, 1);
-  const t = ((m.rot ?? 0) * Math.PI) / 180;
-  const reach = Math.ceil(halfL / 1.5) + 1;
-  const out: HexCoord[] = [];
-  for (let col = m.col - reach; col <= m.col + reach; col++) {
-    for (let row = m.row - reach; row <= m.row + reach; row++) {
-      const h = { col, row };
-      if (hexDistance(h, m) > reach) continue;
-      const w = hexToWorld(h, 1);
-      const dx = w.x - c.x;
-      const dz = w.z - c.z;
-      // de volta para o espaço da máquina (giro inverso)
-      const lx = dx * Math.cos(t) - dz * Math.sin(t);
-      const lz = dx * Math.sin(t) + dz * Math.cos(t);
-      if ((Math.abs(lx) <= halfL && Math.abs(lz) <= halfW) || (col === m.col && row === m.row)) out.push(h);
-    }
-  }
-  return out;
+  return footprintHexes(m, m.rot, spec.length, spec.width, MACHINE_RULE);
 }
+
+/** A máquina é comprida e estreita: folga maior nos lados, para não pegar o hexágono vizinho. */
+const MACHINE_RULE = { slack: { x: 0.3, z: 0.5 } };
 
 /** Os alvos de queima da máquina, um por ponto (entram em `GameMap.burnables`). */
 export function machineBurnables(m: MapMachine): Burnable[] {

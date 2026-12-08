@@ -47,3 +47,14 @@ export async function buildMapModel(m: Pick<MapModel, 'url' | 'rot' | 'scale'>):
   holder.name = `arquivo:${m.url}`;
   return holder;
 }
+
+/**
+ * Tamanho do arquivo visto de cima, em metros, sem giro nem escala (`[x, z]`), arredondado em
+ * centímetros. O Estúdio grava no objeto para saber quantos hexágonos ele ocupa (`modelHexes`).
+ */
+export async function modelSize(url: string): Promise<[number, number]> {
+  const box = new THREE.Box3().setFromObject(await source(url));
+  if (box.isEmpty()) return [0, 0];
+  const s = box.getSize(new THREE.Vector3());
+  return [Math.round(s.x * 100) / 100, Math.round(s.z * 100) / 100];
+}
