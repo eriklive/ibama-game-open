@@ -44,3 +44,4 @@ __screenshots__/
 Thumbs.db
 /e2e-out
 /tools/motion-lab/dist
+/public/assets/manifest.json

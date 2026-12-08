@@ -1,0 +1,105 @@
+<aside class="list">
+  <div class="search">
+    <input type="search" placeholder="Buscar asset…" aria-label="Buscar asset" [value]="query()" (input)="query.set($any($event.target).value)" data-testid="assets-busca" />
+    <label class="pick" title="Abrir arquivo do computador (GLB, imagem, som)">
+      Abrir…
+      <input type="file" accept=".glb,.gltf,.png,.jpg,.jpeg,.webp,.svg,.mp3,.ogg,.wav,.m4a" multiple (change)="onPick($event)" />
+    </label>
+  </div>
+  <div class="groups">
+    @for (g of groups(); track g.name) {
+      <section>
+        <h3>{{ g.name }} <span>{{ g.items.length }}</span></h3>
+        <ul>
+          @for (item of g.items; track item.id) {
+            <li>
+              <button type="button" [class.on]="selected()?.id === item.id" (click)="select(item)" [attr.data-testid]="'asset-' + item.id">
+                <span class="name">{{ item.name }}</span>
+                <span class="detail">{{ item.detail }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    } @empty {
+      <p class="empty">Nada com “{{ query() }}”.</p>
+    }
+  </div>
+  <p class="hint">Solte arquivos aqui (GLB, imagem, som) para olhar sem copiar. Para ficarem no jogo, ponha em <code>public/assets/</code>.</p>
+</aside>
+
+<section class="stage">
+  <div class="view" [hidden]="!shows3d()">
+    <canvas #canvas aria-label="Visor 3D do asset"></canvas>
+    @if (loading()) {
+      <div class="badge">Carregando…</div>
+    }
+    @if (error()) {
+      <div class="badge bad">{{ error() }}</div>
+    }
+    <div class="view-tools">
+      <button type="button" [class.on]="showReference()" (click)="toggle('reference')" title="Boneco de 1,70 m ao lado">Régua 1,70 m</button>
+      <button type="button" [class.on]="showGrid()" (click)="toggle('grid')" title="Quadriculado de 1 m">Grade</button>
+      <button type="button" [class.on]="wireframe()" (click)="toggle('wire')">Arame</button>
+      <button type="button" [class.on]="autoRotate()" (click)="toggle('rotate')">Girar</button>
+      <button type="button" (click)="reframe()">Enquadrar</button>
+      <button type="button" (click)="snapshot()">Foto</button>
+    </div>
+  </div>
+  @if (selected(); as item) {
+    @if (item.kind === 'image') {
+      <div class="flat"><img [src]="item.url" [alt]="item.name" /></div>
+    } @else if (item.kind === 'sound') {
+      <div class="flat"><audio [src]="item.url" controls></audio></div>
+    } @else if (item.kind === 'file') {
+      <div class="flat"><p>Sem visualização para este tipo de arquivo.</p></div>
+    }
+  }
+</section>
+
+<aside class="info">
+  @if (selected(); as item) {
+    <h2>{{ item.name }}</h2>
+    <p class="muted">{{ item.group }}</p>
+    @if (item.url && !item.local) {
+      <div class="path">
+        <code>{{ item.url }}</code>
+        <button type="button" (click)="copy(item.url)" title="Copiar caminho">Copiar</button>
+      </div>
+    }
+    @if (stats(); as s) {
+      <h3>Medidas</h3>
+      <dl>
+        <dt>Largura</dt><dd>{{ s.width.toFixed(2) }} m</dd>
+        <dt>Altura</dt><dd>{{ s.height.toFixed(2) }} m</dd>
+        <dt>Fundo</dt><dd>{{ s.depth.toFixed(2) }} m</dd>
+        <dt>Triângulos</dt><dd>{{ s.triangles.toLocaleString('pt-BR') }}</dd>
+        <dt>Malhas</dt><dd>{{ s.meshes }}</dd>
+        <dt>Materiais</dt><dd>{{ s.materials }}</dd>
+        @if (s.bones) {
+          <dt>Ossos</dt><dd>{{ s.bones }}</dd>
+        }
+      </dl>
+    }
+    @if (clips().length) {
+      <h3>Animações <span class="muted">{{ clips().length }}</span></h3>
+      <label class="speed">
+        Velocidade {{ speed().toFixed(2) }}×
+        <input type="range" min="0" max="2" step="0.05" [value]="speed()" (input)="setSpeed(+$any($event.target).value)" />
+      </label>
+      <ul class="clips" data-testid="assets-clipes">
+        @for (c of clips(); track c.name) {
+          <li>
+            <button type="button" [class.on]="clip() === c.name" (click)="playClip(c.name)">
+              <span>{{ c.name }}</span><span class="muted">{{ c.duration.toFixed(2) }} s</span>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  }
+</aside>
+
+@if (dragging()) {
+  <div class="drop">Solte para abrir</div>
+}

@@ -7,7 +7,7 @@ import type { Objective } from './mission';
 import type { HiddenItem } from './search';
 import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea } from './hex';
 import { Terrain, openWorld } from './world';
-import { inStructure } from './structure';
+import { inStructure, wallAxis } from './structure';
 
 /** Carga e móveis que servem de cobertura (o desenho de cada um fica em `scenery.ts`). */
 export type CoverKind =
@@ -92,9 +92,9 @@ export interface GameMap {
    * Carga empilhada que serve de cobertura (ver `COVER_HEIGHT`): a alta bloqueia passagem e
    * visão, como parede; a baixa só bloqueia passagem e esconde quem está colado nela.
    */
-  cover?: (HexCoord & { kind: CoverKind })[];
+  cover?: (HexCoord & { kind: CoverKind; rot?: number })[];
   /** Hexágonos com decoração solta (galões, botijão): não bloqueiam nada. */
-  props?: HexCoord[];
+  props?: (HexCoord & { rot?: number })[];
   /** Hexágonos ocupados pelo avião estacionado: bloqueiam passagem e visão. */
   plane?: HexCoord[];
   /**
@@ -524,7 +524,7 @@ export const PHASES: GameMap[] = MAPS.filter((m) => m.phase).sort((a, b) => a.ph
 export const phaseTitle = (map: GameMap): string => (map.phase ? `Fase ${map.phase}: ${map.name}` : map.name);
 
 // as regras do telhado e do interior ficam num módulo sem three.js (o motor também usa)
-export { DOOR_REVEAL, STRUCTURE_SIGHT, inStructure, stepsToStructure, structureView } from './structure';
+export { DOOR_REVEAL, STRUCTURE_SIGHT, inStructure, stepsToStructure, structureView, wallAxis } from './structure';
 
 /** Retângulo da primeira estrutura de um tipo no mapa. */
 export const structureRect = (map: GameMap, kind: StructureKind): HexRect | undefined =>
@@ -546,21 +546,39 @@ export function doorWall(map: GameMap, door: HexCoord): HexCoord[] {
   if (!rect) return run;
   const solid = new Set([...map.walls, ...(map.doors ?? [])].map(hexKey));
   const { col, row } = door;
-  const horizontal = row === rect.rows[0] || row === rect.rows[1];
-  const outer = horizontal || col === rect.cols[0] || col === rect.cols[1];
+  const horizontal = wallAxis(door, rect, solid) === 'row';
+  const outer = row === rect.rows[0] || row === rect.rows[1] || col === rect.cols[0] || col === rect.cols[1];
   for (const dir of [-1, 1]) {
     for (let i = 1; ; i++) {
       const h = horizontal ? { col: col + dir * i, row } : { col, row: row + dir * i };
       if (!inStructure(h, rect) || !solid.has(hexKey(h))) break;
-      if (!outer && (h.row === rect.rows[0] || h.row === rect.rows[1])) break;
+      const edge = horizontal ? h.col === rect.cols[0] || h.col === rect.cols[1] : h.row === rect.rows[0] || h.row === rect.rows[1];
+      if (!outer && edge) break;
       run.push(h);
     }
   }
   return run;
 }
 
+/**
+ * Mapas montados fora do código (os do Estúdio, ver `map-doc/`): entram aqui na abertura do app
+ * e quando o construtor salva, e `findMap` os acha como acha os de `MAPS`. Só valem no solo
+ * (o servidor do cooperativo não os conhece).
+ */
+const extraMaps = new Map<string, GameMap>();
+
+/** Põe (ou troca) um mapa montado fora do código. */
+export function registerMap(map: GameMap): void {
+  extraMaps.set(map.id, map);
+}
+
+/** Tira um mapa montado fora do código. */
+export function unregisterMap(id: string): void {
+  extraMaps.delete(id);
+}
+
 export const findMap = (id: string | null | undefined): GameMap | undefined =>
-  MAPS.find((m) => m.id === id && m.available);
+  MAPS.find((m) => m.id === id && m.available) ?? (id ? extraMaps.get(id) : undefined);
 
 /** Regras de movimento: no início de cada turno o personagem rola 2d4 e anda a soma. */
 export const MOVE_DICE = { count: 2, sides: 4 } as const;

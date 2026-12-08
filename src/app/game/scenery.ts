@@ -566,17 +566,35 @@ export function buildHouse(
       segs.push({ a: new THREE.Vector2(clampX(colX(a) - half), z), b: new THREE.Vector2(clampX(colX(b) + half), z), wall: `row ${row}` });
     }
   }
-  // laterais e divisórias: colunas com parede em todas (ou quase todas) as fileiras de dentro
+  // laterais e divisórias em coluna: as laterais inteiras; dentro, todo trecho de 2 ou mais
+  // hexágonos de parede seguidos na coluna (a divisória pode parar no meio da casa). A ponta que
+  // encosta numa divisória em fileira (um "T") para na linha dela, sem passar do outro lado.
   const rows = Array.from({ length: r1 - r0 + 1 }, (_, i) => r0 + i);
-  const inner = rows.slice(1, -1);
   const halfRow = (Math.sqrt(3) * size) / 2;
   const clampZ = (z: number) => Math.min(zFront, Math.max(zBack, z));
+  const solidAt = (col: number, row: number) => isWall(col, row) || doors.has(hexKey({ col, row }));
+  const crossesRow = (col: number, row: number) => row > r0 && row < r1 && (solidAt(col - 1, row) || solidAt(col + 1, row));
   for (const col of cols) {
     const side = col === c0 || col === c1;
-    if (!side && inner.filter((r) => isWall(col, r)).length < inner.length - 1) continue;
     const x = colX(col);
     for (const [a, b] of runs(rows.filter((r) => isWall(col, r)))) {
-      segs.push({ a: new THREE.Vector2(x, clampZ(colZ(col, a) - halfRow)), b: new THREE.Vector2(x, clampZ(colZ(col, b) + halfRow)), wall: `col ${col}` });
+      if (!side && b === a) continue;
+      const za = !side && crossesRow(col, a) ? rowZ(a) : colZ(col, a) - halfRow;
+      const zb = !side && crossesRow(col, b) ? rowZ(b) : colZ(col, b) + halfRow;
+      segs.push({ a: new THREE.Vector2(x, clampZ(za)), b: new THREE.Vector2(x, clampZ(zb)), wall: `col ${col}` });
+    }
+  }
+  // divisórias em fileira (dentro da casa): trechos de 2 ou mais hexágonos de parede seguidos na
+  // fileira, na mesma linha reta das paredes do fundo e da frente. A ponta que encosta numa
+  // parede em coluna para no centro dela; a solta (vão ou porta) vai até a borda do hexágono.
+  const crossesCol = (col: number, row: number) => col === c0 || col === c1 || solidAt(col, row - 1) || solidAt(col, row + 1);
+  for (const row of rows.slice(1, -1)) {
+    const z = rowZ(row);
+    for (const [a, b] of runs(cols.filter((c) => isWall(c, row)))) {
+      if (b === a) continue;
+      const xa = crossesCol(a, row) ? colX(a) : colX(a) - half;
+      const xb = crossesCol(b, row) ? colX(b) : colX(b) + half;
+      segs.push({ a: new THREE.Vector2(clampX(xa), z), b: new THREE.Vector2(clampX(xb), z), wall: `row ${row}` });
     }
   }
   const key = (v: THREE.Vector2) => `${v.x.toFixed(3)},${v.y.toFixed(3)}`;

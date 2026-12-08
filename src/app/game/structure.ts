@@ -51,3 +51,19 @@ export function structureView(
   }
   return { roof, interior };
 }
+
+/**
+ * Para onde corre a parede que passa pelo hexágono `h` da estrutura: `row` (no sentido X, como
+ * as paredes do fundo e da frente) ou `col` (no sentido Z, como as laterais). Nas paredes de
+ * fora, o lado decide; dentro (divisórias), os vizinhos sólidos (`solid`: paredes e portas): uma
+ * divisória que corre numa fileira tem parede a leste e a oeste, a de uma coluna, ao norte e ao
+ * sul. Sem vizinho nenhum, vale coluna (o caso das divisórias antigas, sempre em coluna).
+ */
+export function wallAxis(h: HexCoord, rect: HexRect, solid: ReadonlySet<string>): 'row' | 'col' {
+  if (h.row === rect.rows[0] || h.row === rect.rows[1]) return 'row';
+  if (h.col === rect.cols[0] || h.col === rect.cols[1]) return 'col';
+  const has = (col: number, row: number) => solid.has(`${col},${row}`);
+  const across = +has(h.col - 1, h.row) + +has(h.col + 1, h.row);
+  const along = +has(h.col, h.row - 1) + +has(h.col, h.row + 1);
+  return across > along ? 'row' : 'col';
+}

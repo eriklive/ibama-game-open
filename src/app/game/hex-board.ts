@@ -165,16 +165,16 @@ const TREE_FADE_TOP = 12.5;
 const TREE_FADE_REACH = 1.7;
 
 /** Índice estável (0..2) para sortear um dos três tons de um chão (vale para coordenadas negativas). */
-const tone = (h: HexCoord): number => (((h.col * 31 + h.row * 17) % 3) + 3) % 3;
+export const tone = (h: HexCoord): number => (((h.col * 31 + h.row * 17) % 3) + 3) % 3;
 
 const dimmed = new THREE.Color();
 /** Escurece um tom (chão de cenário, fora da missão). */
 const dim = (hex: number): number => dimmed.set(hex).multiplyScalar(0.82).getHex();
 
-const WALL_HEIGHT = 0.9;
+export const WALL_HEIGHT = 0.9;
 
 /** Tons do chão por tipo de terreno (três variações, sorteadas pela posição). */
-const GROUND: Record<Ground, [number, number, number]> = {
+export const GROUND: Record<Ground, [number, number, number]> = {
   grass: [0x4f9a4a, 0x478f44, 0x57a552],
   runway: [0x4a5258, 0x444c52, 0x50585e],
   apron: [0x8d9498, 0x858c90, 0x959ca0],
@@ -3389,7 +3389,8 @@ export class HexBoard {
     }
     const common = commonDoors(this.map.doors ?? []);
     if (common.length && this.structures.length) {
-      this.doorViews = new DoorViews(common, this.structures.map((st) => st.rect), HEX_SIZE);
+      const solid = new Set([...walls, ...(this.map.doors ?? [])].map(hexKey));
+      this.doorViews = new DoorViews(common, this.structures.map((st) => st.rect), HEX_SIZE, solid);
       this.scene.add(this.doorViews.group);
     }
     const inHangar = (h: HexCoord): boolean => this.structures.some((st) => inStructure(h, st.rect));
@@ -3500,6 +3501,8 @@ export class HexBoard {
         continue;
       }
       const model = buildCover(c.kind, c.col * 31 + c.row * 17, c.col);
+      // giro escolhido no Estúdio (graus), por cima do arranjo de cada tipo
+      if (c.rot) model.rotation.y += (c.rot * Math.PI) / 180;
       this.cargoModels.set(hexKey(c), model);
       const prop = model.userData['prop'] as PropInfo | undefined;
       if (prop) this.props.set(hexKey(c), prop);
@@ -3507,7 +3510,10 @@ export class HexBoard {
     }
     for (const h of this.map.props ?? []) {
       const tile = this.tiles.get(hexKey(h));
-      if (tile) this.field.attach(tile, this.housed(h, buildFuelProps(h.col * 13 + h.row * 7)));
+      if (!tile) continue;
+      const fuel = buildFuelProps(h.col * 13 + h.row * 7);
+      if (h.rot) fuel.rotation.y += (h.rot * Math.PI) / 180;
+      this.field.attach(tile, this.housed(h, fuel));
     }
     const low = new Set((this.map.cover ?? []).filter((c) => COVER_HEIGHT[c.kind] === 'low').map(hexKey));
     for (const key of low) {

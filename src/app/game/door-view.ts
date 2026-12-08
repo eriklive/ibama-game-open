@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Door, isOpen } from './door';
 import { HexCoord, hexKey, hexToWorld } from './hex';
-import { HexRect, inStructure } from './maps';
+import { HexRect, inStructure, wallAxis } from './maps';
 import { castsMovingShadow } from './static-shadow';
 import { METER } from './character-model';
 
@@ -58,7 +58,11 @@ export class DoorViews {
   readonly group = new THREE.Group();
   private readonly leaves = new Map<string, Leaf>();
 
-  constructor(doors: readonly HexCoord[], structures: readonly HexRect[], size: number) {
+  /**
+   * `solid` (paredes e portas, chaves de `hexKey`) decide o sentido das portas das divisórias
+   * (ver `wallAxis`); sem ele, porta de dentro fica numa divisória em coluna.
+   */
+  constructor(doors: readonly HexCoord[], structures: readonly HexRect[], size: number, solid: ReadonlySet<string> = new Set()) {
     const wood = new THREE.MeshStandardMaterial({ color: 0x9a6a3e, roughness: 0.85 });
     const rail = new THREE.MeshStandardMaterial({ color: 0x7a5232, roughness: 0.9 });
     const frame = new THREE.MeshStandardMaterial({ color: 0x5a3b1e, roughness: 0.9 });
@@ -79,7 +83,7 @@ export class DoorViews {
       if (!rect) continue;
       const key = hexKey(hex);
       // paredes de fundo e de frente correm no sentido X; laterais e divisórias, no sentido Z
-      const horizontal = hex.row === rect.rows[0] || hex.row === rect.rows[1];
+      const horizontal = wallAxis(hex, rect, solid) === 'row';
       const p = hexToWorld(hex, size);
       const center = horizontal
         ? new THREE.Vector3(

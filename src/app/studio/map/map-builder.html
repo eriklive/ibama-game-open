@@ -1,0 +1,330 @@
+<header class="top">
+  <div class="file">
+    <button type="button" (click)="menu.set(menu() === 'abrir' ? null : 'abrir')" [class.on]="menu() === 'abrir'" data-testid="construtor-abrir">Abrir</button>
+    <button type="button" (click)="menu.set(menu() === 'novo' ? null : 'novo')" [class.on]="menu() === 'novo'">Novo</button>
+    <button type="button" (click)="menu.set(menu() === 'mapa' ? null : 'mapa')" [class.on]="menu() === 'mapa'">Mapa</button>
+    <input
+      class="name"
+      [value]="doc().name"
+      (change)="rename($any($event.target).value)"
+      aria-label="Nome do mapa"
+      data-testid="construtor-nome"
+    />
+    <span class="save-state" [class.ok]="saved()">{{ saved() ? 'Salvo' : 'Salvando…' }}</span>
+  </div>
+  <div class="actions">
+    <button type="button" (click)="undo()" [disabled]="!canUndo()" title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button>
+    <button type="button" (click)="redo()" [disabled]="!canRedo()" title="Refazer (Ctrl+Shift+Z)" aria-label="Refazer">↷</button>
+    <span class="sep"></span>
+    <button type="button" [class.on]="wallView() === 'baixas'" (click)="setWallView(wallView() === 'altas' ? 'baixas' : 'altas')" title="Paredes baixas (H)">Paredes baixas</button>
+    <button type="button" [class.on]="roofs()" (click)="toggleRoofs()" title="Mostrar telhados">Telhados</button>
+    <button type="button" (click)="exportJson()" title="Baixar o mapa em JSON">Exportar</button>
+    <label class="as-button" title="Abrir um JSON exportado">
+      Importar
+      <input type="file" accept=".json,application/json" (change)="importJson($event)" />
+    </label>
+    <button type="button" class="play" (click)="play()" [disabled]="errors() > 0" data-testid="construtor-jogar" title="Salvar e jogar numa aba nova">▶ Jogar</button>
+  </div>
+</header>
+
+@if (menu(); as m) {
+  <div class="menu" role="dialog" [attr.aria-label]="m">
+    @if (m === 'abrir') {
+      <h3>Mapas deste navegador</h3>
+      <ul class="stored">
+        @for (s of stored(); track s.id) {
+          <li [class.current]="s.id === doc().id">
+            <button type="button" class="link" (click)="openStored(s.id)">{{ s.name }}</button>
+            <span class="muted">{{ s.cols }}×{{ s.rows }} · {{ s.savedAt | date: 'dd/MM HH:mm' }}</span>
+            <button type="button" class="ghost danger" (click)="deleteStored(s)" title="Apagar" aria-label="Apagar mapa">✕</button>
+          </li>
+        } @empty {
+          <li class="muted">Nenhum mapa salvo ainda.</li>
+        }
+      </ul>
+      <h3>Copiar um mapa do jogo</h3>
+      <div class="chips">
+        @for (g of gameMaps; track g.id) {
+          <button type="button" (click)="importGame(g.id)" [attr.data-testid]="'construtor-importar-' + g.id">{{ g.name }}</button>
+        }
+      </div>
+    }
+    @if (m === 'novo') {
+      <h3>Mapa novo</h3>
+      <form class="grid-form" (submit)="$event.preventDefault(); createNew(nn.value, +nc.value, +nr.value)">
+        <label>Nome <input #nn value="Mapa novo" /></label>
+        <label>Colunas <input #nc type="number" min="6" max="200" value="24" /></label>
+        <label>Fileiras <input #nr type="number" min="6" max="200" value="18" /></label>
+        <button type="submit" class="primary">Criar</button>
+      </form>
+    }
+    @if (m === 'mapa') {
+      <h3>Tamanho</h3>
+      <form class="grid-form" (submit)="$event.preventDefault(); resize(+rc.value, +rr.value)">
+        <label>Colunas <input #rc type="number" min="4" max="200" [value]="doc().cols" /></label>
+        <label>Fileiras <input #rr type="number" min="4" max="200" [value]="doc().rows" /></label>
+        <button type="submit">Aplicar</button>
+      </form>
+      <h3>Missão em círculo, com mata em volta</h3>
+      <label class="check"><input type="checkbox" [checked]="!!doc().mission" (change)="setMission($any($event.target).checked)" /> Área da missão</label>
+      @if (doc().mission; as mi) {
+        <div class="grid-form">
+          <label>Centro col <input type="number" [value]="mi.center.col" (change)="setMissionField('col', +$any($event.target).value)" /></label>
+          <label>Centro fil <input type="number" [value]="mi.center.row" (change)="setMissionField('row', +$any($event.target).value)" /></label>
+          <label>Raio <input type="number" min="2" [value]="mi.radius" (change)="setMissionField('radius', +$any($event.target).value)" /></label>
+          <label>Mata além <input type="number" min="0" [value]="mi.margin" (change)="setMissionField('margin', +$any($event.target).value)" /></label>
+        </div>
+      }
+      <h3>Arquivo</h3>
+      <p class="muted small">Id no jogo: <code>{{ doc().id }}</code> · abre em <code>#/jogo/{{ doc().id }}</code></p>
+      <div class="chips"><button type="button" (click)="duplicate()">Duplicar (Ctrl+D)</button><button type="button" (click)="snapshot()">Foto da vista</button></div>
+    }
+  </div>
+}
+
+<nav class="tools" aria-label="Ferramentas">
+  @for (t of tools; track t.id) {
+    <button
+      type="button"
+      [class.on]="tool() === t.id"
+      (click)="setTool(t.id)"
+      [title]="t.label + ' (' + t.key.toUpperCase() + ') — ' + t.hint"
+      [attr.data-testid]="'ferramenta-' + t.id"
+    >
+      <span class="icon" aria-hidden="true">{{ t.icon }}</span>
+      <span class="label">{{ t.label }}</span>
+      <kbd>{{ t.key.toUpperCase() }}</kbd>
+    </button>
+  }
+</nav>
+
+<aside class="options" aria-label="Opções da ferramenta">
+  <h3>{{ toolDef().label }}</h3>
+  <p class="hint">{{ toolDef().hint }}</p>
+  @switch (tool()) {
+    @case ('ground') {
+      <div class="swatches">
+        @for (g of grounds; track g) {
+          <button type="button" [class.on]="opts().ground === g" (click)="setOpt('ground', g)">
+            <span class="sw" [style.background]="groundSwatch[g]"></span>{{ groundLabel[g] }}
+          </button>
+        }
+      </div>
+      <label class="range">Pincel: raio {{ opts().brush }} <input type="range" min="0" max="4" [value]="opts().brush" (input)="setOpt('brush', +$any($event.target).value)" /></label>
+      <p class="muted small">[ e ] mudam o pincel.</p>
+    }
+    @case ('fill') {
+      <div class="swatches">
+        @for (g of grounds; track g) {
+          <button type="button" [class.on]="opts().ground === g" (click)="setOpt('ground', g)">
+            <span class="sw" [style.background]="groundSwatch[g]"></span>{{ groundLabel[g] }}
+          </button>
+        }
+      </div>
+    }
+    @case ('tree') {
+      <label class="range">Pincel: raio {{ opts().brush }} <input type="range" min="0" max="4" [value]="opts().brush" (input)="setOpt('brush', +$any($event.target).value)" /></label>
+      <p class="muted small">Segure Shift para cortar.</p>
+    }
+    @case ('room') {
+      <div class="seg">
+        <button type="button" [class.on]="opts().roomKind === 'house'" (click)="setOpt('roomKind', 'house')">Casa</button>
+        <button type="button" [class.on]="opts().roomKind === 'hangar'" (click)="setOpt('roomKind', 'hangar')">Hangar</button>
+      </div>
+      <p class="muted small">Casa: tábuas, janelas e divisórias. Hangar: chapa, sem divisórias.</p>
+    }
+    @case ('window') {
+      <div class="seg">
+        @for (w of windowWidths; track w) {
+          <button type="button" [class.on]="opts().windowWidth === w" (click)="setOpt('windowWidth', w)">{{ w.toFixed(1) }} m</button>
+        }
+      </div>
+    }
+    @case ('start') {
+      <div class="agents">
+        @for (c of characters; track c.id; let i = $index) {
+          <button type="button" [class.on]="opts().start === i" (click)="setOpt('start', i)" [style.--c]="'#' + c.color.toString(16).padStart(6, '0')">
+            <span class="dot"></span>{{ i + 1 }}. {{ c.name }}
+          </button>
+        }
+      </div>
+    }
+    @case ('enemy') {
+      <div class="list">
+        @for (e of enemyTemplates; track $index; let i = $index) {
+          <button type="button" [class.on]="opts().enemy === i" (click)="setOpt('enemy', i)">{{ e.name }}</button>
+        }
+      </div>
+    }
+    @default {}
+  }
+  @if (tool() === 'prop' || tool() === 'select') {
+    <div class="palette" data-testid="paleta-objetos">
+      @for (g of propGroups; track g.name) {
+        <h4>{{ g.name }}</h4>
+        <div class="props">
+          @for (p of g.items; track p.kind) {
+            <button
+              type="button"
+              [class.on]="tool() === 'prop' && opts().prop === p.kind"
+              (click)="setOpt('prop', p.kind, 'prop')"
+              [title]="p.name + ' · ' + p.height + (p.wall ? ' · encosta na parede do ' + p.wall : '')"
+            >
+              <span class="pname">{{ p.name }}</span>
+              <span [class]="'tag ' + p.height">{{ p.height }}</span>
+            </button>
+          }
+        </div>
+      }
+      @if (tool() === 'prop') {
+        <div class="rot">
+          Giro {{ opts().rot }}°
+          <button type="button" (click)="rotate(-30)" aria-label="Girar para a esquerda">⟲</button>
+          <button type="button" (click)="rotate(30)" aria-label="Girar para a direita">⟳</button>
+          <kbd>R</kbd>
+        </div>
+      }
+    </div>
+  }
+</aside>
+
+<section class="stage">
+  <canvas #canvas aria-label="Mapa em 3D"></canvas>
+  <div class="cam">
+    <button type="button" (click)="cam('left')" title="Girar câmera (Q)" aria-label="Girar câmera para a esquerda">⟲</button>
+    <button type="button" (click)="cam('right')" title="Girar câmera (Shift+Q)" aria-label="Girar câmera para a direita">⟳</button>
+    <button type="button" (click)="cam('in')" title="Aproximar (+)" aria-label="Aproximar">+</button>
+    <button type="button" (click)="cam('out')" title="Afastar (−)" aria-label="Afastar">−</button>
+    <button type="button" [class.on]="panMode()" (click)="togglePan()" title="Mão: arrastar move a câmera (Espaço)" aria-label="Modo mão">✋</button>
+    <button type="button" (click)="frame()" title="Ver o mapa inteiro" aria-label="Enquadrar mapa">⤢</button>
+  </div>
+  <div class="status">
+    <span>{{ hover() ? hover()!.col + ', ' + hover()!.row : '—' }}</span>
+    <span class="msg">{{ message() }}</span>
+    <span class="muted">Direito gira · meio/2 dedos arrasta · roda aproxima · WASD anda</span>
+  </div>
+</section>
+
+<aside class="inspector" aria-label="Inspetor">
+  @if (inspected(); as it) {
+    @switch (it.type) {
+      @case ('prop') {
+        <h3>{{ it.entry.name }}</h3>
+        <p class="muted">{{ it.prop.col }}, {{ it.prop.row }} · {{ it.entry.height }}{{ it.entry.wall ? ' · encosta no ' + it.entry.wall : '' }}</p>
+        <label>Tipo
+          <select [value]="it.prop.kind" (change)="setPropKind(it.prop, $any($event.target).value)">
+            @for (p of propGroups; track p.name) {
+              <optgroup [label]="p.name">
+                @for (x of p.items; track x.kind) {
+                  <option [value]="x.kind" [selected]="x.kind === it.prop.kind">{{ x.name }}</option>
+                }
+              </optgroup>
+            }
+          </select>
+        </label>
+        <div class="rot">Giro {{ it.prop.rot ?? 0 }}° <button type="button" (click)="rotate(-30)">⟲</button><button type="button" (click)="rotate(30)">⟳</button></div>
+      }
+      @case ('door') {
+        <h3>Porta</h3>
+        <p class="muted">{{ it.door.col }}, {{ it.door.row }}</p>
+        <div class="list">
+          @for (s of doorStates; track s) {
+            <button type="button" [class.on]="(it.door.state ?? 'encostada') === s" (click)="setDoorState(it.door, s, it.door.lock)">{{ doorLabel[s] }}</button>
+          }
+        </div>
+        @if (it.door.state === 'trancada') {
+          <label>Fechadura (d20)
+            <input type="number" min="1" max="20" [value]="it.door.lock ?? defaultLock" (change)="setDoorState(it.door, 'trancada', +$any($event.target).value)" />
+          </label>
+        }
+        <button type="button" class="ghost" (click)="openDoorGap(it.door)">Tirar a porta (deixar o vão)</button>
+      }
+      @case ('window') {
+        <h3>Janela</h3>
+        <p class="muted">entre {{ it.window.a.col }},{{ it.window.a.row }} e {{ it.window.b.col }},{{ it.window.b.row }}</p>
+        <div class="seg">
+          @for (w of windowWidths; track w) {
+            <button type="button" [class.on]="(it.window.width ?? 0.8) === w" (click)="setWindowWidth(it.window, w)">{{ w.toFixed(1) }} m</button>
+          }
+        </div>
+      }
+      @case ('wall') {
+        <h3>Parede</h3>
+        <p class="muted">{{ it.run.length }} hexágono{{ it.run.length === 1 ? '' : 's' }} em {{ it.axis === 'row' ? 'fileira' : 'coluna' }}</p>
+        <p class="small">Arraste com <b>Selecionar</b> para mudar de lugar. O lado inteiro de um cômodo redimensiona o cômodo.</p>
+      }
+      @case ('room') {
+        <h3>Cômodo</h3>
+        <p class="muted">{{ it.room.rect.cols[1] - it.room.rect.cols[0] + 1 }} × {{ it.room.rect.rows[1] - it.room.rect.rows[0] + 1 }} · {{ it.room.rect.cols[0] }},{{ it.room.rect.rows[0] }}</p>
+        <div class="seg">
+          <button type="button" [class.on]="it.room.kind === 'house'" (click)="setRoomKind(it.room.id, 'house')">Casa</button>
+          <button type="button" [class.on]="it.room.kind === 'hangar'" (click)="setRoomKind(it.room.id, 'hangar')">Hangar</button>
+        </div>
+        <p class="small">Arraste o chão do cômodo para levar tudo junto; arraste uma parede de fora para crescer ou encolher.</p>
+      }
+      @case ('start') {
+        <h3>Início de {{ characters[it.index]?.name ?? 'agente ' + (it.index + 1) }}</h3>
+        <p class="muted">{{ it.at.col }}, {{ it.at.row }}</p>
+        <p class="small">Arraste para mudar. Soltar em cima de outro início troca os dois.</p>
+      }
+      @case ('enemy') {
+        <h3>{{ it.enemy.name }}</h3>
+        <p class="muted">{{ it.enemy.patrol[0].col }}, {{ it.enemy.patrol[0].row }} · id {{ it.enemy.id }}</p>
+        <label>Nome <input [value]="it.enemy.name" (change)="updateEnemy(it.enemy.id, { name: $any($event.target).value })" /></label>
+        <label>Modelo
+          <select (change)="updateEnemy(it.enemy.id, { model: $any($event.target).value })">
+            @for (k of modelKeys; track k) {
+              <option [value]="k" [selected]="k === it.enemy.model">{{ k }}</option>
+            }
+          </select>
+        </label>
+        <label>Conversa (NPC)
+          <select (change)="updateEnemy(it.enemy.id, { npc: $any($event.target).value || undefined })">
+            @for (n of ['', 'garimpeiro', 'piloto', 'seguranca', 'caseiro']; track n) {
+              <option [value]="n" [selected]="(it.enemy.npc ?? '') === n">{{ n || 'nenhuma' }}</option>
+            }
+          </select>
+        </label>
+        <label>Vigia
+          <select (change)="updateEnemy(it.enemy.id, { vigia: $any($event.target).value || undefined })">
+            <option value="" [selected]="!it.enemy.vigia">em pé, atento</option>
+            <option value="celular" [selected]="it.enemy.vigia === 'celular'">no celular</option>
+            <option value="cigarro" [selected]="it.enemy.vigia === 'cigarro'">fumando</option>
+          </select>
+        </label>
+        <label>Agilidade (corrida) <input type="number" min="-3" max="3" [value]="it.enemy.agilidade ?? 0" (change)="updateEnemy(it.enemy.id, { agilidade: +$any($event.target).value || undefined })" /></label>
+        <div class="facing">
+          Olhando para
+          <div class="dirs">
+            @for (d of [0, 1, 2, 3, 4, 5]; track d) {
+              <button type="button" (click)="setFacing(it.enemy.id, it.enemy.patrol[0], d)" [attr.aria-label]="'Direção ' + (d + 1)"><span [style.--a]="d * 60 - 30 + 'deg'">➜</span></button>
+            }
+          </div>
+        </div>
+        @if (it.enemy.patrol.length > 1 || it.enemy.wander) {
+          <p class="small muted">Tem rota de patrulha (vinda do mapa original): anda junto quando arrastado.</p>
+        }
+      }
+    }
+    <button type="button" class="danger" (click)="deleteSelection()" title="Apagar (Delete)">Apagar</button>
+  } @else {
+    <h3>Nada selecionado</h3>
+    <p class="small muted">Use <b>Selecionar</b> (V) e toque em algo do mapa.</p>
+  }
+
+  <h3 class="issues-title">
+    Conferência
+    @if (errors()) {
+      <span class="count bad">{{ errors() }} erro{{ errors() === 1 ? '' : 's' }}</span>
+    } @else {
+      <span class="count good">pronto para jogar</span>
+    }
+  </h3>
+  <ul class="issues" data-testid="construtor-conferencia">
+    @for (i of issues(); track $index) {
+      <li [class]="i.level">
+        <button type="button" (click)="focus(i.at)" [disabled]="!i.at">{{ i.text }}</button>
+      </li>
+    }
+  </ul>
+</aside>

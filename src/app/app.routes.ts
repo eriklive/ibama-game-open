@@ -45,5 +45,7 @@ export const routes: Routes = [
   { path: 'escalacao/:mapId', redirectTo: 'lobby/:mapId' },
   { path: 'jogo/:mapId', component: GameScreen, canActivate: [mapAvailable], title: 'Jogo do Ibama · Partida' },
   { path: 'lab', component: RaceLab },
+  // ferramentas de criação (assets, construtor de mapa): carregadas só quando abertas
+  { path: 'estudio', loadChildren: () => import('./studio/estudio.routes').then((m) => m.STUDIO_ROUTES) },
   { path: '**', redirectTo: '' },
 ];

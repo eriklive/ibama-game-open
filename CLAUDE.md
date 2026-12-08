@@ -16,6 +16,8 @@ Textos, nomes e comentários em português.
 | `src/app/ui/<nome>/` | **Componentes de interface** da partida: um por pasta (`.ts` + `.html` + `.css`). |
 | `src/app/ui/hud/hud-base.css` | Base visual compartilhada da HUD (botões, `.paper`, `.stencil`, `.pad-glyph`, `.objective`, `.sr-only`, `fade-in`, `slap`). |
 | `src/app/screens/<tela>/` | Uma tela por rota. **Orquestra**: liga estado, tabuleiro 3D e componentes de UI. |
+| `src/app/game/map-doc/` | O mapa como dados (`MapDoc`, JSON) e as ferramentas do construtor: operações puras, conversão para `GameMap`, conferência, desfazer. Tudo com spec. |
+| `src/app/studio/` | **Estúdio** (`#/estudio`, carregado só quando aberto): construtor de mapa 3D e navegador de assets. Catálogo do que se põe no mapa em `studio/catalog.ts`. Ver `docs/estudio.md`. |
 
 ## Regra principal: feature nova não entra inteira no `GameScreen`
 
@@ -82,6 +84,8 @@ lado da regra: `doorMenuOptions` em `game/door.ts` monta as fichas da porta como
 
 - `npm run build` sem erros e `npm test` passando.
 - Mudou interface: abra o jogo (`npm start`, rotas com `#/jogo/<mapa>`) e confira no navegador.
+- Mexeu no Estúdio ou no desenho das casas/portas/objetos: `npm run e2e:estudio` (monta uma casa no
+  construtor com cliques de verdade e joga nela).
 - Mexeu no cooperativo (sala, rede, tela online): `npm run e2e:coop` (ponta a ponta em 2 e 3
   navegadores, lento, fora do `npm test`).
 - Mantenha os `data-testid` existentes ao mover marcação para um componente.

@@ -1,0 +1,47 @@
+/* Tema das ferramentas: escuro e compacto, com as cores do jogo nos destaques. */
+:host {
+  --st-bg: #10181c;
+  --st-panel: #182329;
+  --st-panel-2: #1f2d34;
+  --st-line: #2c3e46;
+  --st-text: #e6f0f2;
+  --st-muted: #93a8af;
+  --st-accent: var(--yellow, #ffd23f);
+  --st-sky: var(--sky, #a9e4ff);
+  --st-danger: #ff7a6b;
+  --st-ok: #8fe08a;
+  --st-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--st-bg);
+  color: var(--st-text);
+  font: 600 13px/1.35 var(--body);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 14px;
+  padding-top: var(--safe-top);
+  height: calc(44px + var(--safe-top));
+  background: var(--st-panel);
+  border-bottom: 1px solid var(--st-line);
+  flex: none;
+}
+.brand { font: 400 20px var(--display); color: var(--st-accent); letter-spacing: 0.02em; }
+nav { display: flex; gap: 4px; }
+nav a, .back {
+  color: var(--st-muted);
+  text-decoration: none;
+  padding: 6px 12px;
+  border-radius: 8px;
+}
+nav a:hover, .back:hover { color: var(--st-text); background: var(--st-panel-2); }
+nav a.on { color: var(--st-bg); background: var(--st-accent); }
+nav a:focus-visible, .back:focus-visible { outline: 2px solid var(--st-sky); outline-offset: 2px; }
+.back { margin-left: auto; }
+.body { flex: 1; min-height: 0; position: relative; }

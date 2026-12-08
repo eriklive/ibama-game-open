@@ -68,3 +68,17 @@ ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: col
   border-radius: 13px; background: var(--ink); color: var(--text);
   font-size: 14px; line-height: 1; vertical-align: middle;
 }
+
+.studio-link {
+  position: fixed;
+  top: calc(10px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+  padding: 6px 12px;
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  text-decoration: none;
+  background: rgba(11, 29, 36, 0.55);
+}
+.studio-link:hover { color: var(--yellow); }
+.studio-link:focus-visible { outline: 3px solid var(--sky); outline-offset: 2px; }

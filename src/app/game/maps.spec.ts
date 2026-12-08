@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { commonDoors } from './door';
 import { HexCoord, hexDistance, hexKey, hexNeighbors, reachableHexes } from './hex';
 import {
-  COVER_HEIGHT, DOOR_REVEAL, HexRect, MAPS, STRUCTURE_SIGHT, doorWall, doorsOf, structureRect, blockedHexes, lowCoverHexes, parseLayout, playArea, stepsToStructure, structureView,
+  COVER_HEIGHT, DOOR_REVEAL, HexRect, MAPS, STRUCTURE_SIGHT, doorWall, wallAxis, doorsOf, structureRect, blockedHexes, lowCoverHexes, parseLayout, playArea, stepsToStructure, structureView,
 } from './maps';
 
 describe('parseLayout', () => {
@@ -289,5 +289,24 @@ describe('doorWall: trecho reto de parede da porta (giro da câmera)', () => {
       const hex = { col: 28, row };
       expect([hex, ...hexNeighbors(hex)].some((h) => wall.has(hexKey(h)))).toBe(true);
     }
+  });
+});
+
+describe('divisórias livres (Estúdio)', () => {
+  const rect: HexRect = { cols: [0, 8], rows: [0, 6] };
+  const solid = (list: [number, number][]) => new Set(list.map(([c, r]) => `${c},${r}`));
+
+  it('wallAxis: contorno pelo lado; dentro, pelos vizinhos sólidos', () => {
+    expect(wallAxis({ col: 3, row: 0 }, rect, new Set())).toBe('row');
+    expect(wallAxis({ col: 0, row: 3 }, rect, new Set())).toBe('col');
+    expect(wallAxis({ col: 4, row: 3 }, rect, solid([[3, 3], [5, 3]]))).toBe('row');
+    expect(wallAxis({ col: 4, row: 3 }, rect, solid([[4, 2], [4, 4]]))).toBe('col');
+    expect(wallAxis({ col: 4, row: 3 }, rect, new Set())).toBe('col');
+  });
+
+  it('doorWall: porta numa divisória em fileira pega o trecho da fileira, sem as laterais', () => {
+    const walls = [[1, 3], [2, 3], [4, 3], [5, 3], [0, 3], [8, 3]].map(([col, row]) => ({ col, row }));
+    const map = { id: 'x', name: 'x', subtitle: '', cols: 9, rows: 7, available: true, starts: [], enemies: [], walls, doors: [{ col: 3, row: 3 }], structures: [{ kind: 'house' as const, rect }] };
+    expect(doorWall(map, { col: 3, row: 3 }).map(hexKey).sort()).toEqual(['1,3', '2,3', '3,3', '4,3', '5,3']);
   });
 });
