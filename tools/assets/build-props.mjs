@@ -1,10 +1,9 @@
 // Gera os objetos de cenário feitos por código em public/assets/props/ (GLB, em metros), para o
 // construtor do Estúdio pôr no mapa. Hoje:
 // - o tambor de óleo de 200 L (0,58 m × 0,88 m);
-// - a retroescavadeira do garimpo (fase 2), amarela e suja de barro, na posição de transporte:
-//   pá carregadeira baixa na frente, braço da retro dobrado atrás, sapatas recolhidas. Cerca de
-//   5,6 m × 2,3 m × 3,6 m. As peças são juntadas por material (poucas malhas, poucas chamadas de
-//   desenho). A frente (pá carregadeira) olha para +X.
+// - a "PC" do garimpo (fase 2, a `retroescavadeira` do jogo): escavadeira de esteiras amarela e
+//   suja de barro, do modelo enviado pelo time, parada com o braço dobrado e a concha no chão. As
+//   peças são juntadas por material (poucas malhas, poucas chamadas de desenho). Frente para +X.
 // Uso: `node tools/assets/build-props.mjs`. O GLTFExporter quer um FileReader (não há no Node).
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -12,7 +11,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const require = createRequire(import.meta.url);
 const THREE = await import('three');
 const { GLTFExporter } = await import(pathToFileURL(require.resolve('three/examples/jsm/exporters/GLTFExporter.js')).href);
-const { mergeGeometries } = await import(pathToFileURL(require.resolve('three/examples/jsm/utils/BufferGeometryUtils.js')).href);
+const { mergeGeometries, mergeVertices } = await import(pathToFileURL(require.resolve('three/examples/jsm/utils/BufferGeometryUtils.js')).href);
+const { RoundedBoxGeometry } = await import(pathToFileURL(require.resolve('three/examples/jsm/geometries/RoundedBoxGeometry.js')).href);
 globalThis.FileReader = class {
   readAsArrayBuffer(blob) { blob.arrayBuffer().then((b) => { this.result = b; this.onloadend?.(); this.onload?.(); }); }
   readAsDataURL(blob) { blob.arrayBuffer().then((b) => { this.result = 'data:application/octet-stream;base64,' + Buffer.from(b).toString('base64'); this.onloadend?.(); this.onload?.(); }); }
@@ -52,181 +52,230 @@ function tambor() {
   return g;
 }
 
-// ---------- retroescavadeira ----------
+// ---------- retroescavadeira (PC de esteiras) ----------
 
 /**
- * Junta as peças por material: cada `add` coloca uma geometria já posicionada no balde do
- * material; `group()` devolve uma malha por material.
+ * A "PC" do garimpo: escavadeira hidráulica de esteiras, amarela desbotada e suja de barro, com
+ * a lâmina na frente, a cabine gradeada do lado +Z e o braço (lança, braço, concha) estacionado
+ * dobrado na frente, com a concha no chão. A geometria segue o modelo "PC Retroescavadeira 3D"
+ * (Three.js) enviado pelo time, na pose parada. Frente (lâmina e braço) para +X.
+ *
+ * Monta a mesma árvore de grupos do modelo original (esteiras, torre, cabine, lança…) e no fim
+ * achata tudo numa malha por material. Os vidros (`vidro`) são malha própria: o tabuleiro os
+ * esconde quando alguém entra na cabine (o interior é do jogo, `buildRetroCabin` em
+ * prop-models.ts) e quando a cabine queima.
  */
-class Kit {
-  constructor() {
-    this.buckets = new Map();
-  }
-  add(mat, geo) {
-    if (!this.buckets.has(mat)) this.buckets.set(mat, []);
-    // caixas, cilindros e toros: todos indexados, com posição, normal e uv (juntam sem conversão)
-    this.buckets.get(mat).push(geo);
-    return this;
-  }
-  /** Caixa `w × h × d` (x, y, z) centrada em `(x, y, z)`, girada `rz` em torno de Z e `ry` em torno de Y. */
-  box(mat, w, h, d, x, y, z, rz = 0, ry = 0) {
-    const g = new THREE.BoxGeometry(w, h, d);
-    if (rz) g.rotateZ(rz);
-    if (ry) g.rotateY(ry);
-    return this.add(mat, g.translate(x, y, z));
-  }
-  /** Viga de seção `w × d` ligando dois pontos do plano XY (na profundidade `z`). */
-  beam(mat, [x1, y1], [x2, y2], w, d, z) {
-    const len = Math.hypot(x2 - x1, y2 - y1);
-    return this.box(mat, len, w, d, (x1 + x2) / 2, (y1 + y2) / 2, z, Math.atan2(y2 - y1, x2 - x1));
-  }
-  /** Cilindro de raio `r` entre dois pontos (vetores [x, y, z]). */
-  rod(mat, a, b, r, seg = 10) {
-    const pa = new THREE.Vector3(...a), pb = new THREE.Vector3(...b);
-    const dir = pb.clone().sub(pa);
-    const g = new THREE.CylinderGeometry(r, r, dir.length(), seg);
-    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
-    return this.add(mat, g.translate(...pa.add(pb).multiplyScalar(0.5).toArray()));
-  }
-  /** Cilindro deitado no eixo Z (rodas, pinos), centrado em `(x, y, z)`. */
-  axle(mat, r, w, x, y, z, seg = 20) {
-    return this.add(mat, new THREE.CylinderGeometry(r, r, w, seg).rotateX(Math.PI / 2).translate(x, y, z));
-  }
-  /** Pneu: um toro grosso deitado no eixo Z. */
-  tire(mat, r, tube, x, y, z) {
-    const g = new THREE.TorusGeometry(r - tube, tube, 8, 22);
-    return this.add(mat, g.scale(1, 1, 1.25).translate(x, y, z));
-  }
-  group(name) {
+function retroescavadeira() {
+  // aleatório com semente: o barro sai igual a cada geração
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+  const std = (name, color, roughness = 0.55, metalness = 0.08, extra = {}) =>
+    new THREE.MeshStandardMaterial({ name, color, roughness, metalness, ...extra });
+  const MAT = {
+    paint: std('pintura', 0xe6a817, 0.46, 0.12),
+    paintDark: std('pintura-escura', 0xc78d10, 0.46, 0.12),
+    paintLight: std('pintura-clara', 0xf2bc35, 0.46, 0.12),
+    dark: std('chassi', 0x2e2a26, 0.85, 0.05),
+    track: std('esteira', 0x35302b, 0.9, 0.05),
+    steel: std('aco', 0x9aa0a3, 0.3, 0.85),
+    chrome: std('cromo', 0xd7dde2, 0.15, 1.0),
+    rubber: std('borracha', 0x1e1c1a, 0.95, 0),
+    glass: std('vidro', 0x9fd4de, 0.08, 0, { transparent: true, opacity: 0.55 }),
+    seat: std('banco', 0x3a332a, 0.9, 0),
+    mud: std('barro', 0x6b4a2b, 0.95, 0),
+    mudLight: std('barro-claro', 0x8a6238, 0.95, 0),
+    dirtDark: std('terra', 0x7a5c38, 1, 0),
+    lamp: std('farol', 0xfff2b0, 0.3, 0, { emissive: 0xffc93c, emissiveIntensity: 1.6 }),
+    beacon: std('giroflex', 0xff8c1a, 0.4, 0, { emissive: 0xff6a00, emissiveIntensity: 1.2 }),
+  };
+  const mesh = (g, mat) => new THREE.Mesh(g, mat);
+  const RB = (w, h, d, r, mat) => mesh(new RoundedBoxGeometry(w, h, d, 2, Math.min(r || 0.06, Math.min(w, h, d) / 2.01)), mat);
+  const BOX = (w, h, d, mat) => mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const CYL = (rt, rb, h, mat, seg = 20) => mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+  const at = (o, x, y, z) => (o.position.set(x, y, z), o);
+  const mudBlob = (parent, x, y, z, s, sy = 0.55) => {
+    const b = mesh(new THREE.SphereGeometry(s, 10, 8), rand() > 0.5 ? MAT.mud : MAT.mudLight);
+    b.position.set(x, y, z);
+    b.scale.y = sy;
+    parent.add(b);
+  };
+
+  const machine = new THREE.Group();
+
+  // esteiras
+  function makeTrack(side) {
     const g = new THREE.Group();
-    g.name = name;
-    for (const [mat, geos] of this.buckets) {
-      const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat);
-      mesh.name = `${name}-${mat.name}`;
-      g.add(mesh);
+    g.add(at(RB(4.3, 0.78, 0.92, 0.16, MAT.track), 0, 0.55, 0));
+    g.add(at(RB(3.7, 0.5, 0.98, 0.1, MAT.dark), 0, 0.55, 0));
+    const wheel = (r, len, mat) => mesh(new THREE.CylinderGeometry(r, r, len, 18).rotateX(Math.PI / 2), mat);
+    for (let i = 0; i < 5; i++) {
+      const wx = -1.55 + i * 0.78;
+      g.add(at(wheel(0.3, 0.99, MAT.steel), wx, 0.42, 0));
+      g.add(at(wheel(0.13, 1.02, MAT.dark), wx, 0.42, 0));
     }
+    g.add(at(wheel(0.4, 0.99, MAT.dark), 1.95, 0.55, 0));
+    g.add(at(wheel(0.4, 0.99, MAT.dark), -1.95, 0.55, 0));
+    for (let i = 0; i < 12; i++) {
+      const px = -1.87 + i * 0.34;
+      g.add(at(BOX(0.34, 0.09, 1.06, MAT.dark), px, 0.97, 0));
+      g.add(at(BOX(0.34, 0.09, 1.06, MAT.dark), px, 0.13, 0));
+    }
+    for (let i = 0; i < 6; i++) mudBlob(g, -1.8 + i * 0.72, 0.16, (rand() - 0.5) * 0.7, 0.2 + rand() * 0.14, 0.5);
+    mudBlob(g, 1.6, 0.55, side * 0.5, 0.26, 0.6);
+    mudBlob(g, -1.2, 0.8, side * 0.48, 0.2, 0.5);
+    g.position.z = side * 1.18;
     return g;
   }
+  machine.add(makeTrack(1), makeTrack(-1));
+  machine.add(at(RB(3.1, 0.5, 1.7, 0.08, MAT.dark), 0, 1.02, 0));
+  machine.add(at(CYL(0.85, 0.95, 0.34, MAT.steel, 24), 0, 1.32, 0));
+
+  // lâmina da frente
+  const bladeGroup = at(new THREE.Group(), 2.45, 0, 0);
+  machine.add(bladeGroup);
+  for (const z of [0.85, -0.85]) {
+    const arm = at(BOX(0.7, 0.16, 0.16, MAT.paintDark), -0.3, 0.85, z);
+    arm.rotation.z = 0.5;
+    bladeGroup.add(arm);
+  }
+  const blade = at(RB(0.18, 1.05, 2.9, 0.06, MAT.paint), 0.18, 0.62, 0);
+  blade.rotation.z = -0.18;
+  bladeGroup.add(blade, at(BOX(0.1, 0.16, 2.9, MAT.steel), 0.26, 0.13, 0));
+  mudBlob(bladeGroup, 0.3, 0.25, 0.9, 0.22, 0.5);
+  mudBlob(bladeGroup, 0.3, 0.2, -0.7, 0.18, 0.5);
+
+  // torre: plataforma, contrapeso (atrás), capô do motor (atrás, lado −Z), tanque
+  const turret = at(new THREE.Group(), 0, 1.48, 0);
+  machine.add(turret);
+  turret.add(at(RB(3.9, 0.32, 2.9, 0.1, MAT.paintDark), 0, 0.16, 0));
+  turret.add(at(RB(3.5, 0.1, 2.5, 0.05, MAT.dark), 0, 0.36, 0));
+  turret.add(at(RB(0.85, 1.5, 2.5, 0.22, MAT.paint), -1.85, 1.05, 0));
+  turret.add(at(BOX(0.06, 0.3, 2.2, MAT.dark), -2.29, 0.75, 0));
+  turret.add(at(RB(1.9, 1.05, 1.25, 0.1, MAT.paint), -0.95, 0.95, -0.72));
+  for (let i = 0; i < 4; i++) turret.add(at(BOX(1.3, 0.07, 0.06, MAT.dark), -0.95, 0.68 + i * 0.2, -1.36));
+  turret.add(at(CYL(0.07, 0.07, 0.65, MAT.dark, 10), -1.55, 1.75, -1.05));
+  turret.add(at(CYL(0.09, 0.07, 0.14, MAT.dark, 10), -1.55, 2.1, -1.05));
+  turret.add(at(RB(1.1, 0.8, 0.9, 0.08, MAT.paintDark), 0.15, 0.82, -0.85));
+
+  // cabine (frente, lado +Z): base, colunas, teto, vidros, fundo cego (−Z) e grade na frente.
+  // O banco e os comandos ficam no interior do jogo (`buildRetroCabin`).
+  const cabin = at(new THREE.Group(), 0.85, 0.4, 0.78);
+  turret.add(cabin);
+  cabin.add(at(RB(1.55, 0.18, 1.45, 0.05, MAT.dark), 0, 0.05, 0));
+  for (const [x, z] of [[0.72, 0.66], [0.72, -0.66], [-0.72, 0.66], [-0.72, -0.66]]) cabin.add(at(BOX(0.09, 1.85, 0.09, MAT.paintDark), x, 1.85 / 2 + 0.12, z));
+  cabin.add(at(RB(1.62, 0.14, 1.5, 0.06, MAT.paint), 0, 2.05, 0));
+  cabin.add(at(BOX(0.04, 1.55, 1.2, MAT.glass), 0.7, 1.08, 0));
+  cabin.add(at(BOX(1.3, 1.55, 0.04, MAT.glass), 0, 1.08, 0.67));
+  cabin.add(at(BOX(0.04, 1.55, 1.2, MAT.glass), -0.7, 1.08, 0));
+  cabin.add(at(BOX(1.3, 1.8, 0.05, MAT.paint), 0, 1.02, -0.68));
+  for (let i = 0; i < 4; i++) cabin.add(at(BOX(0.05, 1.6, 0.05, MAT.dark), 0.76, 1.08, -0.48 + i * 0.32));
+  cabin.add(at(BOX(0.05, 0.06, 1.25, MAT.dark), 0.76, 1.5, 0));
+  cabin.add(at(BOX(0.05, 0.06, 1.25, MAT.dark), 0.76, 0.68, 0));
+  cabin.add(at(mesh(new THREE.SphereGeometry(0.07, 10, 8), MAT.lamp), 0.6, 2.16, 0.45));
+  cabin.add(at(mesh(new THREE.SphereGeometry(0.07, 10, 8), MAT.lamp), 0.6, 2.16, -0.45));
+  cabin.add(at(BOX(0.5, 0.07, 0.4, MAT.steel), 0.4, -0.12, 0.95));
+  const rail = at(CYL(0.03, 0.03, 1.1, MAT.steel, 8), 0.78, 1.55, 0);
+  rail.rotation.x = Math.PI / 2;
+  cabin.add(rail);
+  cabin.add(at(CYL(0.07, 0.09, 0.14, MAT.beacon, 12), -0.6, 2.2, 0.5));
+  mudBlob(cabin, 0.3, 0.02, 0.6, 0.2, 0.45);
+  mudBlob(turret, -1.2, 0.36, 1.2, 0.24, 0.5);
+  mudBlob(turret, 0.8, 0.36, -1.25, 0.2, 0.5);
+
+  // braço: lança -> braço -> concha
+  const boomPivot = at(new THREE.Group(), 1.55, 1.15, 0);
+  turret.add(boomPivot);
+  boomPivot.add(at(RB(0.7, 0.9, 0.62, 0.1, MAT.paintDark), -0.1, -0.25, 0));
+  const boomGroup = new THREE.Group();
+  boomPivot.add(boomGroup);
+  const boom1 = at(RB(3.1, 0.62, 0.5, 0.1, MAT.paint), 1.45, 0.28, 0);
+  boom1.rotation.z = 0.1;
+  const boom2 = at(RB(1.5, 0.5, 0.44, 0.09, MAT.paintLight), 2.6, 0.62, 0);
+  boom2.rotation.z = 0.28;
+  const boomPin = CYL(0.13, 0.13, 0.66, MAT.steel, 14);
+  boomPin.rotation.x = Math.PI / 2;
+  boomGroup.add(boom1, boom2, boomPin);
+  const stickGroup = at(new THREE.Group(), 3.15, 0.95, 0);
+  boomGroup.add(stickGroup);
+  const stick = at(RB(2.5, 0.42, 0.36, 0.09, MAT.paint), 1.15, -0.18, 0);
+  stick.rotation.z = -0.12;
+  const stickPin = CYL(0.11, 0.11, 0.56, MAT.steel, 14);
+  stickPin.rotation.x = Math.PI / 2;
+  stickGroup.add(stick, stickPin);
+  const bucketGroup = at(new THREE.Group(), 2.3, -0.42, 0);
+  stickGroup.add(bucketGroup);
+  const bucketPin = CYL(0.09, 0.09, 0.5, MAT.steel, 12);
+  bucketPin.rotation.x = Math.PI / 2;
+  bucketGroup.add(bucketPin);
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.55, 0.55);
+  for (const [x, y] of [[0.35, 0.62], [0.72, 0.05], [0.55, -0.42], [-0.15, -0.5], [-0.55, -0.1], [-0.55, 0.55]]) shape.lineTo(x, y);
+  const shell = mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.78, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1 }), MAT.dark);
+  shell.position.z = -0.39;
+  bucketGroup.add(shell, at(RB(0.28, 0.5, 0.8, 0.06, MAT.paintDark), -0.5, 0.55, 0));
+  for (let i = 0; i < 4; i++) {
+    const tooth = at(BOX(0.34, 0.1, 0.13, MAT.steel), 0.68, -0.5, -0.3 + i * 0.2);
+    tooth.rotation.z = -0.35;
+    bucketGroup.add(tooth);
+  }
+  const load = at(mesh(new THREE.SphereGeometry(0.42, 10, 8), MAT.dirtDark), 0.05, 0.28, 0);
+  load.scale.set(1.1, 0.55, 0.85);
+  bucketGroup.add(load);
+  mudBlob(bucketGroup, 0.2, -0.3, 0.3, 0.17, 0.5);
+
+  // cilindros hidráulicos e mangueiras
+  function hydraulic(parent, x, y, z, len, angZ) {
+    const g = at(new THREE.Group(), x, y, z);
+    g.rotation.z = angZ;
+    const barrel = at(CYL(0.11, 0.12, len * 0.58, MAT.paintDark, 14), len * 0.29, 0, 0);
+    barrel.rotation.z = Math.PI / 2;
+    const rod = at(CYL(0.06, 0.06, len * 0.55, MAT.chrome, 12), len * 0.72, 0, 0);
+    rod.rotation.z = Math.PI / 2;
+    g.add(barrel, rod);
+    parent.add(g);
+  }
+  hydraulic(turret, 1.0, 0.62, 0.33, 1.7, 0.62);
+  hydraulic(turret, 1.0, 0.62, -0.33, 1.7, 0.62);
+  hydraulic(boomGroup, 0.7, 0.78, 0, 1.9, -0.12);
+  hydraulic(stickGroup, 0.35, 0.3, 0, 1.4, -0.2);
+  const tube = (pts, r, seg) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, 8), MAT.rubber);
+  boomGroup.add(tube([[0.2, 0.35, 0.28], [1.4, 0.75, 0.3], [2.6, 1.05, 0.26], [3.2, 1.0, 0.2]], 0.045, 20));
+  boomGroup.add(tube([[0.2, 0.35, -0.28], [1.4, 0.7, -0.3], [2.6, 1.0, -0.26]], 0.04, 16));
+
+  // pose parada: torre reta, lança erguida, braço dobrado para baixo, concha apoiada no chão
+  const D2R = Math.PI / 180;
+  boomGroup.rotation.z = POSE.boom * D2R;
+  stickGroup.rotation.z = POSE.stick * D2R;
+  bucketGroup.rotation.z = POSE.bucket * D2R;
+  return flatten(machine, 'retroescavadeira');
 }
 
-function retroescavadeira() {
-  const mat = (name, color, roughness, metalness = 0.1) => new THREE.MeshStandardMaterial({ name, color, roughness, metalness });
-  const yellow = mat('pintura', 0xe0a526, 0.6, 0.25);
-  const black = mat('borracha', 0x1d1e1f, 0.95);
-  const dark = mat('chassi', 0x2d3033, 0.7, 0.4);
-  const steel = mat('aco', 0x9aa1a6, 0.35, 0.8);
-  const glass = mat('vidro', 0x31424b, 0.12, 0.6);
-  const mud = mat('barro', 0x7a5a36, 1);
-  const beacon = new THREE.MeshStandardMaterial({ name: 'giroflex', color: 0xff8a1c, emissive: 0x6a2c00, roughness: 0.4 });
-  const k = new Kit();
+/** Pose da máquina parada (graus, como nos controles do modelo original: a pose "descanso", com a torre reta). */
+const POSE = { boom: -8, stick: -88, bucket: -95 };
 
-  // rodas: traseiras grandes, dianteiras menores (bitola de 1,9 m, entre-eixos de 2,2 m)
-  const REAR = -0.75, FRONT = 1.45, TRACK = 0.95;
-  for (const s of [-1, 1]) {
-    k.tire(black, 0.78, 0.24, REAR, 0.78, s * TRACK);
-    k.axle(yellow, 0.42, 0.44, REAR, 0.78, s * TRACK);
-    k.axle(dark, 0.12, 0.5, REAR, 0.78, s * TRACK, 10);
-    k.tire(black, 0.55, 0.17, FRONT, 0.55, s * (TRACK - 0.02));
-    k.axle(yellow, 0.3, 0.32, FRONT, 0.55, s * (TRACK - 0.02));
-    k.axle(dark, 0.09, 0.36, FRONT, 0.55, s * (TRACK - 0.02), 10);
-    // barro respingado na lateral dos para-lamas
-    k.box(mud, 0.9, 0.08, 0.52, REAR - 0.1, 1.58, s * TRACK);
-    // para-lamas
-    k.box(yellow, 1.25, 0.06, 0.5, REAR, 1.62, s * TRACK);
-    k.box(yellow, 0.06, 0.5, 0.5, REAR + 0.62, 1.38, s * TRACK, -0.25);
-    k.box(yellow, 0.75, 0.05, 0.36, FRONT, 1.16, s * (TRACK - 0.02));
+/** Junta as malhas da árvore numa malha por material (geometria já na posição final). */
+function flatten(root, name) {
+  root.updateMatrixWorld(true);
+  const buckets = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    let g = o.geometry.clone().applyMatrix4(o.matrixWorld);
+    if (g.index) g = g.toNonIndexed();
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!buckets.has(o.material)) buckets.set(o.material, []);
+    buckets.get(o.material).push(g);
+  });
+  const out = new THREE.Group();
+  out.name = name;
+  for (const [mat, geos] of buckets) {
+    // de volta a indexada (os vértices repetidos das peças viram um só): arquivo bem menor
+    const m = new THREE.Mesh(mergeVertices(mergeGeometries(geos, false), 1e-4), mat);
+    m.name = `${name}-${mat.name}`;
+    out.add(m);
   }
-  // eixos e chassi
-  k.axle(dark, 0.1, 1.5, REAR, 0.78, 0, 8);
-  k.axle(dark, 0.1, 1.5, FRONT, 0.55, 0, 8);
-  k.box(dark, 3.4, 0.45, 0.8, 0.35, 0.95, 0);
-
-  // capô do motor (na frente), com grade, escapamento e filtro de ar
-  k.box(yellow, 1.75, 0.8, 0.95, 1.2, 1.55, 0);
-  k.box(yellow, 1.6, 0.12, 0.85, 1.25, 2.0, 0);
-  k.box(dark, 0.04, 0.55, 0.75, 2.08, 1.5, 0);
-  for (const y of [1.32, 1.42, 1.52, 1.62, 1.72]) k.box(black, 0.05, 0.03, 0.7, 2.1, y, 0);
-  k.rod(black, [0.75, 1.95, 0.32], [0.75, 2.75, 0.32], 0.05);
-  k.rod(dark, [0.75, 2.72, 0.32], [0.83, 2.8, 0.32], 0.055);
-  k.rod(dark, [0.85, 1.95, -0.32], [0.85, 2.35, -0.32], 0.09);
-  // faróis no capô
-  for (const s of [-1, 1]) k.box(steel, 0.05, 0.12, 0.18, 2.1, 1.85, s * 0.33);
-
-  // cabine: piso, laterais baixas, colunas, teto, vidros, giroflex. O interior (banco, comandos,
-  // painel) é do jogo (`buildRetroCabin`, prop-models.ts), montado só com alguém lá dentro: por
-  // isso os vidros (`vidro`) e cada lateral baixa (`lateral-n`, do lado −Z; `lateral-s`, +Z) são
-  // malhas próprias, que o tabuleiro esconde do lado de onde a câmera olha.
-  const CX0 = -1.15, CX1 = 0.35, CW = 0.82, FLOOR = 1.2, ROOF = 2.85, SILL = FLOOR + 0.5;
-  const sideN = mat('lateral-n', 0xe0a526, 0.6, 0.25);
-  const sideS = mat('lateral-s', 0xe0a526, 0.6, 0.25);
-  k.box(dark, CX1 - CX0 + 0.1, 0.12, CW * 2 + 0.1, (CX0 + CX1) / 2, FLOOR, 0);
-  k.box(yellow, 0.06, SILL - FLOOR, CW * 2, CX1, (FLOOR + SILL) / 2, 0);
-  k.box(yellow, 0.06, SILL - FLOOR, CW * 2, CX0, (FLOOR + SILL) / 2, 0);
-  k.box(sideN, CX1 - CX0, SILL - FLOOR, 0.06, (CX0 + CX1) / 2, (FLOOR + SILL) / 2, -CW);
-  k.box(sideS, CX1 - CX0, SILL - FLOOR, 0.06, (CX0 + CX1) / 2, (FLOOR + SILL) / 2, CW);
-  for (const x of [CX0, CX1]) for (const s of [-1, 1]) k.box(black, 0.08, ROOF - FLOOR, 0.08, x, (FLOOR + ROOF) / 2, s * CW);
-  k.box(yellow, CX1 - CX0 + 0.3, 0.1, CW * 2 + 0.26, (CX0 + CX1) / 2 + 0.05, ROOF + 0.05, 0);
-  k.box(dark, CX1 - CX0 + 0.1, 0.06, CW * 2 + 0.06, (CX0 + CX1) / 2, ROOF - 0.03, 0);
-  const GH = ROOF - SILL - 0.05, GY = SILL + GH / 2;
-  k.box(glass, 0.03, GH, CW * 2 - 0.08, CX1 + 0.01, GY, 0);
-  k.box(glass, 0.03, GH, CW * 2 - 0.08, CX0 - 0.01, GY, 0);
-  for (const s of [-1, 1]) k.box(glass, CX1 - CX0 - 0.08, GH, 0.03, (CX0 + CX1) / 2, GY, s * (CW + 0.01));
-  // degraus das portas, dos dois lados
-  for (const s of [-1, 1]) k.box(dark, 0.4, 0.04, 0.22, -0.5, 0.75, s * (CW + 0.18));
-  k.add(beacon, new THREE.CylinderGeometry(0.08, 0.09, 0.14, 12).translate(-0.6, ROOF + 0.17, 0.55));
-
-  // pá carregadeira (frente): braços articulados atrás do capô, pá baixa à frente
-  // cada braço (com o cilindro) é uma malha própria (`braco-n`, `braco-s`): passa na frente da
-  // porta da cabine, e o tabuleiro esconde o do lado de onde a câmera olha lá dentro
-  const PIV = [-0.05, 2.15], TIP = [2.45, 0.55];
-  for (const s of [-1, 1]) {
-    const z = s * 1.0;
-    const arm = mat(s < 0 ? 'braco-n' : 'braco-s', 0xe0a526, 0.6, 0.25);
-    k.beam(arm, PIV, [1.6, 1.25], 0.22, 0.14, z);
-    k.beam(arm, [1.6, 1.25], TIP, 0.2, 0.14, z);
-    k.axle(arm, 0.08, 0.2, PIV[0], PIV[1], z, 10);
-    // cilindro de levante: do chassi ao braço
-    k.rod(arm, [0.45, 1.05, s * 0.88], [1.05, 1.6, s * 0.88], 0.07);
-    k.rod(arm, [1.05, 1.6, s * 0.88], [1.4, 1.42, s * 0.88], 0.04);
-  }
-  k.box(yellow, 0.18, 0.18, 2.0, 1.6, 1.25, 0);
-  // a caçamba: fundo, costas, laterais, lâmina e barro dentro
-  const BW = 2.3, BX = 2.6;
-  k.box(yellow, 0.75, 0.06, BW, BX + 0.1, 0.12, 0, -0.05);
-  k.box(yellow, 0.07, 0.85, BW, BX - 0.25, 0.5, 0, 0.18);
-  k.box(yellow, 0.4, 0.07, BW, BX - 0.1, 0.92, 0, -0.6);
-  for (const s of [-1, 1]) k.box(yellow, 0.75, 0.75, 0.05, BX + 0.03, 0.45, s * (BW / 2 - 0.02), 0.15);
-  k.box(steel, 0.12, 0.04, BW + 0.02, BX + 0.5, 0.08, 0, -0.05);
-  k.box(mud, 0.55, 0.12, BW - 0.12, BX + 0.05, 0.2, 0, -0.05);
-
-  // retro (atrás): torre giratória, lança erguida, braço dobrado para baixo, concha recolhida
-  const KX = -1.75;
-  k.box(dark, 0.5, 0.65, 1.6, -1.45, 1.05, 0);
-  k.box(yellow, 0.45, 0.9, 0.6, KX, 1.35, 0);
-  k.axle(steel, 0.1, 0.7, KX, 1.65, 0, 10);
-  const BOOM0 = [KX - 0.05, 1.65], ELBOW = [-2.55, 3.55], BUCKET = [-2.2, 1.0];
-  k.beam(yellow, BOOM0, [-2.2, 3.0], 0.34, 0.32, 0);
-  k.beam(yellow, [-2.2, 3.0], ELBOW, 0.3, 0.3, 0);
-  k.axle(steel, 0.09, 0.42, ELBOW[0], ELBOW[1], 0, 10);
-  k.beam(yellow, ELBOW, BUCKET, 0.24, 0.24, 0);
-  // cilindros da lança e do braço
-  k.rod(dark, [KX + 0.05, 1.25, 0.2], [-1.95, 2.6, 0.2], 0.07);
-  k.rod(steel, [-1.95, 2.6, 0.2], [-2.05, 2.95, 0.2], 0.04);
-  k.rod(dark, [-2.2, 3.15, -0.2], [-2.55, 3.85, -0.2], 0.065);
-  k.rod(steel, [-2.55, 3.85, -0.2], [-2.62, 3.75, -0.2], 0.04);
-  k.rod(dark, [-2.48, 3.3, 0.18], [-2.28, 1.85, 0.18], 0.055);
-  // concha de dentes virada para dentro, rente à torre
-  k.box(yellow, 0.5, 0.5, 0.62, BUCKET[0] + 0.12, BUCKET[1] - 0.05, 0, 0.5);
-  k.box(mud, 0.36, 0.2, 0.5, BUCKET[0] + 0.25, BUCKET[1] + 0.12, 0, 0.5);
-  for (const z of [-0.22, -0.07, 0.07, 0.22]) k.box(steel, 0.14, 0.05, 0.06, BUCKET[0] + 0.42, BUCKET[1] - 0.3, z, 0.9);
-  // sapatas estabilizadoras recolhidas, uma de cada lado
-  for (const s of [-1, 1]) {
-    k.beam(yellow, [-1.45, 1.55], [-1.7, 0.6], 0.22, 0.22, s * 1.05);
-    k.rod(dark, [-1.4, 1.75, s * 0.88], [-1.55, 1.15, s * 0.88], 0.06);
-    k.box(dark, 0.45, 0.06, 0.4, -1.75, 0.5, s * 1.08);
-  }
-
-  return k.group('retroescavadeira');
+  const box = new THREE.Box3().setFromObject(out);
+  console.log(name, 'caixa', box.min.toArray().map((v) => v.toFixed(2)), box.max.toArray().map((v) => v.toFixed(2)));
+  return out;
 }
 
 await save(tambor(), 'tambor');

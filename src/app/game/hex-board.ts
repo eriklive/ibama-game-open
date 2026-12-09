@@ -1353,8 +1353,8 @@ export class HexBoard {
 
   /**
    * Sobe na cabine da máquina `machineId` (a retroescavadeira): o interior (`buildRetroCabin`) é
-   * montado no lugar da cabine do modelo, aberto do lado em que o agente está; no modelo somem só
-   * os vidros e a lateral baixa desse lado (o resto da máquina continua em volta da vista). A peça
+   * montado no lugar da cabine do modelo, aberto do lado da porta; no modelo somem só os vidros
+   * (o resto da máquina continua em volta da vista). A peça
    * tocável é o painel (`burnId`, o ponto de queima da cabine). Devolve `false` sem o modelo.
    */
   enterMachineCabin(machineId: string, agentId: string, burnId: string, insets: CloseUpInsets = { bottom: 0, right: 0 }): boolean {
@@ -1365,17 +1365,14 @@ export class HexBoard {
     if (!holder || !model || !object || !u) return false;
     this.leaveCabin();
     holder.updateWorldMatrix(true, true);
-    // o lado da porta: onde o agente está, no espaço do modelo (giro dentro de `model`)
-    const local = model.worldToLocal(this.worldOf(u.hex).clone());
-    const side: 1 | -1 = local.z >= 0 ? 1 : -1;
-    const inner = buildRetroCabin(burnId, side);
+    const inner = buildRetroCabin(burnId);
     inner.position.copy(object.position);
     const group = new THREE.Group().add(inner);
     model.matrixWorld.decompose(group.position, group.quaternion, group.scale);
     const hidden: THREE.Object3D[] = [];
+    // os vidros: o interior traz os da frente e de trás, e o da porta fica aberto para a câmera
     object.traverse((o) => {
-      // os vidros todos; a lateral baixa e o braço da pá só do lado da porta
-      if (o.name.endsWith('-vidro') || new RegExp(`-(lateral|braco)-${side > 0 ? 's' : 'n'}$`).test(o.name)) hidden.push(o);
+      if (o.name.endsWith('-vidro')) hidden.push(o);
     });
     return this.openCabin(group, inner, hidden, agentId, insets);
   }

@@ -21,9 +21,9 @@ describe('máquinas do garimpo (retroescavadeira)', () => {
   it('ocupa uma faixa de hexágonos no comprimento dela, ligada e com o do meio', () => {
     for (const rot of [0, 30, 60, 90, 120, 150, 180]) {
       const hexes = machineHexes(retro(rot));
-      // 5,8 m × 2,6 m: entre 5 e 9 hexágonos de 1,5 m
-      expect(hexes.length, `giro ${rot}`).toBeGreaterThanOrEqual(5);
-      expect(hexes.length, `giro ${rot}`).toBeLessThanOrEqual(9);
+      // a PC tem 7,5 m × 3,9 m (com o braço dobrado na frente): umas três fileiras de hexágonos
+      expect(hexes.length, `giro ${rot}`).toBeGreaterThanOrEqual(12);
+      expect(hexes.length, `giro ${rot}`).toBeLessThanOrEqual(22);
       expect(hexes.some((h) => h.col === 10 && h.row === 10)).toBe(true);
       // cada hexágono encosta em outro (não há pedaço solto)
       for (const h of hexes) expect(hexes.some((o) => o !== h && hexDistance(o, h) === 1)).toBe(true);

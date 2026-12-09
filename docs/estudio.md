@@ -98,7 +98,8 @@ foto em PNG.
 - **Objeto novo sem código**: ponha o GLB (em metros) em `public/assets/props/` e liste em
   `public/assets/LICENSES.md`. Ele aparece na paleta em "Arquivos 3D"; no mapa vira
   `GameMap.models` (desenho em `game/map-models.ts`, bloqueio em `blockedHexes`/`lowCoverHexes`).
-- **Máquina do garimpo** (a retroescavadeira, paleta "Missão"): ocupa vários hexágonos em volta do
+- **Máquina do garimpo** (a retroescavadeira, paleta "Missão"; o modelo é a "PC" de esteiras, gerada por
+  `tools/assets/build-props.mjs`, com a cabine e a porta do lado +Z): ocupa vários hexágonos em volta do
   hexágono do meio (`machineHexes`, em `game/machine.ts`), vira `GameMap.machines` e cada ponto de queima
   dela entra em `burnables` (`retro-<col>-<row>:cabine`, `:motor`, `:hidraulica`). Na partida, tocar
   nela abre a ficha: subir na cabine (o interior é `buildRetroCabin`) e queimar o painel lá dentro,

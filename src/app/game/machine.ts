@@ -47,8 +47,10 @@ export interface MachineSpec {
   width: number;
   /** Centro da caixa do modelo (metros, no espaço do GLB): `buildMapModel` assenta a caixa no meio do hexágono. */
   center: readonly [number, number];
-  /** Meio da cabine (metros, no espaço do GLB, no chão): a porta fica de um lado ou do outro. */
+  /** Meio da cabine (metros, no espaço do GLB, no chão). */
   cab: readonly [number, number];
+  /** De que lado fica a porta da cabine (+1: +Z; −1: −Z); os dois, se tiver duas. */
+  cabSides: readonly (1 | -1)[];
   /** Pontos de queima, na ordem em que a ficha lista. */
   points: readonly BurnPoint[];
 }
@@ -58,10 +60,13 @@ export const MACHINE_SPECS: Record<MachineKind, MachineSpec> = {
     name: 'a retroescavadeira',
     short: 'retro',
     url: 'assets/props/retroescavadeira.glb',
-    length: 5.84,
-    width: 2.56,
-    center: [0.24, 0],
-    cab: [-0.4, 0],
+    // a "PC": escavadeira de esteiras, braço dobrado na frente com a concha no chão
+    length: 7.51,
+    width: 3.86,
+    center: [1.415, 0],
+    // cabine na frente, do lado +Z (à esquerda de quem senta), com a porta desse lado
+    cab: [0.85, 0.78],
+    cabSides: [1],
     points: [
       {
         id: 'cabine',
@@ -69,23 +74,23 @@ export const MACHINE_SPECS: Record<MachineKind, MachineSpec> = {
         short: 'cabine',
         place: 'cab',
         why: 'painel, chicote elétrico e comandos: sem eles a máquina não liga nem obedece',
-        at: [-0.4, 1.75, 0],
+        at: [0.85, 2.7, 0.78],
       },
       {
         id: 'motor',
         name: 'o motor',
         short: 'motor',
         place: 'outside',
-        why: 'o compartimento do motor, com o diesel, as correias e a fiação',
-        at: [1.2, 1.55, 0],
+        why: 'o compartimento do motor, atrás da cabine, com o diesel, as correias e a fiação',
+        at: [-0.95, 2.43, -0.72],
       },
       {
         id: 'hidraulica',
         name: 'as mangueiras hidráulicas',
         short: 'hidráulica',
         place: 'outside',
-        why: 'mangueiras e cilindros que mexem a lança e a pá: sem óleo sob pressão, o braço não cava',
-        at: [-2.05, 2.2, 0],
+        why: 'mangueiras e cilindros que mexem a lança e a concha: sem óleo sob pressão, o braço não cava',
+        at: [1.7, 2.6, 0],
       },
     ],
   },
@@ -183,11 +188,11 @@ export function nearestFreeNeighbor(
   return best?.h ?? null;
 }
 
-/** As duas portas da cabine (uma de cada lado, no mundo). */
+/** As portas da cabine (no mundo): rente à lateral da máquina, na altura da cabine. */
 export function cabDoors(m: MapMachine): { x: number; z: number }[] {
   const spec = MACHINE_SPECS[m.kind];
-  const side = spec.width / 2 + 0.4;
-  return [machineToWorld(m, spec.cab[0], spec.cab[1] - side), machineToWorld(m, spec.cab[0], spec.cab[1] + side)];
+  const out = spec.width / 2 + 0.4;
+  return spec.cabSides.map((s) => machineToWorld(m, spec.cab[0], spec.center[1] + s * out));
 }
 
 /** Onde o agente para para subir na cabine (`null` se as duas portas estão tapadas). */
@@ -197,7 +202,7 @@ export const cabDoorSpot = (m: MapMachine, blocked: ReadonlySet<string>): HexCoo
 /** O que se ouve ao tocar no resto da cabine (gira a cada toque). */
 export const MACHINE_CAB_CLUTTER: readonly string[] = [
   'O banco do operador está afundado e sujo de barro seco.',
-  'As alavancas da retro estão gastas onde as mãos seguram. Tem ouro em pó no tapete de borracha.',
+  'Os joysticks estão gastos onde as mãos seguram. Tem ouro em pó no tapete de borracha.',
   'Um caderno de horas de trabalho, ensebado, preso atrás do banco.',
 ];
 
