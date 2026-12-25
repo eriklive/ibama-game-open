@@ -138,7 +138,7 @@ import {
   canEnterPlane,
 } from '../../game/plane-cabin';
 import { MissionProgress, Verdict, canEndMission, missionVerdict, objectiveState, visibleObjectives } from '../../game/mission';
-import { IntroTarget, STRUCTURE_TOP, introTargets } from '../../game/mission-intro';
+import { IntroTarget, introTargets } from '../../game/mission-intro';
 import { IntroMark, MissionIntro } from '../../ui/mission-intro/mission-intro';
 import { LessonId, insideScreen, lessonDue, markSeen, readSeen } from '../../game/tactical-board';
 import { HintView, RunnerCoach, markHint, readCurveArrow, readHints } from '../../game/runner-coach';
@@ -895,7 +895,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const t = this.introTargetsNow;
     const ellipses = this.board.introEllipses(
       t.map((x) => x.rect),
-      t.map((x) => STRUCTURE_TOP[x.kind]),
+      t.map((x) => x.top),
     );
     const canvas = this.canvasRef().nativeElement;
     this.introSize.set({ w: canvas.clientWidth, h: canvas.clientHeight });

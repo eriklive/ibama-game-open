@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { planFlee } from './enemies';
-import { exposed } from './burn';
+import { canBurn, exposed } from './burn';
 import { hexDistance, hexKey, levelOf, reachableHexes, stepCost } from './hex';
 import { blockedHexes, findMap, lowCoverHexes, playArea } from './maps';
-import { canEndMission, visibleObjectives } from './mission';
+import { canEndMission, missionVerdict, visibleObjectives } from './mission';
+import { introTargets } from './mission-intro';
 import { NPC_CLASSES } from './npc-dialogue';
 import { canReach } from './search';
 import { fromGameMap, toGameMap } from './map-doc/convert';
@@ -73,19 +74,39 @@ describe('garimpo', () => {
   });
 
   it('máquina camuflada não se queima até alguém tirar a folhagem', () => {
-    for (const b of map.burnables!) {
+    for (const b of map.burnables!.filter((x) => x.hiddenBy)) {
       expect(exposed(b, new Set())).toBe(false);
       expect(exposed(b, new Set([b.hiddenBy!]))).toBe(true);
     }
   });
 
-  it('a operação só se encerra com as duas máquinas queimadas; o passo de queimar aparece ao achar', () => {
-    const p = (burned: string[], found: string[] = []) => ({ enemies: [], noticed: new Set<string>(), found: new Set(found), burned: new Set(burned) });
-    expect(canEndMission(map.objectives!, p(['queima-ilha']))).toBe(false);
-    expect(canEndMission(map.objectives!, p(['queima-ilha', 'queima-grota']))).toBe(true);
-    const ids = (found: string[]) => visibleObjectives(map.objectives!, p([], found)).map((o) => o.id);
-    expect(ids([])).not.toContain('queimar-ilha');
-    expect(ids(['pc-ilha'])).toContain('queimar-ilha');
+  const p = (burned: string[], found: string[] = []) => ({ enemies: [], noticed: new Set<string>(), found: new Set(found), burned: new Set(burned) });
+  const camps = ['garimpo-1', 'garimpo-2', 'garimpo-3'];
+
+  it('a missão é só incendiar os três garimpos, e as máquinas não contam', () => {
+    expect(visibleObjectives(map.objectives!, p([])).map((o) => o.text)).toEqual(['Incendiar o garimpo 1', 'Incendiar o garimpo 2', 'Incendiar o garimpo 3']);
+    expect(canEndMission(map.objectives!, p(camps.slice(1)))).toBe(false);
+    expect(canEndMission(map.objectives!, p(camps))).toBe(true);
+    expect(missionVerdict(map.objectives!, p(camps))).toBe('success');
+  });
+
+  it('a máquina só entra na lista depois de achada, como extra', () => {
+    const seen = visibleObjectives(map.objectives!, p([], ['pc-ilha']));
+    expect(seen.map((o) => o.id)).toContain('queimar-ilha');
+    expect(seen.map((o) => o.id)).not.toContain('queimar-grota');
+  });
+
+  it('a abertura circula os três garimpos e nada das máquinas', () => {
+    const targets = introTargets(map, visibleObjectives(map.objectives!, p([])));
+    expect(targets.map((t) => [t.label, t.notes.length])).toEqual([['Garimpo 1', 1], ['Garimpo 2', 1], ['Garimpo 3', 1]]);
+  });
+
+  it('o fogo de cada garimpo pega numa barraca aonde se chega', () => {
+    const tents = new Set(map.cover!.filter((c) => c.kind === 'tent').map(hexKey));
+    for (const b of map.burnables!.filter((x) => camps.includes(x.id))) {
+      for (const h of b.hexes) expect(tents.has(hexKey(h)), hexKey(h)).toBe(true);
+      expect([...reach.values()].some((n) => canBurn(n.coord, b)), b.id).toBe(true);
+    }
   });
 
   it('as confissões entregam máquinas que existem', () => {

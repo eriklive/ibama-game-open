@@ -3507,7 +3507,9 @@ export class HexBoard {
         if (isTent(c.row - 1)) continue;
         let n = 1;
         while (isTent(c.row + n)) n++;
-        this.field.attach(tile, buildTent(c.col * 31 + c.row * 17, n));
+        const tent = buildTent(c.col * 31 + c.row * 17, n);
+        for (let i = 0; i < n; i++) this.cargoModels.set(hexKey({ col: c.col, row: c.row + i }), tent);
+        this.field.attach(tile, tent);
         continue;
       }
       if (c.kind === 'table') {

@@ -7,6 +7,7 @@ import {
   introTargets,
   introZoom,
   penLoop,
+  placeButton,
   placeNote,
 } from './mission-intro';
 
@@ -75,6 +76,16 @@ describe('abertura da missão: traço de caneta', () => {
     const narrow = placeNote({ cx: 200, cy: 200, rx: 170, ry: 100 }, 150, 80, 400, 800);
     expect(narrow.anchor).toBe('middle');
     expect(narrow.y).toBeGreaterThan(300);
+  });
+
+  it('o botão fica no meio e desce quando taparia um círculo', () => {
+    const mid = { cx: 600, cy: 400, rx: 60, ry: 60 };
+    expect(placeButton(200, 50, 1200, 800, [])).toEqual({ x: 600, y: 400 });
+    expect(placeButton(200, 50, 1200, 800, [mid])).toEqual({ x: 600, y: 734 });
+    // encostar só na beira de um círculo grande (o hangar) não tira o botão do meio
+    expect(placeButton(200, 50, 1200, 800, [{ cx: 600, cy: 180, rx: 200, ry: 200 }])).toEqual({ x: 600, y: 400 });
+    // embaixo também ocupado: vai para o canto da direita
+    expect(placeButton(200, 50, 1200, 800, [mid, { ...mid, cy: 700 }])).toEqual({ x: 984, y: 734 });
   });
 
   it('anotação à direita começa depois do círculo e fica dentro da tela', () => {

@@ -13,7 +13,7 @@ import {
 import { MainButton } from '../main-button';
 import { pressed } from '../../game/input';
 import { inputScope } from '../../game/input.service';
-import { Box, ScreenEllipse, ellipseCore, penLoop, placeNote } from '../../game/mission-intro';
+import { Box, ScreenEllipse, ellipseCore, penLoop, placeButton, placeNote } from '../../game/mission-intro';
 
 /** Uma estrutura circulada: a elipse na tela (px) e o que escrever do lado. */
 export interface IntroMark extends ScreenEllipse {
@@ -144,7 +144,13 @@ const LOOP_DRAW = 0.9;
           </text>
         }
       </svg>
-      <div #go class="go" [style.animation-delay.s]="buttonDelay()">
+      <div
+        #go
+        class="go"
+        [style.left.px]="buttonAt()?.x"
+        [style.top.px]="buttonAt()?.y"
+        [style.animation-delay.s]="buttonDelay()"
+      >
         <button
           type="button"
           appMainButton
@@ -170,10 +176,22 @@ export class MissionIntro {
   readonly begin = output<void>();
   readonly skip = output<void>();
 
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly goRef = viewChild<ElementRef<HTMLElement>>('go');
-  /** Onde está o botão (px, relativo à camada): as anotações desviam dele. */
-  private readonly buttonBox = signal<Box | null>(null);
+  /** Meio tamanho do botão, com folga (px). */
+  private readonly buttonHalf = signal<{ hw: number; hh: number } | null>(null);
+  /** Centro do botão (px, relativo à camada): desvia dos círculos. */
+  protected readonly buttonAt = computed(() => {
+    const half = this.buttonHalf();
+    return half && placeButton(half.hw, half.hh, this.width(), this.height(), this.marks(), 16, this.marginY());
+  });
+  /** Onde está o botão: as anotações desviam dele. */
+  private readonly buttonBox = computed<Box | null>(() => {
+    const half = this.buttonHalf();
+    const at = this.buttonAt();
+    return half && at && { x0: at.x - half.hw, y0: at.y - half.hh, x1: at.x + half.hw, y1: at.y + half.hh };
+  });
+  /** Fora as faixas de cinema. */
+  private readonly marginY = computed(() => Math.max(16, this.height() * 0.06 + 10));
 
   protected readonly labelSize = computed(() => clamp(this.width() * 0.026, 22, 42));
   protected readonly noteSize = computed(() => clamp(this.width() * 0.0145, 14, 24));
@@ -205,8 +223,8 @@ export class MissionIntro {
     const label = this.labelSize();
     const note = this.noteSize();
     const marks = this.marks();
-    // fora as faixas de cinema; desvia do botão, das outras estruturas e das anotações já postas
-    const marginY = Math.max(16, h * 0.06 + 10);
+    // desvia do botão, das outras estruturas e das anotações já postas
+    const marginY = this.marginY();
     const button = this.buttonBox();
     const taken: Box[] = button ? [button] : [];
     return marks.map((m, i) => {
@@ -246,14 +264,11 @@ export class MissionIntro {
     });
     const measure = () => {
       const go = this.goRef()?.nativeElement;
-      if (!go) return this.buttonBox.set(null);
-      // pelo tamanho de layout (o "pop" de entrada escala o botão), centrado na camada
-      const host = this.host.nativeElement;
+      if (!go) return this.buttonHalf.set(null);
+      // pelo tamanho de layout (o "pop" de entrada escala o botão)
       const hw = go.offsetWidth / 2 + 10;
       const hh = go.offsetHeight / 2 + 10;
-      const cx = host.clientWidth / 2;
-      const cy = host.clientHeight / 2;
-      this.buttonBox.set({ x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh });
+      this.buttonHalf.set({ hw, hh });
     };
     const observer = new ResizeObserver(measure);
     effect(() => {

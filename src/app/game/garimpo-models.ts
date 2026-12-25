@@ -110,8 +110,8 @@ export function buildPump(seed: number): THREE.Group {
 
 /**
  * Retroescavadeira (a "PC") camuflada: o corpo é a máquina inteira; a peça destacável, o monte
- * de folhagem que a cobre. Cabe nos sete hexágonos do meio de uma clareira. A lança fica dobrada,
- * com uma ponta amarela saindo da folhagem: quem olha com atenção desconfia.
+ * de folhagem que a cobre. Cabe nos sete hexágonos do meio de uma clareira. A folhagem
+ * cobre tudo: quem entrega a máquina são os rastros e a percepção.
  */
 export function buildMachine(seed: number): THREE.Group {
   const p = new Parts();
@@ -155,7 +155,7 @@ export function buildMachine(seed: number): THREE.Group {
     const a = (i / 8) * Math.PI * 2 + 0.3;
     clump(Math.cos(a) * 1.3, 1.45, Math.sin(a) * 0.8, 0.82 + pick(seed, i + 20) * 0.14, i + 2);
   }
-  for (const [i, [x, y, z]] of ([[-0.75, 2.0, 0.1], [0.25, 2.25, 0.45], [1.05, 2.25, -0.3], [0.2, 2.2, -0.45], [1.75, 1.6, -0.3]] as const).entries()) clump(x, y, z, 0.88, i + 1);
+  for (const [i, [x, y, z]] of ([[-0.75, 2.0, 0.1], [0.25, 2.25, 0.45], [1.05, 2.25, -0.3], [0.2, 2.2, -0.45], [1.75, 1.6, -0.3], [1.75, 2.45, -0.35], [-1.35, 1.5, -0.7], [-1.35, 1.5, 0.7]] as const).entries()) clump(x, y, z, 0.88, i + 1);
   for (let i = 0; i < 22; i++) {
     const a = i * 2.4;
     const d = 0.35 + (i / 22) * 1.35;

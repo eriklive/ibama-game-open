@@ -5,9 +5,11 @@ import type { EnemyState } from './enemies';
  * no esconderijo), achar algo escondido ou queimar um alvo.
  * `primary` marca os objetivos principais (o que define se a missão foi cumprida);
  * `unlocksEnd` libera o botão de encerrar a operação assim que é cumprido;
- * `after` esconde o objetivo até o objetivo com esse id ser cumprido (um passo seguinte).
+ * `after` esconde o objetivo até o objetivo com esse id ser cumprido (um passo seguinte);
+ * `whenFound` o esconde até alguém achar o item escondido com esse id (um extra que a missão não
+ * anuncia, como as máquinas do garimpo).
  */
-export type Objective = { id: string; text: string; primary?: boolean; unlocksEnd?: boolean; after?: string } & (
+export type Objective = { id: string; text: string; primary?: boolean; unlocksEnd?: boolean; after?: string; whenFound?: string } & (
   | { surrender: string }
   | { notice: string }
   | { find: string }
@@ -35,9 +37,10 @@ export function objectiveState(o: Objective, p: MissionProgress): ObjectiveState
   return p.burned.has(o.burn) ? 'done' : 'open';
 }
 
-/** Objetivos que já aparecem: os sem `after` e os que vêm depois de um objetivo cumprido. */
+/** Objetivos que já aparecem: os sem condição, os que vêm depois de um cumprido e os extras já achados. */
 export function visibleObjectives(objectives: readonly Objective[], p: MissionProgress): Objective[] {
   return objectives.filter((o) => {
+    if (o.whenFound && !p.found.has(o.whenFound)) return false;
     const before = o.after && objectives.find((x) => x.id === o.after);
     return !before || objectiveState(before, p) === 'done';
   });

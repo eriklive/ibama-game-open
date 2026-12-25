@@ -39,9 +39,15 @@ export const STRUCTURE_LABEL: Record<StructureKind, string> = {
   house: 'Casa',
 };
 
-/** Uma estrutura a circular, com os objetivos que ficam nela. */
+/** Altura circulada num lugar sem estrutura (`GameMap.sites`): a cumeeira das barracas. */
+const SITE_TOP = 1.8 * METER;
+
+/** Uma estrutura (ou um lugar ao ar livre) a circular, com os objetivos que ficam nela. */
 export interface IntroTarget {
-  kind: StructureKind;
+  /** Tipo da estrutura; sem ele, é um lugar de `GameMap.sites`. */
+  kind?: StructureKind;
+  /** Altura do que se circula, em unidades do mundo. */
+  top: number;
   rect: HexRect;
   label: string;
   notes: string[];
@@ -60,15 +66,17 @@ export function objectiveHexes(map: GameMap, o: Objective): HexCoord[] {
 }
 
 /**
- * Estruturas que a abertura circula: as que têm ao menos um dos objetivos visíveis dentro
+ * O que a abertura circula: as estruturas e os lugares (`sites`) que têm ao menos um dos objetivos visíveis dentro
  * (na ordem do mapa), cada uma com o texto desses objetivos.
  */
 export function introTargets(map: GameMap, objectives: readonly Objective[]): IntroTarget[] {
-  return (map.structures ?? [])
+  const places: Omit<IntroTarget, 'notes'>[] = [
+    ...(map.structures ?? []).map((s) => ({ kind: s.kind, rect: s.rect, label: STRUCTURE_LABEL[s.kind], top: STRUCTURE_TOP[s.kind] })),
+    ...(map.sites ?? []).map((s) => ({ ...s, top: SITE_TOP })),
+  ];
+  return places
     .map((s) => ({
-      kind: s.kind,
-      rect: s.rect,
-      label: STRUCTURE_LABEL[s.kind],
+      ...s,
       notes: objectives
         .filter((o) => objectiveHexes(map, o).some((h) => inStructure(h, s.rect)))
         .map((o) => o.text),
@@ -169,6 +177,33 @@ export const ellipseCore = (e: ScreenEllipse): Box => ({
   x1: e.cx + e.rx * 0.8,
   y1: e.cy + e.ry * 0.8,
 });
+
+/**
+ * Centro do botão de iniciar (meia largura `hw`, meia altura `hh`): no meio da tela (encostar
+ * na beira de um círculo grande pode) ou, se ali ele taparia o miolo de um, no primeiro lugar de
+ * baixo sem círculo nenhum: no meio, à direita ou à esquerda. Sem lugar livre, no meio.
+ */
+export function placeButton(
+  hw: number,
+  hh: number,
+  w: number,
+  h: number,
+  marks: readonly ScreenEllipse[],
+  margin = 16,
+  marginY = margin,
+): { x: number; y: number } {
+  const low = h - marginY - hh;
+  const spots = [
+    { x: w / 2, y: h / 2 },
+    { x: w / 2, y: low },
+    { x: w - margin - hw, y: low },
+    { x: margin + hw, y: low },
+  ];
+  const box = (x: number, y: number, rx: number, ry: number): Box => ({ x0: x - rx, y0: y - ry, x1: x + rx, y1: y + ry });
+  const free = ({ x, y }: { x: number; y: number }, part: number) =>
+    !marks.some((m) => overlaps(box(x, y, hw, hh), box(m.cx, m.cy, m.rx * part, m.ry * part)));
+  return spots.find((s, i) => free(s, i ? 1 : 0.4)) ?? spots[0];
+}
 
 /**
  * Põe a anotação do círculo `e` num lugar livre: à direita, à esquerda, embaixo ou em cima,

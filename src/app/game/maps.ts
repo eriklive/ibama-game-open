@@ -152,6 +152,8 @@ export interface GameMap {
    * aproxima a câmera, com a chave destacada. Sem a chave o avião fica trancado (ver `plane.ts`).
    */
   keyPanel?: KeyPanel;
+  /** Lugares ao ar livre que a abertura da missão circula, como faz com as estruturas (ver `introTargets`). */
+  sites?: { label: string; rect: HexRect }[];
   /** Máquinas camufladas (ver `Machine`). */
   machines?: Machine[];
   /** Rastros de esteira no chão: cada um, os hexágonos por onde a máquina passou, em ordem. */

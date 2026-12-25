@@ -9,6 +9,8 @@
  * - **Grota**: de frente para a locação 3, uma descida entre as árvores até a outra máquina. A
  *   trilha segue mata abaixo, cruza o barro e chega à ilha.
  *
+ * A missão é incendiar os três garimpos (`CAMPS`). As máquinas são extras que ela não anuncia.
+ *
  * As marcas de esteira (`tracks`) todo mundo vê: levam às duas máquinas. Entrar na clareira rola
  * a percepção de sempre; reparando no monte de folhagem, toca-se nele, tira-se a camuflagem e a
  * máquina pode ser queimada (`Burnable.hiddenBy`). Um rendido também pode contar.
@@ -16,7 +18,7 @@
  * O garimpo não tem casa nem hangar: estruturas só existem em terreno plano (ver `GameMap.levels`).
  */
 import { HexCoord, hexKey, hexNeighbors } from './hex';
-import type { GameMap, Machine, parseLayout } from './maps';
+import type { GameMap, HexRect, Machine, parseLayout } from './maps';
 import { MODELS } from './model-catalog';
 import { surroundWorld } from './world';
 
@@ -184,6 +186,16 @@ const CAMOUFLAGE = {
   uncover: { hint: 'Toque nos galhos para tirar.', button: 'Tirar', item: 'a folhagem' },
 };
 
+/**
+ * Os três garimpos: é o que a abertura circula e o que a missão manda incendiar. O fogo pega na
+ * barraca principal (`tent`, uma coluna de `V` do esboço).
+ */
+const CAMPS: { id: string; label: string; rect: HexRect; tent: HexCoord[] }[] = [
+  { id: 'garimpo-1', label: 'Garimpo 1', rect: { cols: [3, 9], rows: [39, 45] }, tent: [{ col: 5, row: 43 }, { col: 5, row: 44 }] },
+  { id: 'garimpo-2', label: 'Garimpo 2', rect: { cols: [21, 27], rows: [24, 30] }, tent: [{ col: 26, row: 25 }, { col: 26, row: 26 }] },
+  { id: 'garimpo-3', label: 'Garimpo 3', rect: { cols: [3, 9], rows: [5, 11] }, tent: [{ col: 6, row: 5 }, { col: 6, row: 6 }, { col: 6, row: 7 }] },
+];
+
 /** Monta a fase (o leitor de esboço vem de `maps.ts`, que importa este arquivo). */
 export const garimpoMap = (parse: typeof parseLayout): GameMap => ({
   ...surroundWorld({ ...parse(LAYOUT), levels: parseLevels(LEVELS) }, 58),
@@ -215,16 +227,17 @@ export const garimpoMap = (parse: typeof parseLayout): GameMap => ({
       room: { cols: [21, 26], rows: [6, 12] },
     },
   ],
+  sites: CAMPS.map(({ label, rect }) => ({ label, rect })),
   burnables: [
+    ...CAMPS.map((c) => ({ id: c.id, name: `o ${c.label.toLowerCase()}`, short: 'garimpo', hexes: c.tent })),
     { id: 'queima-ilha', name: 'a retroescavadeira da ilha', short: 'máquina', hexes: ILHA.hexes, hiddenBy: ILHA.id },
     { id: 'queima-grota', name: 'a retroescavadeira da grota', short: 'máquina', hexes: GROTA.hexes, hiddenBy: GROTA.id },
   ],
+  // só os três garimpos são anunciados; as máquinas aparecem na lista depois de achadas
   objectives: [
-    { id: 'achar-ilha', text: 'Achar a máquina escondida na ilha de mata', find: ILHA.id },
-    { id: 'queimar-ilha', text: 'Queimar a retroescavadeira da ilha', burn: 'queima-ilha', primary: true, unlocksEnd: true, after: 'achar-ilha' },
-    { id: 'achar-grota', text: 'Seguir os rastros até a máquina da grota', find: GROTA.id },
-    { id: 'queimar-grota', text: 'Queimar a retroescavadeira da grota', burn: 'queima-grota', primary: true, unlocksEnd: true, after: 'achar-grota' },
-    { id: 'render-chefe', text: 'Render o chefe, na locação 3', surrender: 'chefe' },
+    ...CAMPS.map((c) => ({ id: `incendiar-${c.id}`, text: `Incendiar o ${c.label.toLowerCase()}`, burn: c.id, primary: true, unlocksEnd: true })),
+    { id: 'queimar-ilha', text: 'Extra: queimar a máquina da ilha', burn: 'queima-ilha', whenFound: ILHA.id },
+    { id: 'queimar-grota', text: 'Extra: queimar a máquina da grota', burn: 'queima-grota', whenFound: GROTA.id },
   ],
   enemies: [
     // locação 1: a primeira que a equipe encontra
