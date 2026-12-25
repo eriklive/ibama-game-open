@@ -178,7 +178,7 @@ const WHERE_KEY_PILOTO: RolledQuestion = {
   },
 };
 
-export type NpcClassId = 'garimpeiro' | 'piloto' | 'caseiro' | 'cacador' | 'pescador' | 'seguranca';
+export type NpcClassId = 'garimpeiro' | 'piloto' | 'caseiro' | 'cacador' | 'pescador' | 'seguranca' | 'peao' | 'operador' | 'chefe';
 
 export const NPC_CLASSES: Readonly<Record<NpcClassId, NpcClass>> = {
   garimpeiro: {
@@ -417,6 +417,129 @@ export const NPC_CLASSES: Readonly<Record<NpcClassId, NpcClass>> = {
           note: 'Pirarucu no isopor.',
           confess: true,
         },
+      },
+    ],
+  },
+
+  // ---- garimpo (fase 2) ----
+
+  // quem cava: sabe que a máquina sumiu mato adentro
+  peao: {
+    id: 'peao',
+    name: 'Garimpeiro',
+    trait: 'cansado · sujo de barro',
+    mod: 0,
+    intro: { posture: 'algemado, com barro até o joelho', say: 'Eu só cavo, doutor. Diária de cem conto.' },
+    resume: ['Já falei, doutor. Eu só cavo.', 'De novo?'],
+    questions: [
+      {
+        ask: MORE_PEOPLE,
+        pass: { say: 'Só a gente aqui mesmo.', note: 'Diz que só há a turma dali.' },
+        fail: {
+          say: 'Tem gente do outro lado do barro… e o chefe fica lá em cima.',
+          note: 'Há três locações. O chefe fica na de cima.',
+        },
+      },
+      {
+        ask: 'Quem abriu essa cava toda? Na pá não foi.',
+        pass: { say: 'Foi na pá, sim senhor. Muita gente.', note: 'Diz que a cava foi aberta na pá.' },
+        fail: {
+          say: 'Foi a PC. Levaram pra ilha de mato, de frente pra calha, quando ouviram o helicóptero.',
+          note: 'Uma retroescavadeira está escondida na ilha de mata.',
+          confess: true,
+          notices: 'pc-ilha',
+        },
+        followUp: {
+          ask: 'E essas marcas de esteira no barro, são de pá também?',
+          pass: { say: 'Isso aí é antigo, doutor.', note: 'Diz que as marcas de esteira são antigas.' },
+        },
+      },
+      {
+        ask: 'Pra onde vai o ouro?',
+        answer: { say: 'Sobe pro chefe. Eu nem vejo.', note: 'O ouro vai para o chefe.' },
+      },
+    ],
+  },
+
+  // quem dirige a máquina: sabe das duas, e tem mais a perder
+  operador: {
+    id: 'operador',
+    name: 'Operador',
+    trait: 'desconfiado · mede as palavras',
+    mod: 0,
+    intro: { posture: 'algemado, com graxa nas mãos', say: 'Tô só de passagem, doutor.' },
+    resume: 'Já disse que tô de passagem.',
+    questions: [
+      {
+        ask: MORE_PEOPLE,
+        pass: { say: 'Que eu saiba, não.', note: 'Diz não saber de mais ninguém.' },
+        fail: {
+          say: 'Tem os meninos lá embaixo e o pessoal do chefe, no alto.',
+          note: 'Há gente na locação de baixo e na de cima.',
+        },
+      },
+      {
+        ask: 'Mão de graxa. Você opera o quê?',
+        pass: { say: 'Motobomba. Só motobomba.', note: 'Diz que só opera a motobomba.' },
+        fail: {
+          say: '…A PC. Tem uma na grota, descendo a trilha de frente pro chefe. Tá debaixo dos galhos.',
+          note: 'Uma retroescavadeira está escondida na grota, de frente para a locação 3.',
+          confess: true,
+          notices: 'pc-grota',
+        },
+        followUp: {
+          ask: 'Motobomba não deixa rastro de esteira. Cadê a máquina?',
+          pass: { say: 'Foi embora faz tempo.', note: 'Diz que a máquina já foi embora.' },
+          followUp: {
+            ask: 'Foi embora por onde, se o rastro entra no mato e não sai?',
+            pass: { say: ['…', 'Não sei de nada, doutor.'], note: 'Não explica o rastro.' },
+          },
+        },
+      },
+      {
+        ask: 'De quem é a máquina?',
+        answer: { say: 'Do patrão. Nome eu não sei.', note: 'A máquina seria "do patrão". Não disse o nome.' },
+      },
+    ],
+  },
+
+  chefe: {
+    id: 'chefe',
+    name: 'Chefe do garimpo',
+    trait: 'seguro de si · negocia',
+    mod: 0,
+    intro: { posture: 'algemado, mas de queixo erguido', say: 'Vamos conversar, doutor. Todo mundo aqui tem família.' },
+    resume: 'Pensou melhor, doutor?',
+    questions: [
+      {
+        ask: MORE_PEOPLE,
+        pass: { say: 'O senhor já viu todo mundo.', note: 'Diz que não há mais ninguém.' },
+        fail: {
+          say: 'Tem duas turmas aí pra baixo. Uma de cada lado do barro.',
+          note: 'Há mais duas locações barro abaixo, uma de cada lado.',
+        },
+      },
+      {
+        ask: 'Quantas máquinas trabalham aqui?',
+        pass: { say: 'Máquina? Aqui é tudo no braço.', note: 'Nega ter máquinas.' },
+        fail: {
+          say: 'Duas. Uma tá aqui na frente, na grota. Leva, mas não queima, doutor.',
+          note: 'São duas retroescavadeiras. Uma está na grota.',
+          confess: true,
+          notices: 'pc-grota',
+        },
+        followUp: {
+          ask: 'No braço? O barro lá embaixo está todo marcado de esteira.',
+          pass: { say: 'Deve ser de trator de vizinho.', note: 'Culpa um trator de vizinho.' },
+          followUp: {
+            ask: 'Você sabe quanto custa uma dessas. Quer mesmo que a gente ache sozinho?',
+            pass: { say: 'Boa sorte no mato, doutor.', note: 'Não entrega as máquinas.' },
+          },
+        },
+      },
+      {
+        ask: 'Tem licença pra lavrar aqui?',
+        answer: { say: 'Tá em andamento. Em Brasília.', note: 'Diz que a licença está em andamento. Não apresentou.' },
       },
     ],
   },

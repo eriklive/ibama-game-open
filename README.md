@@ -6,8 +6,8 @@ hexágonos azuis, em perspectiva, com três personagens que se revezam.
 
 ## Como jogar o teste
 
-1. Na tela inicial, escolha a fase: **Fase 1: Hangar** (o aeroporto) é a única aberta; **Fase 2:
-   Garimpo** e **Fase 3: Zona de dragagem** aparecem bloqueadas. Toque em **Iniciar**. (O campo de
+1. Na tela inicial, escolha a fase: **Fase 1: Hangar** (o aeroporto) e **Fase 2: Garimpo**
+   estão abertas; **Fase 3: Zona de dragagem** aparece bloqueada. Toque em **Iniciar**. (O campo de
    teste 12×12 saiu do menu, mas continua em `#/jogo/teste-12x12`.)
 2. Antes da partida vem o **lobby** (`#/lobby/<fase>`), com os três agentes de pé no palco 3D (ver
    [Lobby](#lobby)). Ali se abre a **ficha de personagem** de cada um (ver

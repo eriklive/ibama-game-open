@@ -6,7 +6,8 @@ import type { DoorSpec } from '../door';
 import { HexCoord, hexKey } from '../hex';
 import type { CoverKind, GameMap, Ground, MapModel, Structure } from '../maps';
 import { MODELS, ModelDef } from '../model-catalog';
-import { openWorld } from '../world';
+import { levelRows, parseLevels } from '../garimpo-map';
+import { openWorld, surroundWorld } from '../world';
 import { DocEnemy, DocRoom, DocWindow, GROUND_CODE, MAP_DOC_VERSION, MapDoc, groundAt, inRect } from './map-doc';
 
 const plain = ({ col, row }: HexCoord): HexCoord => ({ col, row });
@@ -70,8 +71,11 @@ export function toGameMap(doc: MapDoc): GameMap {
       .map((p) => ({ col: p.col, row: p.row, kind: p.kind as CoverKind, ...(p.rot ? { rot: p.rot } : {}) })),
     props: doc.props.filter((p) => p.kind === 'fuel').map((p) => ({ col: p.col, row: p.row, ...(p.rot ? { rot: p.rot } : {}) })),
     ...(models.length ? { models } : {}),
+    ...(doc.levels ? { levels: parseLevels(doc.levels) } : {}),
   };
-  const world = doc.mission ? openWorld(parts, { center: doc.mission.center, radius: doc.mission.radius }, doc.mission.margin) : parts;
+  const world = doc.mission
+    ? openWorld(parts, { center: doc.mission.center, radius: doc.mission.radius }, doc.mission.margin)
+    : doc.surround ? surroundWorld(parts, doc.surround) : parts;
   return {
     ...(doc.extras as Partial<GameMap>),
     ...world,
@@ -90,7 +94,7 @@ export function toGameMap(doc: MapDoc): GameMap {
 /** Campos do `GameMap` que viram parte do documento (o resto vai para `extras`). */
 const OWN_FIELDS = new Set([
   'id', 'name', 'subtitle', 'cols', 'rows', 'available', 'phase', 'starts', 'walls', 'doors', 'doorStates', 'trees',
-  'ground', 'cover', 'props', 'models', 'plane', 'structures', 'enemies', 'mission', 'world',
+  'ground', 'cover', 'props', 'models', 'plane', 'structures', 'enemies', 'mission', 'world', 'levels',
 ]);
 
 /**
@@ -141,7 +145,8 @@ export function fromGameMap(map: GameMap, id = `estudio-${map.id}`): MapDoc {
     enemies,
     ...(map.mission
       ? { mission: { center: plain(map.mission.center), radius: map.mission.radius, margin: (map.world?.radius ?? map.mission.radius) - map.mission.radius } }
-      : {}),
+      : map.world ? { surround: map.world.radius } : {}),
+    ...(map.levels ? { levels: levelRows(map.levels, map.cols, map.rows) } : {}),
     ...(Object.keys(extras).length ? { extras: JSON.parse(JSON.stringify(extras)) } : {}),
   };
 }

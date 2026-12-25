@@ -591,7 +591,7 @@ export function resolveIntent(
         const hidden = world.hidden.find((h) => h.id === intent.item);
         if (!hidden) return fail(`item desconhecido: ${intent.item}`);
         if (!state.noticed.includes(hidden.id)) return fail('ninguém reparou nisso ainda');
-        if (!canReach(from, hidden.spot)) return fail('longe do esconderijo');
+        if (!canReach(from, hidden)) return fail('longe do esconderijo');
       }
       return done(batch.push({ type: 'take', agent, item: intent.item }));
     }

@@ -126,3 +126,10 @@ As decisões tomadas pelo caminho estão em `docs/estudio-decisoes.md`.
 - **Comportamento**: para mudar regras e roteiros sem mexer no código, o caminho é descrever o que
   hoje é código (diálogos, objetivos, reações) como dados com um formato fechado, como foi feito
   com o mapa, e só depois dar a eles um editor.
+
+## Relevo e garimpo
+
+O documento guarda as cotas do terreno em `levels` (um dígito por hexágono, `-` para −1) e o mundo
+em volta de um mapa retangular em `surround`. Copiar o Garimpo para o Estúdio e jogar a cópia mantém
+o relevo, as máquinas e os rastros, mas o construtor ainda não desenha nem edita as cotas.
+A paleta ganhou os chãos barro, água barrenta e cava alagada e os objetos do grupo **Garimpo**.

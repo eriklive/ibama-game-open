@@ -23,6 +23,8 @@ export interface PropInfo {
   facing: THREE.Vector3;
   /** Caixa a enquadrar no zoom (no espaço do grupo). */
   focus: THREE.Box3;
+  /** Inclinação da câmera no zoom (radianos), se a de sempre (quase na horizontal) não serve. */
+  pitch?: number;
   /** A peça destacável (a chave do avião, a arma). */
   item: THREE.Mesh;
   /** Área de toque da peça, um pouco maior que ela (invisível). */
@@ -51,7 +53,7 @@ interface Part {
  * Junta peças simples (caixas, cilindros…) numa geometria só, com a cor de cada uma nos
  * vértices. As medidas e posições são em metros.
  */
-class Parts {
+export class Parts {
   private readonly list: Part[] = [];
   private readonly color = new THREE.Color();
 
@@ -149,7 +151,7 @@ class Parts {
 }
 
 /** Corpo do móvel: uma malha só (com a silhueta para o contorno do alvo). */
-function body(parts: Parts): THREE.Mesh {
+export function body(parts: Parts): THREE.Mesh {
   const mesh = new THREE.Mesh(parts.geometry(), bodyMat());
   mesh.castShadow = true;
   mesh.receiveShadow = true;
@@ -161,7 +163,7 @@ function body(parts: Parts): THREE.Mesh {
  * A peça destacável: uma malha (com material próprio, para brilhar no destaque), a área de
  * toque e a casca do destaque (escondida até a percepção passar).
  */
-function detachable(parts: Parts, grow: number, hitPad: number): Pick<PropInfo, 'item' | 'hit' | 'glow'> {
+export function detachable(parts: Parts, grow: number, hitPad: number): Pick<PropInfo, 'item' | 'hit' | 'glow'> {
   const geo = parts.geometry();
   const item = new THREE.Mesh(
     geo,

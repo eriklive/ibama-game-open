@@ -1,5 +1,7 @@
 import type { ModelDef } from './character-model';
-import { HexArea, HexCoord, hexDistance, hexKey, hexLine, hexToWorld, hexesInRange, pathTo, reachableHexes } from './hex';
+import {
+  HexArea, HexCoord, LEVEL_RULES, cutPath, hexDistance, hexKey, hexLine, hexToWorld, hexesInRange, levelOf, pathCost, pathTo, reachableHexes,
+} from './hex';
 
 /**
  * Regras dos inimigos — pensadas para iterar: todos os números ficam aqui.
@@ -224,10 +226,19 @@ export function facingBetween(a: HexCoord, b: HexCoord): number {
 /** Na borda da área jogável: é por ali que o inimigo foge. */
 export const isBorder = (h: HexCoord, area: HexArea): boolean => area.isEdge(h);
 
-/** Nenhum hexágono entre `a` e `b` (exclusive) é parede. */
-export function lineOfSight(a: HexCoord, b: HexCoord, walls: ReadonlySet<string>): boolean {
+/**
+ * Nenhum hexágono entre `a` e `b` (exclusive) é parede. Com `area`, o relevo também tapa: a
+ * linha vai de olho a olho (um degrau acima do chão de cada um), e quem está colado no pé de um
+ * barranco some para quem olha de longe da beirada.
+ */
+export function lineOfSight(a: HexCoord, b: HexCoord, walls: ReadonlySet<string>, area?: HexArea): boolean {
   const line = hexLine(a, b);
-  return line.slice(1, -1).every((h) => !walls.has(hexKey(h)));
+  if (!line.slice(1, -1).every((h) => !walls.has(hexKey(h)))) return false;
+  if (!area?.level) return true;
+  const n = line.length - 1;
+  const eyeA = area.level(a) + 1;
+  const eyeB = area.level(b) + 1;
+  return line.every((h, i) => i === 0 || i === n || area.level!(h) <= eyeA + ((eyeB - eyeA) * i) / n + 1e-6);
 }
 
 /**
@@ -243,6 +254,7 @@ export function behindLowCover(a: HexCoord, b: HexCoord, lowCover: ReadonlySet<s
 /**
  * Hexágonos que o inimigo enxerga: dentro do alcance, do cone e sem parede no meio.
  * Os hexágonos de carga baixa e os logo atrás dela (na linha do olhar) ficam de fora.
+ * De cima ele enxerga um pouco mais longe (`LEVEL_RULES.highGroundSight`) o que está mais baixo.
  */
 export function visionHexes(
   enemy: Pick<EnemyState, 'hex' | 'facing'>,
@@ -256,7 +268,10 @@ export function visionHexes(
   const fx = Math.cos(enemy.facing);
   const fz = Math.sin(enemy.facing);
   const o = hexToWorld(enemy.hex, 1);
-  return hexesInRange(enemy.hex, range, area).filter((h) => {
+  const top = levelOf(area, enemy.hex);
+  const far = area.level ? range + LEVEL_RULES.highGroundSight : range;
+  return hexesInRange(enemy.hex, far, area).filter((h) => {
+    if (hexDistance(enemy.hex, h) > range && levelOf(area, h) >= top) return false;
     if (walls.has(hexKey(h)) || lowCover.has(hexKey(h))) return false;
     const p = hexToWorld(h, 1);
     const dx = p.x - o.x;
@@ -264,7 +279,7 @@ export function visionHexes(
     const cos = (dx * fx + dz * fz) / Math.hypot(dx, dz);
     return (
       Math.acos(Math.min(1, Math.max(-1, cos))) <= half &&
-      lineOfSight(enemy.hex, h, walls) &&
+      lineOfSight(enemy.hex, h, walls, area) &&
       !behindLowCover(enemy.hex, h, lowCover)
     );
   });
@@ -290,7 +305,7 @@ export function spotted(
 }
 
 /**
- * Próximo trecho da patrulha: até `steps` passos rumo ao ponto seguinte da rota
+ * Próximo trecho da patrulha: até `steps` de movimento (subir gasta mais) rumo ao ponto seguinte da rota
  * (ida e volta). Devolve o caminho (sem a origem) e o estado da rota depois dele.
  */
 export function planPatrol(
@@ -306,8 +321,9 @@ export function planPatrol(
   const path: HexCoord[] = [];
   const route = enemy.patrol;
   if (route.length < 2) return { path, waypoint, dir };
+  let left = steps;
   // limita as voltas para não girar em falso se o alvo estiver bloqueado
-  for (let guard = 0; path.length < steps && guard < route.length * 2; guard++) {
+  for (let guard = 0; left > 0 && guard < route.length * 2; guard++) {
     const target = route[waypoint];
     if (hexKey(target) === hexKey(from)) {
       ({ waypoint, dir } = advance(waypoint, dir, route.length));
@@ -316,7 +332,9 @@ export function planPatrol(
     const reach = reachableHexes(from, area.hexes.length, area, blocked);
     const leg = pathTo(reach, target);
     if (!leg.length) break; // rota bloqueada (por um agente, por exemplo): espera
-    const take = leg.slice(0, steps - path.length);
+    const take = cutPath(area, from, leg, left);
+    if (!take.length) break; // a subida não cabe no que sobrou
+    left -= pathCost(area, from, take);
     path.push(...take);
     from = take[take.length - 1];
     if (hexKey(from) === hexKey(target)) ({ waypoint, dir } = advance(waypoint, dir, route.length));
@@ -350,7 +368,7 @@ function planWander(
     target = options[Math.min(options.length - 1, Math.floor(rng() * options.length))];
     leg = pathTo(reach, target);
   }
-  const path = leg.slice(0, steps);
+  const path = cutPath(area, enemy.hex, leg, steps);
   const arrived = path.length && hexKey(path[path.length - 1]) === hexKey(target!);
   return { path, target: arrived ? undefined : target };
 }
@@ -384,7 +402,7 @@ export function planFlee(
   }
   if (!best) return { path: [], full: [], escapes: false, cornered: true };
   const full = pathTo(reach, best.coord);
-  const path = full.slice(0, steps);
+  const path = cutPath(area, from, full, steps);
   return { path, full, escapes: path.length === full.length, cornered: false };
 }
 
@@ -417,20 +435,21 @@ export interface EscapeRoll extends EscapeCheck {
  * Quem se rende, quem rola o teste de fuga e quem corre sem rolar se o agente em `from`
  * iniciar uma abordagem. Rendidos e fugidos não contam; quem já está em alerta, sim. Com
  * `walls`, só entra quem está em linha de visão direta (sem parede, porta fechada ou carga
- * alta no meio).
+ * alta no meio; com `area`, nem o relevo).
  */
 export function resolveApproach(
   from: HexCoord,
   enemies: readonly EnemyState[],
   zones: ApproachZones = BASE_APPROACH,
   walls?: ReadonlySet<string>,
+  area?: HexArea,
 ): { surrender: EnemyState[]; roll: EscapeCheck[]; flee: EnemyState[] } {
   const surrender: EnemyState[] = [];
   const roll: EscapeCheck[] = [];
   const flee: EnemyState[] = [];
   for (const e of enemies) {
     if (!canAct(e)) continue;
-    if (walls && !lineOfSight(from, e.hex, walls)) continue;
+    if (walls && !lineOfSight(from, e.hex, walls, area)) continue;
     const d = hexDistance(from, e.hex);
     if (d <= zones.surrenderRange) surrender.push(e);
     else if (d <= zones.rollRange) {

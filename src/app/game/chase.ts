@@ -45,7 +45,6 @@ import {
   hexDistance,
   hexesInRange,
   hexKey,
-  hexNeighbors,
   hexToWorld,
   pathTo,
   reachableHexes,
@@ -151,8 +150,8 @@ export interface ArrestEscort {
 }
 
 /** O agente em `hex` está no alcance do grito de quem deu a voz de prisão. */
-export const inEscort = (hex: HexCoord, e: ArrestEscort): boolean =>
-  hexDistance(e.from, hex) <= e.range && (!e.walls || lineOfSight(e.from, hex, e.walls));
+export const inEscort = (hex: HexCoord, e: ArrestEscort, area?: HexArea): boolean =>
+  hexDistance(e.from, hex) <= e.range && (!e.walls || lineOfSight(e.from, hex, e.walls, area));
 
 /**
  * Fila da voz de prisão: quem rola a iniciativa para ir atrás de um suspeito que fugiu de uma
@@ -177,7 +176,7 @@ export function arrestQueue(
   const out: ChaseCandidate[] = [];
   for (const a of agents) {
     if (alreadyChased.has(a.id)) continue;
-    if (a.id !== leaderId && escort && !inEscort(a.hex, escort)) continue;
+    if (a.id !== leaderId && escort && !inEscort(a.hex, escort, area)) continue;
     const reach = reachableHexes(a.hex, area.hexes.length, area, free);
     if (reach.has(targetKey)) out.push({ id: a.id, path: pathTo(reach, target) });
   }
@@ -259,7 +258,7 @@ export function agentSight(
   for (const a of agents) {
     for (const h of hexesInRange(a, range, area)) {
       const k = hexKey(h);
-      if (!out.has(k) && !walls.has(k) && lineOfSight(a, h, walls)) out.add(k);
+      if (!out.has(k) && !walls.has(k) && lineOfSight(a, h, walls, area)) out.add(k);
     }
   }
   return out;
@@ -288,7 +287,7 @@ export function lockRoute(
     else walls.add(k);
   }
   for (const a of agents) walls.add(hexKey(a));
-  const reach = cheapestPaths(from, area, walls, (k) => 1 + (sight.has(k) ? CHASE_RULES.seenCost : 0));
+  const reach = reachableHexes(from, Infinity, area, walls, (k) => (sight.has(k) ? CHASE_RULES.seenCost : 0));
   let best: { coord: HexCoord; cost: number; safety: number } | null = null;
   for (const { coord, cost } of reach.values()) {
     if (!isBorder(coord, area)) continue;
@@ -301,40 +300,6 @@ export function lockRoute(
   if (!best) return { flee: [], escapes: false, cornered: true };
   const flee = pathTo(reach, best.coord);
   return { flee, escapes: true, cornered: false };
-}
-
-/**
- * Dijkstra a partir de `from` (que fica de fora do resultado, como em `reachableHexes`):
- * `cost` de entrar em cada hexágono, pela chave. Mesmo formato de `reachableHexes`, para `pathTo`.
- */
-function cheapestPaths(
-  from: HexCoord,
-  area: HexArea,
-  walls: ReadonlySet<string>,
-  cost: (key: string) => number,
-): Map<string, { coord: HexCoord; cost: number; prev: string }> {
-  const out = new Map<string, { coord: HexCoord; cost: number; prev: string }>();
-  const startKey = hexKey(from);
-  const done = new Set<string>();
-  // fila de prioridade simples por baldes (custos inteiros e pequenos)
-  const buckets: { coord: HexCoord; key: string }[][] = [[{ coord: from, key: startKey }]];
-  const best = new Map<string, number>([[startKey, 0]]);
-  for (let c = 0; c < buckets.length; c++) {
-    for (const { coord, key } of buckets[c] ?? []) {
-      if (done.has(key) || best.get(key) !== c) continue;
-      done.add(key);
-      for (const n of hexNeighbors(coord)) {
-        const k = hexKey(n);
-        if (done.has(k) || !area.has(n) || walls.has(k)) continue;
-        const nc = c + cost(k);
-        if (nc >= (best.get(k) ?? Infinity)) continue;
-        best.set(k, nc);
-        out.set(k, { coord: n, cost: nc, prev: key });
-        (buckets[nc] ??= []).push({ coord: n, key: k });
-      }
-    }
-  }
-  return out;
 }
 
 const worldDelta = (a: HexCoord, b: HexCoord): [number, number] => {

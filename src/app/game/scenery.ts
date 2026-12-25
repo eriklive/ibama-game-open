@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildDrums, buildPump, buildSluice, buildTent } from './garimpo-models';
 import { HexCoord, hexKey, hexToWorld } from './hex';
 import type { CoverKind } from './maps';
 import { METER } from './character-model';
@@ -1032,6 +1033,10 @@ export function buildCover(kind: CoverKind, seed: number, col = 0): THREE.Group 
   // na divisória (centro da coluna de parede, 1,5 hexágono a leste), a TV virada para a mesa
   if (kind === 'tv') return buildTvRack(1.5 - WALL_THICKNESS / 2 - 0.02, 0.4);
   if (kind === 'supplies') return supplyPile(seed);
+  if (kind === 'tent') return buildTent(seed);
+  if (kind === 'drums') return buildDrums(seed);
+  if (kind === 'sluice') return buildSluice();
+  if (kind === 'pump') return buildPump(seed);
   const rnd = seeded(seed);
   const g = new THREE.Group();
   if (kind === 'lowCrate') {

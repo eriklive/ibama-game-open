@@ -637,7 +637,10 @@ describe('dados de diálogo', () => {
     expect(withDialogue.map((c) => c.id).sort()).toEqual([
       'cacador',
       'caseiro',
+      'chefe',
       'garimpeiro',
+      'operador',
+      'peao',
       'pescador',
       'piloto',
     ]);

@@ -2,7 +2,7 @@
  * Ação "Agrupar": os agentes se encontram num ponto em comum e passam a andar juntos.
  * Aqui ficam só funções puras (testadas); a tela decide quando usá-las.
  */
-import { HexArea, HexCoord, hexKey, hexNeighbors, pathTo, reachableHexes, sameHex } from './hex';
+import { HexArea, HexCoord, hexKey, hexNeighbors, pathCost, pathTo, reachableHexes, sameHex } from './hex';
 
 export const GROUP_RULES = {
   /** Movimento extra de cada agente enquanto o grupo anda junto (o Capitão soma mais 1). */
@@ -16,7 +16,7 @@ export interface RallyPlan {
   point: HexCoord;
   /** Caminho de cada agente (sem a origem; vazio para quem já está no lugar). */
   paths: Map<string, HexCoord[]>;
-  /** Passos até todos chegarem (o caminho mais longo): é o movimento gasto. */
+  /** Movimento até todos chegarem (o caminho mais caro, contando as subidas): é o que se gasta. */
   cost: number;
 }
 
@@ -72,8 +72,11 @@ export function rallyPoints(
     const best = assignSlots(followers, free, units, reaches);
     if (!best) continue;
     const paths = new Map<string, HexCoord[]>([[leaderId, pathTo(leaderReach, point)]]);
-    for (const [id, slot] of best) paths.set(id, routeTo(units.get(id)!, reaches.get(id)!, slot));
-    const cost = Math.max(leaderCost, ...[...paths.values()].map((p) => p.length));
+    let cost = leaderCost;
+    for (const [id, slot] of best) {
+      paths.set(id, routeTo(units.get(id)!, reaches.get(id)!, slot));
+      cost = Math.max(cost, costTo(units.get(id)!, reaches.get(id)!, slot) ?? 0);
+    }
     out.set(key, { point, paths, cost });
   }
   return out;
@@ -144,7 +147,7 @@ export function followLeader(
 ): { paths: Map<string, HexCoord[]>; left: string[] } {
   const paths = new Map<string, HexCoord[]>();
   const end = leaderPath.at(-1) ?? leaderFrom;
-  const range = leaderPath.length + 4;
+  const range = pathCost(area, leaderFrom, leaderPath) + 4;
   const reaches = new Map([...followers].map(([id, h]) => [id, reachableHexes(h, range, area, blocked)]));
 
   // vagas: o rastro, de trás para a frente, e depois os arredores do destino

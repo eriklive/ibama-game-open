@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { HEX_STEP, HexCoord, hexKey, hexToWorld } from './hex';
+import { Relief, earthSides } from './tile-field';
 import { hashHex, Terrain } from './world';
 
 /** Lado de um bloco, em hexágonos (colunas × fileiras do offset). */
@@ -20,6 +21,8 @@ export interface StreamOptions {
   groundColor(h: HexCoord, t: Terrain): number;
   /** Posições x dos sulcos de pneu da pista de terra (vazio = sem sulcos). */
   ruts: number[];
+  /** Relevo do mundo (sem isto, tudo em y = 0). */
+  relief?: Relief;
 }
 
 interface Chunk {
@@ -78,6 +81,7 @@ export class WorldStream {
       }
     }
     edges.dispose();
+    if (opts.relief) this.groundMat.onBeforeCompile = earthSides;
     this.outlineSegments = new Float32Array(top);
     this.root.name = 'world-stream';
     this.root.add(this.forest.root);
@@ -253,14 +257,15 @@ export class WorldStream {
       const seg = this.outlineSegments;
       const ruts: THREE.Matrix4[] = [];
       groundHexes.forEach(({ h, t, x, z }, i) => {
-        ground.setMatrixAt(i, m.makeTranslation(x, 0, z));
+        const y = opts.relief?.height(h) ?? 0;
+        ground.setMatrixAt(i, m.makeScale(1, opts.relief?.depth(h) ?? 1, 1).setPosition(x, y, z));
         ground.setColorAt(i, color.set(opts.groundColor(h, t)));
         for (let k = 0; k < seg.length; k += 3) {
           lines[i * seg.length + k] = seg[k] + x;
-          lines[i * seg.length + k + 1] = seg[k + 1];
+          lines[i * seg.length + k + 1] = seg[k + 1] + y;
           lines[i * seg.length + k + 2] = seg[k + 2] + z;
         }
-        if (t.ground === 'dirt') ruts.push(...rutPieces(opts.ruts, x, z, s * 0.94));
+        if (t.ground === 'dirt' && !opts.relief) ruts.push(...rutPieces(opts.ruts, x, z, s * 0.94));
       });
       ground.receiveShadow = true;
       ground.computeBoundingSphere();
@@ -280,10 +285,12 @@ export class WorldStream {
     const old = this.chunks.get(key);
     if (old) this.disposeChunk(old);
     const b = this.chunkBounds(cx, cy);
+    const height = (h: HexCoord) => opts.relief?.height(h) ?? 0;
+    const tops = treeHexes.map(height);
     this.forest.set(key, treeHexes, s, new THREE.Box3(
-      new THREE.Vector3(b.minX, 0, b.minZ),
-      new THREE.Vector3(b.maxX, FOREST_TOP, b.maxZ),
-    ));
+      new THREE.Vector3(b.minX, Math.min(0, ...tops), b.minZ),
+      new THREE.Vector3(b.maxX, Math.max(0, ...tops) + FOREST_TOP, b.maxZ),
+    ), height);
     this.root.add(group);
     this.chunks.set(key, { key, cx, cy, group, full, center: { ...this.center } });
     this.version++;
@@ -408,12 +415,12 @@ export class Forest {
   }
 
   /** (Re)define as árvores de um bloco. */
-  set(key: string, trees: HexCoord[], size: number, box: THREE.Box3): void {
+  set(key: string, trees: HexCoord[], size: number, box: THREE.Box3, height: (h: HexCoord) => number = () => 0): void {
     if (!trees.length) {
       this.remove(key);
       return;
     }
-    this.chunks.set(key, { parts: this.build(trees, size), box });
+    this.chunks.set(key, { parts: this.build(trees, size, height), box });
     this.dirty = true;
   }
 
@@ -523,13 +530,14 @@ export class Forest {
     return mesh;
   }
 
-  private build(trees: HexCoord[], size: number): Part[] {
+  private build(trees: HexCoord[], size: number, height: (h: HexCoord) => number): Part[] {
     const lists: { m: THREE.Matrix4; color?: number; key: string }[][] = [[], [], []];
     const [trunks, blobs, cones] = lists;
     const dummy = new THREE.Object3D();
+    let floor = 0;
     // a posição no chão fica; altura e largura levam a escala das árvores
     const place = (x: number, y: number, z: number, sx: number, sy: number, sz: number, rot = 0): THREE.Matrix4 => {
-      dummy.position.set(x, y * TREE_HEIGHT, z);
+      dummy.position.set(x, floor + y * TREE_HEIGHT, z);
       dummy.scale.set(sx * TREE_WIDTH, sy * TREE_HEIGHT, sz * TREE_WIDTH);
       dummy.rotation.set(0, rot, 0);
       dummy.updateMatrix();
@@ -537,6 +545,7 @@ export class Forest {
     };
     for (const h of trees) {
       const c = hexToWorld(h, size);
+      floor = height(h);
       const key = hexKey(h);
       const turn = Math.floor(rnd(h, 1) * 6) * (Math.PI / 3);
       const arrangement = ARRANGEMENTS[Math.floor(rnd(h, 2) * ARRANGEMENTS.length)];

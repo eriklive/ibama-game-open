@@ -32,8 +32,8 @@ describe('testes de d20', () => {
   });
 
   it('examina só colado no móvel', () => {
-    expect(canReach({ col: 39, row: 29 }, { col: 40, row: 29 })).toBe(true);
-    expect(canReach({ col: 38, row: 29 }, { col: 40, row: 29 })).toBe(false);
+    expect(canReach({ col: 39, row: 29 }, { spot: { col: 40, row: 29 } })).toBe(true);
+    expect(canReach({ col: 38, row: 29 }, { spot: { col: 40, row: 29 } })).toBe(false);
   });
 });
 
@@ -102,6 +102,6 @@ describe('aeroporto: casa do Caseiro Jô', () => {
     const reach = reachableHexes(map.starts[0], 999, area, solid);
     const sides = hexNeighbors(item.spot).filter((h) => reach.has(hexKey(h)));
     expect(sides.length).toBeGreaterThan(0);
-    for (const h of sides) expect(canReach(h, item.spot)).toBe(true);
+    for (const h of sides) expect(canReach(h, item)).toBe(true);
   });
 });

@@ -115,7 +115,65 @@ export interface HexArea {
   has(h: HexCoord): boolean;
   /** Na borda: dentro da área, com algum vizinho fora (é por ali que se foge). */
   isEdge(h: HexCoord): boolean;
+  /** Cota do hexágono (altura do terreno, em degraus). Sem isto, o terreno é plano. */
+  level?(h: HexCoord): number;
 }
+
+/**
+ * Desníveis: cada hexágono tem uma **cota** (degraus inteiros; ver `GameMap.levels`).
+ *
+ * - um degrau entre vizinhos é uma **rampa**: subir custa `climbCost` a mais; descer, só o passo;
+ * - `cliff` degraus ou mais é um **barranco**: ninguém passa, nem subindo nem descendo;
+ * - o terreno tapa a visão, e de cima se enxerga mais longe (ver `lineOfSight` e `visionHexes`).
+ */
+export const LEVEL_RULES = {
+  climbCost: 1,
+  cliff: 2,
+  /** Hexágonos a mais que se enxerga de cima, olhando para uma cota mais baixa. */
+  highGroundSight: 1,
+} as const;
+
+/** Cota de um hexágono (0 em terreno plano). */
+export const levelOf = (area: HexArea, h: HexCoord): number => area.level?.(h) ?? 0;
+
+/** Custo de passar de `a` para o vizinho `b`, ou `null` se há um barranco entre os dois. */
+export function stepCost(area: HexArea, a: HexCoord, b: HexCoord): number | null {
+  if (!area.level) return 1;
+  const climb = area.level(b) - area.level(a);
+  if (Math.abs(climb) >= LEVEL_RULES.cliff) return null;
+  return climb > 0 ? 1 + LEVEL_RULES.climbCost : 1;
+}
+
+/** Movimento que um caminho gasta a partir de `from` (sem a origem): os passos e as subidas. */
+export function pathCost(area: HexArea, from: HexCoord, path: readonly HexCoord[]): number {
+  let cost = 0;
+  let at = from;
+  for (const h of path) {
+    cost += stepCost(area, at, h) ?? 1;
+    at = h;
+  }
+  return cost;
+}
+
+/** O começo do caminho que cabe em `budget` de movimento. */
+export function cutPath(area: HexArea, from: HexCoord, path: readonly HexCoord[], budget: number): HexCoord[] {
+  const out: HexCoord[] = [];
+  let left = budget;
+  let at = from;
+  for (const h of path) {
+    left -= stepCost(area, at, h) ?? 1;
+    if (left < 0) break;
+    out.push(h);
+    at = h;
+  }
+  return out;
+}
+
+/** A mesma área com relevo: `levels` dá a cota de cada hexágono (chave de `hexKey`; sem entrada, 0). */
+export const withLevels = (area: HexArea, levels: Pick<ReadonlyMap<string, number>, 'get'>): HexArea => ({
+  ...area,
+  level: (h) => levels.get(hexKey(h)) ?? 0,
+});
 
 function makeArea(hexes: HexCoord[]): HexArea {
   const keys = new Set(hexes.map(hexKey));
@@ -149,32 +207,37 @@ export function circleArea(center: HexCoord, radius: number): HexArea {
 }
 
 /**
- * Busca em largura a partir de `from`, sem atravessar hexágonos bloqueados.
- * Devolve, para cada hexágono atingível em até `steps` passos (exceto a origem),
- * o custo e o hexágono anterior no caminho mais curto.
+ * Caminhos mais baratos a partir de `from`, sem atravessar hexágonos bloqueados nem barrancos.
+ * Devolve, para cada hexágono atingível gastando até `steps` de movimento (exceto a origem), o
+ * custo e o hexágono anterior no caminho. Cada passo custa 1 (mais a subida, ver `stepCost`) e
+ * o que `extra` cobrar pelo hexágono em que se entra.
  */
 export function reachableHexes(
   from: HexCoord,
   steps: number,
   area: HexArea,
   blocked: ReadonlySet<string> = new Set(),
+  extra?: (key: string) => number,
 ): Map<string, { coord: HexCoord; cost: number; prev: string }> {
   const out = new Map<string, { coord: HexCoord; cost: number; prev: string }>();
   const startKey = hexKey(from);
-  const seen = new Set([startKey]);
-  let frontier = [from];
-  for (let cost = 1; cost <= steps && frontier.length; cost++) {
-    const next: HexCoord[] = [];
-    for (const h of frontier) {
-      for (const n of hexNeighbors(h)) {
+  // fila de prioridade por baldes (custos inteiros e pequenos): no plano, é a busca em largura
+  const buckets: { coord: HexCoord; key: string }[][] = [[{ coord: from, key: startKey }]];
+  for (let c = 0; c < buckets.length; c++) {
+    for (const { coord, key } of buckets[c] ?? []) {
+      // já saiu por um custo menor
+      if (key !== startKey && out.get(key)!.cost !== c) continue;
+      for (const n of hexNeighbors(coord)) {
         const k = hexKey(n);
-        if (seen.has(k) || !area.has(n) || blocked.has(k)) continue;
-        seen.add(k);
-        out.set(k, { coord: n, cost, prev: hexKey(h) });
-        next.push(n);
+        if (k === startKey || !area.has(n) || blocked.has(k)) continue;
+        const step = stepCost(area, coord, n);
+        if (step === null) continue;
+        const cost = c + step + (extra?.(k) ?? 0);
+        if (cost > steps || cost >= (out.get(k)?.cost ?? Infinity)) continue;
+        out.set(k, { coord: n, cost, prev: key });
+        (buckets[cost] ??= []).push({ coord: n, key: k });
       }
     }
-    frontier = next;
   }
   return out;
 }

@@ -152,11 +152,15 @@ export class AuraLayer {
   /** Instante (relógio do tabuleiro) da última mudança: a cortina sobe a partir dele. */
   private changedAt = -Infinity;
   private needsStamp = false;
+  /** Altura da cortina escrita na geometria. */
+  private wallHeight = 0;
 
   constructor(
     readonly style: AuraStyle,
     textures: AuraTextures,
     renderOrder: number,
+    /** Altura do terreno em cada hexágono (sem isto, tudo em y = 0). */
+    private readonly height: (h: HexCoord) => number = () => 0,
   ) {
     this.fill = new THREE.Mesh(
       new THREE.BufferGeometry(),
@@ -223,7 +227,7 @@ export class AuraLayer {
     if (this.wall) {
       const k = Math.min(1, (t - this.changedAt) / RISE_TIME);
       const rise = 1 - (1 - k) * (1 - k) * (1 - k);
-      this.wall.scale.y = Math.max(1e-3, (this.style.wall ?? 0) * rise);
+      this.raiseWall(Math.max(1e-3, (this.style.wall ?? 0) * rise));
       this.wall.material.opacity = (this.style.wallOpacity ?? 0.5) * b;
     }
   }
@@ -246,9 +250,26 @@ export class AuraLayer {
     const sides = inset ? [...this.keys].flatMap((k) => auraOutline([k])) : auraOutline(this.keys, this.inside);
     const scale = inset ?? 1;
     const rim = inset ? { outer: inset, inner: inset - INSET_RIM } : { outer: RIM_OUTER, inner: RIM_INNER };
-    replace(this.fill, fillGeometry(this.keys, FILL_RADIUS * scale));
-    replace(this.rim, rimGeometry(sides, rim.outer, rim.inner));
-    if (this.wall) replace(this.wall, wallGeometry(sides, WALL_RADIUS * scale));
+    replace(this.fill, fillGeometry(this.keys, FILL_RADIUS * scale, this.height));
+    replace(this.rim, rimGeometry(sides, rim.outer, rim.inner, this.height));
+    if (this.wall) replace(this.wall, wallGeometry(sides, WALL_RADIUS * scale, this.height));
+    this.wallHeight = 0;
+  }
+
+  /** Estica a cortina até `h` acima do terreno (o pé de cada lado fica na altura do hexágono). */
+  private raiseWall(h: number): void {
+    const wall = this.wall;
+    if (!wall || Math.abs(h - this.wallHeight) < 1e-4) return;
+    const pos = wall.geometry.getAttribute('position');
+    if (!pos) return;
+    // `wallGeometry`: quatro vértices por lado, os dois do pé e os dois do alto
+    for (let i = 0; i < pos.count; i += 4) {
+      const foot = pos.getY(i);
+      pos.setY(i + 2, foot + h);
+      pos.setY(i + 3, foot + h);
+    }
+    pos.needsUpdate = true;
+    this.wallHeight = h;
   }
 }
 
@@ -262,18 +283,20 @@ function replace(mesh: THREE.Mesh, geometry: THREE.BufferGeometry): void {
 }
 
 /** Um leque de 6 triângulos por hexágono, com uv radial (centro em 0,5). */
-function fillGeometry(keys: ReadonlySet<string>, radius: number): THREE.BufferGeometry {
+function fillGeometry(keys: ReadonlySet<string>, radius: number, height: (h: HexCoord) => number): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
   for (const key of keys) {
-    const c = hexToWorld(parseKey(key), 1);
+    const hex = parseKey(key);
+    const c = hexToWorld(hex, 1);
+    const y = height(hex) + FILL_Y;
     const base = pos.length / 3;
-    pos.push(c.x, FILL_Y, c.z);
+    pos.push(c.x, y, c.z);
     uv.push(0.5, 0.5);
     for (let k = 0; k < 6; k++) {
       const a = (k * Math.PI) / 3;
-      pos.push(c.x + Math.cos(a) * radius, FILL_Y, c.z + Math.sin(a) * radius);
+      pos.push(c.x + Math.cos(a) * radius, y, c.z + Math.sin(a) * radius);
       uv.push(0.5 + Math.cos(a) * 0.5, 0.5 + Math.sin(a) * 0.5);
       index.push(base, base + 1 + ((k + 1) % 6), base + 1 + k);
     }
@@ -282,7 +305,7 @@ function fillGeometry(keys: ReadonlySet<string>, radius: number): THREE.BufferGe
 }
 
 /** Uma faixa (trapézio) em cada lado de fronteira. */
-function rimGeometry(sides: readonly AuraSide[], outer: number, inner: number): THREE.BufferGeometry {
+function rimGeometry(sides: readonly AuraSide[], outer: number, inner: number, height: (h: HexCoord) => number): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
@@ -291,7 +314,7 @@ function rimGeometry(sides: readonly AuraSide[], outer: number, inner: number): 
     const base = pos.length / 3;
     for (const r of [outer, inner]) {
       for (const a of [angle - Math.PI / 6, angle + Math.PI / 6]) {
-        pos.push(c.x + Math.cos(a) * r, RIM_Y, c.z + Math.sin(a) * r);
+        pos.push(c.x + Math.cos(a) * r, height(hex) + RIM_Y, c.z + Math.sin(a) * r);
         uv.push(0, 0);
       }
     }
@@ -300,8 +323,8 @@ function rimGeometry(sides: readonly AuraSide[], outer: number, inner: number): 
   return build(pos, uv, index);
 }
 
-/** Uma parede de altura 1 em cada lado de fronteira (a malha é esticada pela altura do estilo). */
-function wallGeometry(sides: readonly AuraSide[], radius: number): THREE.BufferGeometry {
+/** Uma parede em cada lado de fronteira, ainda sem altura (ver `AuraLayer.raiseWall`). */
+function wallGeometry(sides: readonly AuraSide[], radius: number, height: (h: HexCoord) => number): THREE.BufferGeometry {
   const pos: number[] = [];
   const uv: number[] = [];
   const index: number[] = [];
@@ -310,7 +333,7 @@ function wallGeometry(sides: readonly AuraSide[], radius: number): THREE.BufferG
     const base = pos.length / 3;
     for (const y of [0, 1]) {
       for (const a of [angle - Math.PI / 6, angle + Math.PI / 6]) {
-        pos.push(c.x + Math.cos(a) * radius, y, c.z + Math.sin(a) * radius);
+        pos.push(c.x + Math.cos(a) * radius, height(hex), c.z + Math.sin(a) * radius);
         uv.push(0, y);
       }
     }

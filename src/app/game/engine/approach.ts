@@ -67,7 +67,7 @@ export function approachPreview(
   const from = state.positions[activeAgent(state)];
   if (!from) return { surrender: [], roll: [], flee: [] };
   // só quem o agente alcança direto (sem parede nem porta fechada no meio)
-  return resolveApproach(from, state.enemies, approachZonesFor(state), sightBlockers(state, world));
+  return resolveApproach(from, state.enemies, approachZonesFor(state), sightBlockers(state, world), world.area);
 }
 
 /**

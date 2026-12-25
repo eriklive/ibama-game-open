@@ -94,6 +94,8 @@ export interface MapDoc {
   rows: number;
   /** Chão: uma linha de texto por fileira, uma letra por coluna (ver `GROUND_CODE`). */
   ground: string[];
+  /** Relevo: a cota de cada hexágono, um dígito por coluna (ver `parseLevels`). O construtor ainda não pinta. */
+  levels?: string[];
   trees: HexCoord[];
   walls: HexCoord[];
   doors: DocDoor[];
@@ -107,6 +109,8 @@ export interface MapDoc {
   enemies: DocEnemy[];
   /** Missão num círculo, com mundo de mata em volta (`margin` passos além do círculo). */
   mission?: { center: HexCoord; radius: number; margin: number };
+  /** Sem missão: mundo de mata em volta do retângulo, até este raio do meio (ver `surroundWorld`). */
+  surround?: number;
   /**
    * O resto do `GameMap` que o construtor ainda não edita (objetivos, itens escondidos, quadro de
    * chaves, o que queimar…): vai e volta intacto, em JSON.
@@ -115,7 +119,7 @@ export interface MapDoc {
 }
 
 /** Letra de cada chão nas linhas de `MapDoc.ground`. */
-export const GROUND_CODE: Record<Ground, string> = { grass: 'g', runway: 'r', apron: 'a', floor: 'f', dirt: 'd' };
+export const GROUND_CODE: Record<Ground, string> = { grass: 'g', runway: 'r', apron: 'a', floor: 'f', dirt: 'd', mud: 'm', stream: 's', pond: 'p' };
 const CODE_GROUND = Object.fromEntries(Object.entries(GROUND_CODE).map(([g, c]) => [c, g])) as Record<string, Ground>;
 
 /** Nome de cada chão na interface. */
@@ -125,6 +129,9 @@ export const GROUND_LABEL: Record<Ground, string> = {
   floor: 'Piso',
   runway: 'Asfalto',
   apron: 'Pátio',
+  mud: 'Barro',
+  stream: 'Água barrenta',
+  pond: 'Cava alagada',
 };
 
 // ---------- leitura ----------
@@ -890,6 +897,8 @@ export function parseDoc(json: unknown): MapDoc {
     starts: o.starts ?? [],
     enemies: o.enemies ?? [],
     ...(o.mission ? { mission: o.mission } : {}),
+    ...(Array.isArray(o.levels) ? { levels: o.levels.map(String) } : {}),
+    ...(typeof o.surround === 'number' ? { surround: o.surround } : {}),
     ...(o.extras ? { extras: o.extras } : {}),
   };
 }

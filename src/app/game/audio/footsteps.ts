@@ -8,7 +8,7 @@ import { creak } from './sounds';
  * o piso `_` é o mesmo no hangar e na casa, então quem decide é a estrutura em que o hexágono
  * fica: concreto no hangar, tábuas na casa.
  */
-export type Surface = 'terra' | 'asfalto' | 'patio' | 'hangar' | 'madeira' | 'mato';
+export type Surface = 'terra' | 'asfalto' | 'patio' | 'hangar' | 'madeira' | 'mato' | 'lama';
 
 /** Calçado: bota do agente ou galocha do garimpeiro (mais macia, menos grão). */
 export type Boot = 'agente' | 'galocha';
@@ -18,6 +18,9 @@ export function surfaceAt(map: GameMap, hex: HexCoord): Surface {
   switch (ground) {
     case 'dirt':
       return 'terra';
+    case 'mud':
+    case 'stream':
+      return 'lama';
     case 'runway':
       return 'asfalto';
     case 'apron':
@@ -71,6 +74,11 @@ export function step(e: AudioEngine, surface: Surface, t: number, o: StepOpts = 
           dur: 0.012,
           gain: 0.08 * g * grit,
         });
+      break;
+    case 'lama':
+      // a sola afunda (grave, abafado) e desgruda com um estalo molhado
+      e.noise({ ...P, t, kind: 'pink', type: 'lowpass', f: rnd(320, 460), Q: 0.8, dur: 0.12, gain: 0.6 * g });
+      e.noise({ ...P, t: t + 0.07, kind: 'pink', type: 'bandpass', f: rnd(1100, 1500), Q: 2.2, dur: 0.08, a: 0.02, gain: 0.3 * g });
       break;
     case 'mato':
       e.noise({

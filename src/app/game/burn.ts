@@ -30,7 +30,13 @@ export interface Burnable {
    * `olhar dentro` e `queimar` (ver `plane.ts`).
    */
   inspect?: boolean;
+  /** Está escondido: só se queima depois de achado o item escondido (`HiddenItem`) deste id. */
+  hiddenBy?: string;
 }
+
+/** Já dá para ver o alvo: nunca esteve escondido, ou alguém já o descobriu. */
+export const exposed = (target: Burnable, found: ReadonlySet<string>): boolean =>
+  !target.hiddenBy || found.has(target.hiddenBy);
 
 /** Distância do agente até o hexágono mais próximo do alvo. */
 export const distanceTo = (agent: HexCoord, target: Burnable): number =>

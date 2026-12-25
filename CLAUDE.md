@@ -17,6 +17,7 @@ Textos, nomes e comentários em português.
 | `src/app/ui/hud/hud-base.css` | Base visual compartilhada da HUD (botões, `.paper`, `.stencil`, `.pad-glyph`, `.objective`, `.sr-only`, `fade-in`, `slap`). |
 | `src/app/screens/<tela>/` | Uma tela por rota. **Orquestra**: liga estado, tabuleiro 3D e componentes de UI. |
 | `src/app/game/map-doc/` | O mapa como dados (`MapDoc`, JSON) e as ferramentas do construtor: operações puras, conversão para `GameMap`, conferência, desfazer. Tudo com spec. |
+| `src/app/game/garimpo-map.ts`, `garimpo-models.ts` | A fase 2: o esboço, as cotas, os rastros, as máquinas camufladas; e os objetos 3D do garimpo. |
 | `src/app/game/fases/` | Fases oficiais em JSON (exportadas do Estúdio; o nome do arquivo é o id). O `index.ts` é gerado (`npm run fases`). |
 | `src/app/studio/` | **Estúdio** (`#/estudio`, carregado só quando aberto): construtor de mapa 3D e navegador de assets. Catálogo do que se põe no mapa em `studio/catalog.ts`. Ver `docs/estudio.md`. |
 
@@ -80,6 +81,21 @@ medida própria), `ui/back-button` (o Voltar vermelho, nas fichas e dentro do av
 Ao mover o CSS de uma classe para um componente, procure **todos** os usos dela no HTML das telas
 (`grep -rn 'nome-da-classe' src/app`): marcação que ficou para trás perde o estilo em silêncio. Do
 lado da regra: `doorMenuOptions` em `game/door.ts` monta as fichas da porta como função pura.
+
+## Desníveis (relevo)
+
+Um mapa com `GameMap.levels` tem cotas em degraus. Regra em `game/hex.ts` (`LEVEL_RULES`):
+subir um degrau custa +1, descer só o passo, dois ou mais degraus são um **barranco** (ninguém
+passa). O terreno tapa a visão e quem está no alto enxerga 1 hexágono mais longe para baixo.
+
+- Custo de caminho é `pathCost`/`reachableHexes`, nunca `path.length`; cortar um caminho pelo
+  movimento é `cutPath`. `lineOfSight` recebe a área.
+- No 3D, a altura de um hexágono é `elevation(area, h)` (`world.ts`); nada de supor `y = 0`: use
+  `worldOf`, `groundAt` ou `terrainAt` do `HexBoard`.
+- Estruturas, paredes e portas só em cota 0. O construtor do Estúdio preserva as cotas de um mapa
+  copiado, mas ainda não as pinta.
+- Máquina escondida: `machines` (o modelo e os hexágonos) + `hidden` com `hexes`/`uncover` (a
+  folhagem) + `burnables` com `hiddenBy` (só queima depois de achada).
 
 ## Antes de terminar
 

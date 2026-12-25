@@ -12,7 +12,11 @@ export interface HexTile {
   /** Cor mostrada agora e brilho (emissivo) próprio. */
   color: THREE.Color;
   emissive: THREE.Color;
-  /** Altura-alvo (a animação aproxima `y` dela). */
+  /** Altura do terreno (0 sem relevo): `y` descansa nela. */
+  ground: number;
+  /** Esticada do prisma para baixo, para o lado cobrir o degrau (1 = normal). */
+  depth: number;
+  /** Quanto flutua acima do terreno (a animação leva `y` até `ground + lift`). */
   lift: number;
   y: number;
   /** Dentro do raio carregado. */
@@ -30,6 +34,28 @@ export interface HexTile {
 export const TILT_HIDDEN = Math.PI / 2 + 0.6;
 /** Quanto o hexágono sobe no meio do giro (de pé). */
 const TILT_LIFT = 0.9;
+
+/** Relevo de um chão instanciado: altura do topo e quanto o prisma estica para baixo (1 = normal). */
+export interface Relief {
+  height(h: HexCoord): number;
+  depth(h: HexCoord): number;
+}
+
+/** Lados do prisma em cor de terra cortada, com faixas: é o que se vê nos barrancos. */
+export function earthSides(shader: { vertexShader: string; fragmentShader: string }): void {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying float vEarth;\nvarying float vEarthY;')
+    .replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\nvEarth = 1.0 - step(0.5, abs(normal.y));\nvEarthY = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).y;',
+    );
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', '#include <common>\nvarying float vEarth;\nvarying float vEarthY;')
+    .replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\nvec3 earth = mix(vec3(0.24, 0.115, 0.05), vec3(0.36, 0.19, 0.085), step(0.5, fract(vEarthY * 1.35)));\ndiffuseColor.rgb = mix(diffuseColor.rgb, earth, vEarth * 0.9);',
+    );
+}
 
 interface Decal {
   mesh: THREE.InstancedMesh;
@@ -69,6 +95,8 @@ export class TileField {
     size: number,
     baseColor: (h: HexCoord) => number,
     outline: THREE.LineBasicMaterial,
+    /** Relevo: a altura de cada hexágono e quanto o lado dele desce. */
+    relief?: Relief,
   ) {
     const n = hexes.length;
     const material = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 });
@@ -80,6 +108,7 @@ export class TileField {
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vInstanceEmissive;')
         .replace('vec3 totalEmissiveRadiance = emissive;', 'vec3 totalEmissiveRadiance = emissive + vInstanceEmissive;');
+      if (relief) earthSides(shader);
     };
     this.mesh = new THREE.InstancedMesh(prism, material, Math.max(1, n));
     this.mesh.count = n;
@@ -114,7 +143,7 @@ export class TileField {
       const color = new THREE.Color(baseColor(coord));
       const tile: HexTile = {
         coord, index, x: p.x, z: p.z, baseColor: color, color: color.clone(), emissive: new THREE.Color(0),
-        lift: 0, y: 0, visible: true, attached: [], tilt: 0,
+        ground: relief?.height(coord) ?? 0, depth: relief?.depth(coord) ?? 1, lift: 0, y: relief?.height(coord) ?? 0, visible: true, attached: [], tilt: 0,
       };
       this.tiles.set(hexKey(coord), tile);
       this.list.push(tile);
@@ -241,7 +270,7 @@ export class TileField {
   /** Matriz do hexágono: no lugar, girando na virada ou escondido. */
   private tileMatrix(t: HexTile): THREE.Matrix4 {
     if (!t.visible || t.tilt >= TILT_HIDDEN) return ZERO;
-    this.m.makeTranslation(t.x, t.y, t.z);
+    this.m.makeScale(1, t.depth, 1).setPosition(t.x, t.y, t.z);
     if (t.tilt <= 0) return this.m;
     this.m.makeTranslation(t.x, t.y + Math.sin(Math.min(t.tilt, Math.PI / 2)) * TILT_LIFT, t.z);
     return this.m.multiply(this.turn.makeRotationAxis(this.tiltAxis, -t.tilt));

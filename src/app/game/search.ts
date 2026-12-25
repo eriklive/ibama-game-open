@@ -36,6 +36,13 @@ export interface HiddenItem {
   /** O que se destaca no zoom do móvel ("Uma coronha de madeira…"). */
   glimpse: string;
   spot: HexCoord;
+  /** Hexágonos que ele ocupa, quando é mais que o `spot` (a máquina sob a folhagem). */
+  hexes?: HexCoord[];
+  /**
+   * Não é algo que se leva, é algo que se descobre: os textos do zoom no lugar de "Toque nela
+   * para pegar" (a folhagem sai e o que estava embaixo fica no mapa).
+   */
+  uncover?: { hint: string; button: string; item: string };
   /** Aviso quando é achado ("Arma apreendida!"). */
   seized: string;
   /** Cômodo em que se rola percepção ao entrar (colunas e fileiras, inclusive). */
@@ -52,8 +59,12 @@ export const chance = (target: number, sides: number = SEARCH_RULES.die): number
 /** Algum passo do caminho (ou a posição de partida) cai dentro do cômodo. */
 export const entersRoom = (path: readonly HexCoord[], room: HexRect): boolean => path.some((h) => inStructure(h, room));
 
+/** Hexágonos que o esconderijo ocupa. */
+export const hiddenHexes = (item: Pick<HiddenItem, 'spot' | 'hexes'>): readonly HexCoord[] => item.hexes ?? [item.spot];
+
 /** Colado no móvel: dá para inspecionar. */
-export const canReach = (agent: HexCoord, spot: HexCoord): boolean => hexDistance(agent, spot) === 1;
+export const canReach = (agent: HexCoord, item: Pick<HiddenItem, 'spot' | 'hexes'>): boolean =>
+  Math.min(...hiddenHexes(item).map((h) => hexDistance(agent, h))) === 1;
 
 /**
  * Precisa rolar percepção: o agente `who` entrou (pelo `path`) no cômodo do móvel `id`, ainda

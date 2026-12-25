@@ -22,6 +22,7 @@ const ctx = (over: Partial<TapContext> = {}): TapContext => ({
   doors: new Map([[hexKey({ col: 5, row: 5 }), door('trancada')]]),
   enemies: [],
   burned: new Set(),
+  found: new Set(),
   panelNoticed: false,
   spots: [],
   ...over,
@@ -80,5 +81,16 @@ describe('nearestStop e farRoute', () => {
     expect(route.hex.col).toBe(3);
     expect(route.path.length).toBe(3);
     expect(farRoute({ col: 0, row: 0 }, () => false, new Set(), rectArea(6, 6), new Set())).toBeNull();
+  });
+});
+
+describe('alvo escondido (a máquina sob a folhagem)', () => {
+  const hexes = [{ col: 5, row: 5 }, { col: 5, row: 6 }];
+  const map = { burnables: [{ id: 'maq', name: 'a máquina', short: 'máquina', hexes, hiddenBy: 'folhas' }] } as unknown as TapContext['map'];
+
+  it('só vira alvo de queima depois de achado', () => {
+    expect(tapTargetOf('maq', ctx({ map }))).toBeNull();
+    expect(tapTargetList(ctx({ map })).map((t) => t.id)).not.toContain('maq');
+    expect(tapTargetOf('maq', ctx({ map, found: new Set(['folhas']) }))?.what.kind).toBe('burn');
   });
 });

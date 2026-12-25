@@ -5,7 +5,8 @@ import type { KeyPanel } from './plane';
 import { EnemySpawn } from './enemies';
 import type { Objective } from './mission';
 import type { HiddenItem } from './search';
-import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea } from './hex';
+import { HexArea, HexCoord, circleArea, hexDistance, hexKey, rectArea, withLevels } from './hex';
+import { garimpoMap } from './garimpo-map';
 import { Terrain, openWorld } from './world';
 import { inStructure, wallAxis } from './structure';
 import { FASES } from './fases';
@@ -26,10 +27,11 @@ export type CoverKind =
   | 'bed'
   | 'nightstand'
   | 'shelves'
-  | 'tv';
+  | 'tv'
+  | 'tent' | 'drums' | 'sluice' | 'pump';
 
 /** Tipo de chão de um hexágono (só muda a aparência; quem bloqueia são paredes e árvores). */
-export type Ground = 'grass' | 'runway' | 'apron' | 'floor' | 'dirt';
+export type Ground = 'grass' | 'runway' | 'apron' | 'floor' | 'dirt' | 'mud' | 'stream' | 'pond';
 
 /** Retângulo de hexágonos (colunas e fileiras, inclusive): a planta de uma estrutura. */
 export interface HexRect {
@@ -78,6 +80,18 @@ export interface MapModel extends HexCoord {
   blocks?: 'high' | 'low';
 }
 
+/**
+ * Máquina pesada (retroescavadeira) sob uma camuflagem de folhagem: ocupa o hexágono `center` e
+ * os seis em volta, bloqueando passagem e visão. `id` é o do item em `hidden` que tira a folhagem.
+ */
+export interface Machine {
+  id: string;
+  center: HexCoord;
+  /** Giro em graus. */
+  rot: number;
+  hexes: HexCoord[];
+}
+
 export interface GameMap {
   id: string;
   name: string;
@@ -107,6 +121,12 @@ export interface GameMap {
   /** Chão de cada hexágono (chave de `hexKey`); sem isso, o tabuleiro azul de teste. */
   ground?: ReadonlyMap<string, Ground>;
   /**
+   * Relevo: a cota de cada hexágono, em degraus (chave de `hexKey`; sem entrada, 0). Um degrau
+   * é uma subida que gasta movimento; dois ou mais, um barranco que ninguém passa (ver
+   * `LEVEL_RULES`). Estruturas, paredes e portas só ficam em terreno de cota 0.
+   */
+  levels?: ReadonlyMap<string, number>;
+  /**
    * Carga empilhada que serve de cobertura (ver `COVER_HEIGHT`): a alta bloqueia passagem e
    * visão, como parede; a baixa só bloqueia passagem e esconde quem está colado nela.
    */
@@ -132,8 +152,14 @@ export interface GameMap {
    * aproxima a câmera, com a chave destacada. Sem a chave o avião fica trancado (ver `plane.ts`).
    */
   keyPanel?: KeyPanel;
+  /** Máquinas camufladas (ver `Machine`). */
+  machines?: Machine[];
+  /** Rastros de esteira no chão: cada um, os hexágonos por onde a máquina passou, em ordem. */
+  tracks?: HexCoord[][];
   /** O que a equipe pode queimar (o avião, os suprimentos do garimpo). */
   burnables?: Burnable[];
+  /** Prazo mostrado na ficha: passou dele, a operação está atrasada (sem isto, 5 turnos). */
+  deadline?: { turns: number; text: string };
   /** Objetivos da missão (aparecem numa ficha na tela). */
   objectives?: Objective[];
   /** Inimigos e suas rotas de patrulha. */
@@ -143,7 +169,7 @@ export interface GameMap {
    * dele; sem isso, o retângulo `cols` × `rows` inteiro é jogável.
    */
   mission?: { center: HexCoord; radius: number };
-  /** Mundo de cenário em volta da missão, até `radius` passos do centro dela. */
+  /** Mundo de cenário em volta, até `radius` passos do centro (ver `worldCenter`). */
   world?: { radius: number; terrain: (h: HexCoord) => Terrain };
 }
 
@@ -185,6 +211,10 @@ export const CHARACTERS: Character[] = [
  * `R` suprimentos do garimpo (pilha alta de caixas, galões e mangueiras: dá para queimar)
  *
  * `K` quadro de chaves (alto, encostado na parede do fundo; ver `keyPanel`)
+ *
+ * Garimpo: `,` barro · `w` água barrenta (passa) · `o` cava alagada (o relevo é que impede de
+ * entrar, ver `levels`) · `V` barraca de lona (alta; uma coluna de `V` vira uma barraca comprida) ·
+ * `d` tambores · `c` calha de lavagem · `p` motobomba (baixos)
  */
 export function parseLayout(
   layout: readonly string[],
@@ -201,10 +231,11 @@ export function parseLayout(
     '.': 'grass', T: 'grass', '#': 'floor', _: 'floor', D: 'floor', A: 'floor', '=': 'runway', ':': 'apron', '~': 'dirt',
     B: 'floor', b: 'floor', M: 'floor', S: 'floor', G: 'floor', f: 'floor', m: 'floor', P: 'floor', R: 'floor', K: 'floor',
     L: 'floor', n: 'floor', E: 'floor', t: 'floor',
+    ',': 'mud', w: 'stream', o: 'pond', V: 'dirt', d: 'dirt', p: 'dirt', c: 'mud',
   };
   const coverKinds: Record<string, CoverKind> = {
     B: 'crates', b: 'lowCrate', M: 'boxes', S: 'sacks', G: 'cages', m: 'table', P: 'shelf', R: 'supplies', K: 'keys',
-    L: 'bed', n: 'nightstand', E: 'shelves', t: 'tv',
+    L: 'bed', n: 'nightstand', E: 'shelves', t: 'tv', V: 'tent', d: 'drums', c: 'sluice', p: 'pump',
   };
   layout.forEach((line, row) => {
     if (line.length !== cols) throw new Error(`Linha ${row} do mapa tem ${line.length} colunas (esperado: ${cols})`);
@@ -243,6 +274,10 @@ export const COVER_HEIGHT: Record<CoverKind, 'high' | 'low'> = {
   nightstand: 'low',
   shelves: 'high',
   tv: 'low',
+  tent: 'high',
+  drums: 'low',
+  sluice: 'low',
+  pump: 'low',
 };
 
 const coverOf = (map: GameMap, height: 'high' | 'low'): HexCoord[] => [
@@ -252,19 +287,33 @@ const coverOf = (map: GameMap, height: 'high' | 'low'): HexCoord[] => [
 
 const areas = new WeakMap<GameMap, HexArea>();
 
+/** As cotas do mapa; fora do desenho (cenário), a do hexágono da borda mais perto. */
+const edgeLevels = (map: GameMap): Pick<ReadonlyMap<string, number>, 'get'> => {
+  const clamp = (v: number, max: number) => Math.min(max, Math.max(0, v));
+  return {
+    get: (key) => {
+      const own = map.levels!.get(key);
+      if (own !== undefined) return own;
+      const [col, row] = key.split(',').map(Number);
+      return map.levels!.get(hexKey({ col: clamp(col, map.cols - 1), row: clamp(row, map.rows - 1) }));
+    },
+  };
+};
+
 /** Região jogável do mapa: o círculo da missão ou, sem missão, o retângulo inteiro. */
 export function playArea(map: GameMap): HexArea {
   let area = areas.get(map);
   if (!area) {
     area = map.mission ? circleArea(map.mission.center, map.mission.radius) : rectArea(map.cols, map.rows);
+    if (map.levels) area = withLevels(area, edgeLevels(map));
     areas.set(map, area);
   }
   return area;
 }
 
-/** Hexágonos em que ninguém entra e através dos quais ninguém enxerga: paredes, árvores, o avião e a carga alta. */
+/** Hexágonos em que ninguém entra e através dos quais ninguém enxerga: paredes, árvores, o avião, as máquinas e a carga alta. */
 export const blockedHexes = (map: GameMap): Set<string> =>
-  new Set([...map.walls, ...(map.trees ?? []), ...(map.plane ?? []), ...coverOf(map, 'high')].map(hexKey));
+  new Set([...map.walls, ...(map.trees ?? []), ...(map.plane ?? []), ...(map.machines ?? []).flatMap((x) => x.hexes), ...coverOf(map, 'high')].map(hexKey));
 
 /** Carga baixa: ninguém entra, mas não bloqueia a visão (só esconde quem está colado nela). */
 export const lowCoverHexes = (map: GameMap): Set<string> => new Set(coverOf(map, 'low').map(hexKey));
@@ -514,18 +563,7 @@ const CODE_MAPS: GameMap[] = [
       },
     ],
   },
-  {
-    id: 'garimpo',
-    name: 'Garimpo',
-    subtitle: 'Em breve',
-    phase: 2,
-    cols: 27,
-    rows: 11,
-    available: false,
-    starts: [{ col: 2, row: 6 }, { col: 1, row: 5 }, { col: 1, row: 7 }],
-    walls: [],
-    enemies: [],
-  },
+  garimpoMap(parseLayout),
   {
     id: 'zona-de-dragagem',
     name: 'Zona de dragagem',

@@ -5,7 +5,7 @@
  * `what` (ver `GameScreen.tapTarget`).
  */
 import type { Burnable } from './burn';
-import { canBurn } from './burn';
+import { canBurn, exposed } from './burn';
 import { Door, isOpen, nextToDoor } from './door';
 import type { EnemyState } from './enemies';
 import { HexArea, HexCoord, pathTo, reachableHexes } from './hex';
@@ -13,7 +13,7 @@ import { INTERROGATION_RULES, hasDialogue, inAura } from './interrogation';
 import type { GameMap } from './maps';
 import { npcClass } from './npc-dialogue';
 import { nextToPanel } from './plane';
-import { HiddenItem, canReach } from './search';
+import { HiddenItem, canReach, hiddenHexes } from './search';
 
 /** Prefixo do id de alvo das portas fechadas (`porta:<col,row>`). */
 export const DOOR_TARGET = 'porta:';
@@ -49,6 +49,8 @@ export interface TapContext {
   readonly doors: ReadonlyMap<string, Door>;
   readonly enemies: readonly EnemyState[];
   readonly burned: ReadonlySet<string>;
+  /** Esconderijos já achados (o que estava escondido passa a valer como alvo de queima). */
+  readonly found: ReadonlySet<string>;
   /** O quadro de chaves foi percebido e a chave ainda está lá. */
   readonly panelNoticed: boolean;
   /** Móveis de esconderijos percebidos e ainda não achados. */
@@ -85,7 +87,7 @@ export function tapTargetOf(id: string, ctx: TapContext): TapTarget | null {
     if (!item) return null;
     return {
       id,
-      near: (h) => canReach(h, item.spot),
+      near: (h) => canReach(h, item),
       spare: 0,
       far: `Chegue colado ${item.at} para olhar de perto`,
       what: { kind: 'spot', item },
@@ -102,7 +104,7 @@ export function tapTargetOf(id: string, ctx: TapContext): TapTarget | null {
       what: { kind: 'npc', enemy: e },
     };
   }
-  const t = (ctx.map?.burnables ?? []).find((b) => b.id === id && !ctx.burned.has(b.id));
+  const t = (ctx.map?.burnables ?? []).find((b) => b.id === id && !ctx.burned.has(b.id) && exposed(b, ctx.found));
   return t
     ? {
         id,
@@ -120,12 +122,12 @@ export function tapTargetOf(id: string, ctx: TapContext): TapTarget | null {
  */
 export function tapTargetList(ctx: TapContext): { id: string; hexes: HexCoord[] }[] {
   const list = (ctx.map?.burnables ?? [])
-    .filter((b) => !ctx.burned.has(b.id))
+    .filter((b) => !ctx.burned.has(b.id) && exposed(b, ctx.found))
     .map((b) => ({ id: b.id, hexes: [...b.hexes] }));
   for (const [key, d] of ctx.doors) if (!isOpen(d)) list.push({ id: DOOR_TARGET + key, hexes: [d.hex] });
   const panel = ctx.map?.keyPanel;
   if (panel && ctx.panelNoticed) list.push({ id: KEY_TARGET, hexes: [panel.spot] });
-  for (const h of ctx.spots) list.push({ id: SPOT_TARGET + h.id, hexes: [h.spot] });
+  for (const h of ctx.spots) list.push({ id: SPOT_TARGET + h.id, hexes: [...hiddenHexes(h)] });
   return list;
 }
 

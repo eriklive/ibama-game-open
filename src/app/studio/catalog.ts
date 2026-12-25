@@ -32,7 +32,7 @@ export interface PropEntry {
   /** Onde encosta (o jogo já monta o móvel colado nessa parede). */
   wall?: string;
   /** Grupo na paleta. */
-  group: 'Carga' | 'Móveis' | 'Missão';
+  group: 'Carga' | 'Móveis' | 'Missão' | 'Garimpo';
 }
 
 const height = (kind: CoverKind): 'alta' | 'baixa' => (COVER_HEIGHT[kind] === 'high' ? 'alta' : 'baixa');
@@ -52,6 +52,10 @@ export const PROPS: PropEntry[] = [
   { kind: 'nightstand', name: 'Mesinha', height: height('nightstand'), wall: 'frente', group: 'Móveis' },
   { kind: 'tv', name: 'Rack da TV', height: height('tv'), wall: 'leste', group: 'Móveis' },
   { kind: 'supplies', name: 'Suprimentos', height: height('supplies'), group: 'Missão' },
+  { kind: 'tent', name: 'Barraca de lona', height: height('tent'), group: 'Garimpo' },
+  { kind: 'drums', name: 'Tambores', height: height('drums'), group: 'Garimpo' },
+  { kind: 'sluice', name: 'Calha', height: height('sluice'), group: 'Garimpo' },
+  { kind: 'pump', name: 'Motobomba', height: height('pump'), group: 'Garimpo' },
   { kind: 'keys', name: 'Quadro de chaves', height: height('keys'), wall: 'fundo', group: 'Missão' },
 ];
 

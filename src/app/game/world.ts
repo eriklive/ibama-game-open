@@ -1,11 +1,18 @@
 import type { GameMap, Ground } from './maps';
-import { HexCoord, circleArea, hexKey } from './hex';
+import { HexArea, HexCoord, circleArea, hexKey, levelOf } from './hex';
+import { METER } from './model-catalog';
 
 /** O que existe num hexágono qualquer do mundo: o chão e se há mata (que bloqueia). */
 export interface Terrain {
   ground: Ground;
   tree: boolean;
 }
+
+/** Altura de um degrau de terreno no mundo 3D (uns 80 cm: um barranco de dois degraus passa da cintura). */
+export const LEVEL_HEIGHT = 0.8 * METER;
+
+/** Altura do terreno de um hexágono, em unidades do mundo. */
+export const elevation = (area: HexArea, h: HexCoord): number => levelOf(area, h) * LEVEL_HEIGHT;
 
 /** Pseudoaleatório estável por posição (0..1). */
 export const hashHex = (col: number, row: number, salt = 0): number => {
@@ -49,6 +56,7 @@ function continuation(parts: LayoutParts, trees: ReadonlySet<string>, h: HexCoor
   const ground = parts.ground?.get(hexKey(edge));
   const dist = outCol || outRow;
   if (ground === 'dirt' || ground === 'runway') return dist <= 70 ? { ground: 'dirt', tree: false } : null;
+  if (ground === 'mud' || ground === 'stream') return dist <= 70 ? { ground, tree: false } : null;
   if (ground === 'grass' && !trees.has(hexKey(edge))) {
     const length = 3 + Math.floor(hashHex(edge.col, edge.row, 7) * 12);
     return dist <= length ? { ground: 'grass', tree: false } : null;
@@ -92,4 +100,22 @@ export function openWorld<T extends LayoutParts>(
     return continuation(parts, layoutTrees, h) ?? wilderness(h);
   };
   return { ...parts, trees, ground, mission, world: { radius: mission.radius + margin, terrain } };
+}
+
+/** Hexágono no centro do mundo de cenário: o da missão ou, sem missão, o meio do retângulo. */
+export const worldCenter = (map: Pick<GameMap, 'cols' | 'rows' | 'mission'>): HexCoord =>
+  map.mission?.center ?? { col: Math.floor(map.cols / 2), row: Math.floor(map.rows / 2) };
+
+/**
+ * Mapa retangular (joga-se o desenho inteiro) com um mundo de cenário em volta: a terra e as
+ * clareiras da borda continuam um pouco, e o resto é mata, até `radius` passos do meio.
+ */
+export function surroundWorld<T extends LayoutParts>(parts: T, radius: number): T & Pick<GameMap, 'world'> {
+  const trees = new Set((parts.trees ?? []).map(hexKey));
+  const terrain = (h: HexCoord): Terrain => {
+    const ground = parts.ground?.get(hexKey(h));
+    if (ground) return { ground, tree: trees.has(hexKey(h)) };
+    return continuation(parts, trees, h) ?? wilderness(h);
+  };
+  return { ...parts, world: { radius, terrain } };
 }

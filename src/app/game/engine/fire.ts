@@ -6,7 +6,7 @@
  * (objetivos); aqui viram ações sobre o `GameState`. Quem vê o fogo sai decidido na ação
  * (`planBurn`).
  */
-import { Burnable, canBurn, seeFire } from '../burn';
+import { Burnable, canBurn, exposed, seeFire } from '../burn';
 import { facingBetween } from '../enemies';
 import { HexCoord } from '../hex';
 import { GameState, activeAgent, findEnemy } from './state';
@@ -39,6 +39,7 @@ export function planBurn(
   const agent = activeAgent(state);
   const from = state.positions[agent];
   if (!from || state.burned.includes(target.id) || !canBurn(from, target)) return null;
+  if (!exposed(target, new Set(state.found))) return null;
   return {
     type: 'burn',
     agent,

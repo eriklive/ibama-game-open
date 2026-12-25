@@ -116,7 +116,7 @@ import {
   nextToDoor,
 } from '../../game/door';
 import { BREAK_IN_SCENE, breakInVerdict } from '../../game/break-in-scene';
-import { BURN_RULES, Burnable, burnTarget, canBurn, seeFire } from '../../game/burn';
+import { BURN_RULES, Burnable, burnTarget, canBurn, exposed, seeFire } from '../../game/burn';
 import {
   KEY_PANEL_ID,
   PlaneState,
@@ -183,7 +183,7 @@ import { DOOR_TARGET, TapContext, TapTarget, farRoute, nearestStop, tapTargetLis
 import { approachRulesFor, signed, statBreakdown } from '../../game/stats';
 
 /** Turnos (rodadas) até o carro fugir — por enquanto só aparece na linha do tempo. */
-const MISSION_DEADLINE = 5;
+const MISSION_DEADLINE = { turns: 5, text: 'o carro foge' } as const;
 
 /**
  * Folga (ms) entre um "segura" do slow e o próximo: decisão → rolagem, ou um dado atrás do outro,
@@ -228,6 +228,9 @@ interface PropView {
   title: string;
   /** A peça ("a chave do avião", "a arma"). */
   item: string;
+  /** Como se pega, e o rótulo do botão pelo teclado. */
+  hint: string;
+  button: string;
   /** O que se destaca ("Uma coronha de madeira…"). */
   glimpse: string;
   /** Quem olha (nome). */
@@ -708,7 +711,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (!from) return null;
     const noticed = this.noticed();
     const found = this.found();
-    return (this.map?.hidden ?? []).find((h) => noticed.has(h.id) && !found.has(h.id) && canReach(from, h.spot)) ?? null;
+    return (this.map?.hidden ?? []).find((h) => noticed.has(h.id) && !found.has(h.id) && canReach(from, h)) ?? null;
   });
 
   // ---------- interrogatório ----------
@@ -1015,7 +1018,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (!from) return null;
     const burnables = this.map?.burnables ?? [];
     // o avião (`inspect`) só se queima pelo menu de inspecionar (`planeBurn`)
-    const direct = burnTarget(from, burnables.filter((t) => !t.inspect), this.burned());
+    const direct = burnTarget(from, burnables.filter((t) => !t.inspect && exposed(t, this.found())), this.burned());
     if (direct || !this.planeBurn()) return direct;
     return burnables.find((t) => t.inspect && !this.burned().has(t.id) && canBurn(from, t)) ?? null;
   });
@@ -1126,8 +1129,13 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   });
 
   /** Turno máximo: no último turno o carro foge. */
-  protected readonly deadline = MISSION_DEADLINE;
-  protected readonly late = computed(() => this.round() > MISSION_DEADLINE);
+  protected get deadline(): number {
+    return this.missionDeadline.turns;
+  }
+  protected get missionDeadline(): { turns: number; text: string } {
+    return this.map?.deadline ?? MISSION_DEADLINE;
+  }
+  protected readonly late = computed(() => this.round() > this.deadline);
 
   // ---------- bilhete de objetivos (compacto; abre ao toque) ----------
   protected readonly goalOpen = signal(false);
@@ -2229,6 +2237,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     doors: this.doors(),
     enemies: this.enemies(),
     burned: this.burned(),
+    found: this.found(),
     panelNoticed: this.panelNoticed(),
     spots: this.spotTargets(),
   }));
@@ -2605,7 +2614,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const keys = target === 'keys';
     const spot = keys
       ? this.nearPanel()?.spot
-      : this.noticed().has(target.id) && canReach(from, target.spot) && !this.found().has(target.id) ? target.spot : null;
+      : this.noticed().has(target.id) && canReach(from, target) && !this.found().has(target.id) ? target.spot : null;
     if (!spot) return;
     this.closeApproach();
     this.closeGrouping();
@@ -2627,7 +2636,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
       hidden: keys ? undefined : target,
       spot,
       title: keys ? 'Quadro de chaves' : target.title,
-      item: keys ? 'a chave do avião' : `a ${target.name}`,
+      item: keys ? 'a chave do avião' : (target.uncover?.item ?? `a ${target.name}`),
+      hint: (!keys && target.uncover?.hint) || 'Toque nela para pegar.',
+      button: (!keys && target.uncover?.button) || 'Pegar',
       glimpse: keys ? 'A chave de etiqueta vermelha é a do avião.' : target.glimpse,
       who: this.nameOf(id),
       taken: false,
@@ -3525,9 +3536,9 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     const ring = (min: number, max: number) =>
       hexesInRange(from, max, this.area)
         .filter((h) => !this.solid().has(hexKey(h)))
-        .filter((h) => lineOfSight(from, h, walls))
+        .filter((h) => lineOfSight(from, h, walls, this.area))
         .filter((h) => hexDistance(from, h) > min)
-        .filter((h) => lineOfSight(from, h, walls))
+        .filter((h) => lineOfSight(from, h, walls, this.area))
         .map(hexKey);
     const rules = this.activeApproach();
     const zones = {

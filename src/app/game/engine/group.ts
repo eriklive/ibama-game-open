@@ -9,7 +9,7 @@
  */
 import { commandFree, rallyCost } from '../agent-class';
 import { RallyPlan, followLeader, lineMoves, lineSwapPaths, rallyPoints, toFront } from '../group';
-import { HexCoord, hexKey, sameHex } from '../hex';
+import { HexCoord, hexKey, pathCost, sameHex } from '../hex';
 import {
   GameState,
   World,
@@ -100,7 +100,7 @@ export function planMove(
   const leader = activeAgent(state);
   const paths = new Map<string, HexCoord[]>([[leader, [...path]]]);
   if (!isGrouped(state))
-    return { type: 'move', paths: Object.fromEntries(paths), cost: path.length };
+    return { type: 'move', paths: Object.fromEntries(paths), cost: pathCost(world.area, state.positions[leader], path) };
   const followers = new Map(
     [...positionsOf(state)].filter(([id]) => id !== leader && inGroup(state, id)),
   );
@@ -115,7 +115,7 @@ export function planMove(
   return {
     type: 'move',
     paths: Object.fromEntries(paths),
-    cost: path.length,
+    cost: pathCost(world.area, state.positions[leader], path),
     line: [...paths.keys()],
     ...(plan.left.length ? { left: plan.left } : {}),
   };

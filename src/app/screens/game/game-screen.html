@@ -59,7 +59,7 @@
     }
     @if (goalOpen()) {
       <div class="goal-body" id="goal-list">
-        <span class="goal-op">Op. {{ map?.name }} · no turno {{ deadline }} o carro foge</span>
+        <span class="goal-op">Op. {{ map?.name }} · no turno {{ deadline }} {{ missionDeadline.text }}</span>
         <ul>
           @for (o of objectives(); track o.id) {
             <li [class]="'objective ' + o.state" [class.primary]="o.primary" [attr.data-testid]="'objective-' + o.id">
@@ -487,7 +487,7 @@
         @if (pv.taken) {
           <span data-testid="prop-result">{{ pv.note }}</span>
         } @else {
-          <span data-testid="prop-seen">{{ pv.glimpse }} Toque nela para pegar.</span>
+          <span data-testid="prop-seen">{{ pv.glimpse }} {{ pv.hint }}</span>
           @if (pv.note) {
             <span class="small" data-testid="prop-note">{{ pv.note }}</span>
           }
@@ -496,8 +496,8 @@
       @if (!pv.taken) {
         <!-- pelo teclado: pegar sem tocar na peça -->
         <button type="button" class="paper keyboard-only prop-take" data-testid="prop-take" (click)="takeProp()"
-          [attr.aria-label]="'Pegar ' + pv.item">
-          <span class="stencil">Pegar</span>
+          [attr.aria-label]="pv.button + ' ' + pv.item">
+          <span class="stencil">{{ pv.button }}</span>
           <span class="typed">{{ pv.item }}</span>
         </button>
       }

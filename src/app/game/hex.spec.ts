@@ -12,10 +12,10 @@ describe('mapas e personagens', () => {
     expect(available[0].rows).toBe(12);
   });
 
-  it('o menu tem três fases e só a primeira (o hangar do aeroporto) abre', () => {
+  it('o menu tem três fases e as duas primeiras (o hangar e o garimpo) abrem', () => {
     expect(PHASES.map((m) => [phaseTitle(m), m.available])).toEqual([
       ['Fase 1: Hangar', true],
-      ['Fase 2: Garimpo', false],
+      ['Fase 2: Garimpo', true],
       ['Fase 3: Zona de dragagem', false],
     ]);
     expect(PHASES[0].id).toBe('aeroporto');

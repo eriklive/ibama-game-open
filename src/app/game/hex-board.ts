@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GameMap, Ground, HexRect, StructureKind, doorWall, doorsOf, inStructure, lowCoverHexes, playArea, structureView } from './maps';
 import { buildMapModel } from './map-models';
 import { NPC_TARGET } from './tap-targets';
-import { HEX_STEP, HexArea, HexCoord, hexDistance, hexKey, hexNeighbors, hexToWorld, reachableHexes, sameHex, worldToHex } from './hex';
+import { HEX_STEP, HexArea, HexCoord, hexDistance, hexKey, hexNeighbors, hexToWorld, reachableHexes, sameHex, stepCost, worldToHex } from './hex';
 import { APPROACH_FX, waveArrival, waveBump, waveDuration } from './approach-fx';
 import { CharacterRig, ClipName, LegPose, METER, ModelDef, Pose, restLeg, restPose } from './character-model';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -26,7 +26,8 @@ import {
 import { CabinInfo, PropInfo, buildDiningTable, buildPlaneInterior, disposeModel } from './prop-models';
 import { CABIN_GPS, CABIN_RADIO } from './plane-cabin';
 import { RENDER_PROFILES, RenderProfile } from './render-settings';
-import { Terrain } from './world';
+import { buildMachine, buildTent, trackMarks } from './garimpo-models';
+import { Terrain, elevation, worldCenter } from './world';
 import { WorldStream, forestFloor, rutPieces } from './world-stream';
 import { StaticShadow, castsMovingShadow } from './static-shadow';
 import { HexTile, TILT_HIDDEN, TileField } from './tile-field';
@@ -97,6 +98,8 @@ const GROUP_CLOSE_RATE = 1.7;
 export const SECONDS_PER_HEX = (HEX_STEP * HEX_SIZE) / worldSpeed(MOTION.speed);
 /** Meia altura do disco da base: o disco apoia no hexágono e o modelo fica de pé sobre ele. */
 const BASE_TOP = 0.07;
+/** Largura (mundo) em que a altura de quem anda passa de um degrau para o outro (ver `groundAt`). */
+const STEP_BLEND = 0.9;
 
 /** Paleta "mata" (B1 · Ficha de campo). */
 const COLORS = {
@@ -181,6 +184,10 @@ export const GROUND: Record<Ground, [number, number, number]> = {
   apron: [0x8d9498, 0x858c90, 0x959ca0],
   floor: [0xc9b48f, 0xc1ac87, 0xd1bc97],
   dirt: [0xa47b4b, 0x9a7244, 0xad8554],
+  // o garimpo: barro revirado, o corrimento de água barrenta e a cava alagada
+  mud: [0x9c5f34, 0x92572e, 0xa6683b],
+  stream: [0xc79a5e, 0xbf9155, 0xcda267],
+  pond: [0x6d8f84, 0x67877d, 0x73978b],
 };
 
 export interface BoardUnit {
@@ -1103,7 +1110,7 @@ export class HexBoard {
       this.scene.add(this.waveRing);
     }
     const p = this.worldOf(from);
-    this.waveRing.position.set(p.x, 0.35, p.z);
+    this.waveRing.position.set(p.x, p.y + 0.35, p.z);
     this.waveRing.visible = false;
   }
 
@@ -1241,6 +1248,7 @@ export class HexBoard {
       target: center,
       dir,
       frame: 'prop',
+      ...(info.pitch ? { pitch: info.pitch } : {}),
       fit: { w: Math.abs(size.x * side.x) + Math.abs(size.z * side.z), h: size.y },
       insets,
       subjects: [center],
@@ -1577,11 +1585,11 @@ export class HexBoard {
     const r = (radius + 0.5) * HEX_STEP * HEX_SIZE;
     const pts = Array.from({ length: 32 }, (_, i) => {
       const a = (i / 32) * Math.PI * 2;
-      return new THREE.Vector3(c.x + Math.cos(a) * r, BASE_TOP, c.z + Math.sin(a) * r);
+      return new THREE.Vector3(c.x + Math.cos(a) * r, c.y + BASE_TOP, c.z + Math.sin(a) * r);
     });
     const m = RING_VIEW.margin;
     const area = { x: rect.x + m, y: rect.y + m, w: Math.max(20, rect.w - 2 * m), h: Math.max(20, rect.h - 2 * m) };
-    const target = c.clone().setY(0);
+    const target = c.clone();
     let zoom = this.zoom;
     const look = new THREE.Vector3();
     const w = this.canvas.clientWidth;
@@ -1624,8 +1632,9 @@ export class HexBoard {
       return;
     }
     const portrait = this.camera.aspect < 1 ? 1 / Math.max(this.camera.aspect, 0.45) : 1;
+    const spots = hexes.map((h) => this.worldOf(h));
     const f = frameGroup(
-      hexes.map((h) => this.worldOf(h)),
+      spots,
       {
         fovDeg: this.camera.fov,
         aspect: this.camera.aspect,
@@ -1635,7 +1644,7 @@ export class HexBoard {
       },
     );
     if (!f) return;
-    this.group = { target: new THREE.Vector3(f.x, 0, f.z), zoom: f.zoom };
+    this.group = { target: new THREE.Vector3(f.x, Math.max(...spots.map((p) => p.y)), f.z), zoom: f.zoom };
     if (reducedMotionQuery()) this.groupBlend = 1;
   }
 
@@ -1687,7 +1696,7 @@ export class HexBoard {
       [r.cols[0], r.cols[1]].flatMap((col) => [r.rows[0], r.rows[1]].map((row) => this.worldOf({ col, row }))),
     );
     const box = new THREE.Box3().setFromPoints(corners).expandByScalar(HEX_SIZE);
-    const center = box.getCenter(new THREE.Vector3()).setY(0);
+    const center = box.getCenter(new THREE.Vector3()).setY(box.min.y + HEX_SIZE);
     const size = box.getSize(new THREE.Vector3());
     const portrait = this.camera.aspect < 1 ? 1 / Math.max(this.camera.aspect, 0.45) : 1;
     const zoom = introZoom(size.x, size.z, this.camera.aspect, this.camera.fov, 11.5 * Math.min(portrait, 2.3));
@@ -1741,7 +1750,7 @@ export class HexBoard {
         for (const row of r.rows)
           for (const y of [0, tops[i] ?? 0]) {
             const p = this.worldOf({ col, row });
-            p.y = y;
+            p.y += y;
             p.project(this.camera);
             const sx = ((p.x + 1) / 2) * w;
             const sy = ((1 - p.y) / 2) * h;
@@ -2505,7 +2514,7 @@ export class HexBoard {
     const e = this.enemies.get(id);
     if (!e || !e.group.visible) return null;
     const p = e.group.position.clone();
-    p.y = e.signY + 0.15;
+    p.y = this.terrainAt(p.x, p.z) + e.signY + 0.15;
     p.project(this.camera);
     // um pouco fora do quadro (a cabeça acima da borda na cena da porta) ainda conta: o balão
     // fica preso dentro da tela
@@ -2525,8 +2534,8 @@ export class HexBoard {
 
   /** Centro de um hexágono (no chão) na tela, em px do canvas; `null` atrás da câmera. */
   hexOnScreen(hex: HexCoord): { x: number; y: number } | null {
-    const c = hexToWorld(hex, HEX_SIZE);
-    return this.worldOnScreen(c.x, BASE_TOP, c.z);
+    const c = this.worldOf(hex);
+    return this.worldOnScreen(c.x, c.y + BASE_TOP, c.z);
   }
 
   /**
@@ -2549,12 +2558,12 @@ export class HexBoard {
 
   /** Alcance da abordagem (`radius` hexágonos em volta de `center`), no chão, projetado na tela. */
   groundRingOnScreen(center: HexCoord, radius: number, steps = 64): { x: number; y: number }[] {
-    const c = hexToWorld(center, HEX_SIZE);
+    const c = this.worldOf(center);
     const r = (radius + 0.5) * HEX_STEP * HEX_SIZE;
     const pts: { x: number; y: number }[] = [];
     for (let i = 0; i < steps; i++) {
       const a = (i / steps) * Math.PI * 2;
-      const p = this.worldOnScreen(c.x + Math.cos(a) * r, BASE_TOP, c.z + Math.sin(a) * r);
+      const p = this.worldOnScreen(c.x + Math.cos(a) * r, c.y + BASE_TOP, c.z + Math.sin(a) * r);
       if (p) pts.push(p);
     }
     return pts;
@@ -3148,6 +3157,7 @@ export class HexBoard {
         return trees.has(hexKey(coord)) ? forestFloor(coord) : (ground ? GROUND[ground] : palette)[tone(coord)];
       },
       new THREE.LineBasicMaterial({ color: COLORS.outline }),
+      this.area.level && { height: (h) => elevation(this.area, h), depth: (h) => this.sideDepth(h) },
     );
     this.scene.add(this.field.root);
     this.buildRunwayMarks();
@@ -3155,9 +3165,9 @@ export class HexBoard {
 
     const last = hexToWorld({ col: this.map.cols - 1, row: this.map.rows - 1 }, HEX_SIZE);
     Object.assign(this.bounds, { minX: 0, maxX: last.x, minZ: 0, maxZ: last.z + HEX_SIZE });
-    const { mission, world } = this.map;
-    if (mission && world) {
-      const c = hexToWorld(mission.center, HEX_SIZE);
+    const { world } = this.map;
+    if (world) {
+      const c = hexToWorld(worldCenter(this.map), HEX_SIZE);
       this.worldBounds = { x: c.x, z: c.z, r: world.radius * HEX_STEP * HEX_SIZE };
     }
 
@@ -3195,9 +3205,9 @@ export class HexBoard {
       return { ground: map.ground?.get(hexKey(h)) ?? 'grass', tree: trees.has(hexKey(h)) };
     };
     let box = { minCol: 0, maxCol: map.cols - 1, minRow: 0, maxRow: map.rows - 1 };
-    if (wb && map.mission) {
+    if (wb) {
       const span = Math.ceil(map.world!.radius * 1.2) + 1;
-      const c = map.mission.center;
+      const c = worldCenter(map);
       box = { minCol: c.col - span, maxCol: c.col + span, minRow: c.row - span, maxRow: c.row + span };
     }
     const stream = new WorldStream({
@@ -3210,10 +3220,20 @@ export class HexBoard {
       // fora da missão o chão fica um pouco mais escuro: a área jogável se destaca
       groundColor: (h, t) => dim(t.tree ? forestFloor(h) : GROUND[t.ground][tone(h)]),
       ruts: this.ruts,
+      ...(this.area.level
+        ? { relief: { height: (h: HexCoord) => elevation(this.area, h), depth: (h: HexCoord) => this.sideDepth(h) } }
+        : {}),
     });
     stream.onRecenter = () => this.applyStreamVisibility();
     this.scene.add(stream.root);
     return stream;
+  }
+
+  /** Quanto o lado do prisma desce para cobrir o degrau até o vizinho mais baixo (1 = altura normal). */
+  private sideDepth(h: HexCoord): number {
+    const y = elevation(this.area, h);
+    const low = Math.min(...hexNeighbors(h).map((n) => elevation(this.area, n)));
+    return 1 + Math.max(0, y - low) / HEX_HEIGHT;
   }
 
   /** Mostra só o que está dentro do raio carregado: hexágonos da missão, hangar, avião. */
@@ -3245,7 +3265,7 @@ export class HexBoard {
     const order: (keyof typeof AURAS)[] = ['reach', 'vision', 'talkMuted', 'burn', 'talk', 'burnHot', 'talkHot', 'reachOver'];
     const layers = {} as Record<keyof typeof AURAS, AuraLayer>;
     order.forEach((name, i) => {
-      const layer = new AuraLayer(AURAS[name], this.auraTextures, 6 + i * 3);
+      const layer = new AuraLayer(AURAS[name], this.auraTextures, 6 + i * 3, this.area.level && ((h) => elevation(this.area, h)));
       this.scene.add(layer.root);
       layers[name] = layer;
     });
@@ -3479,7 +3499,17 @@ export class HexBoard {
     for (const c of this.map.cover ?? []) {
       const tile = this.tiles.get(hexKey(c));
       if (!tile) continue;
-      tile.baseColor.set(0xa8987a);
+      // no garimpo o chão embaixo das coisas continua de terra
+      if (!this.area.level) tile.baseColor.set(0xa8987a);
+      if (c.kind === 'tent') {
+        // barraca comprida: uma lona só para a coluna de hexágonos seguidos
+        const isTent = (row: number) => kindAt.get(hexKey({ col: c.col, row })) === 'tent';
+        if (isTent(c.row - 1)) continue;
+        let n = 1;
+        while (isTent(c.row + n)) n++;
+        this.field.attach(tile, buildTent(c.col * 31 + c.row * 17, n));
+        continue;
+      }
       if (c.kind === 'table') {
         // o resto da mesa comprida: o modelo é o do primeiro hexágono da coluna
         if (isTable(c.col, c.row - 1)) {
@@ -3511,6 +3541,16 @@ export class HexBoard {
       if (prop) this.props.set(hexKey(c), prop);
       this.field.attach(tile, this.housed(c, model));
     }
+    for (const m of this.map.machines ?? []) {
+      const tile = this.tiles.get(hexKey(m.center));
+      if (!tile) continue;
+      const model = buildMachine(m.center.col * 31 + m.center.row);
+      model.rotation.y = (m.rot * Math.PI) / 180;
+      this.props.set(hexKey(m.center), model.userData['prop'] as PropInfo);
+      for (const h of m.hexes) this.cargoModels.set(hexKey(h), model);
+      this.field.attach(tile, model);
+    }
+    this.buildMachineTracks();
     for (const h of this.map.props ?? []) {
       const tile = this.tiles.get(hexKey(h));
       if (!tile) continue;
@@ -3631,7 +3671,7 @@ export class HexBoard {
   private threatNear(hex: HexCoord, walls: ReadonlySet<string>): boolean {
     for (const e of this.enemies.values()) {
       if (e.gone || e.surrendered) continue;
-      if (hexDistance(hex, e.hex) <= COVER_THREAT_RANGE && lineOfSight(hex, e.hex, walls)) return true;
+      if (hexDistance(hex, e.hex) <= COVER_THREAT_RANGE && lineOfSight(hex, e.hex, walls, this.area)) return true;
     }
     return false;
   }
@@ -3796,7 +3836,8 @@ export class HexBoard {
         const meshes: THREE.Mesh[] = [];
         model.traverse((o) => {
           const m = o as THREE.Mesh;
-          if (m.userData['noOutline']) return;
+          // a folhagem já tirada (ou saindo) não conta na silhueta da máquina
+          if (m.userData['noOutline'] || !m.visible || m === this.taking?.info.item) return;
           if (m.isMesh && !(m as THREE.InstancedMesh).isInstancedMesh && !(m as THREE.SkinnedMesh).isSkinnedMesh) meshes.push(m);
         });
         // malha juntada (o quadro de chaves, o armário): o contorno sai só das peças da silhueta
@@ -4272,7 +4313,7 @@ export class HexBoard {
         particles.push({
           sprite,
           smoke,
-          base: new THREE.Vector3(c.x + (rnd(n) - 0.5) * 0.9, (big ? 0.5 : 0.3) + rnd(n + 7) * 0.5, c.z + (rnd(n + 3) - 0.5) * 0.8),
+          base: new THREE.Vector3(c.x + (rnd(n) - 0.5) * 0.9, c.y + (big ? 0.5 : 0.3) + rnd(n + 7) * 0.5, c.z + (rnd(n + 3) - 0.5) * 0.8),
           offset: rnd(n + 11),
           speed: smoke ? 0.22 + rnd(n + 5) * 0.12 : 0.9 + rnd(n + 5) * 0.7,
           size: smoke ? 1.1 + rnd(n + 9) * 0.6 : (big ? 0.55 : 0.75) + rnd(n + 9) * 0.45,
@@ -4293,7 +4334,7 @@ export class HexBoard {
       }),
     );
     glow.rotation.x = -Math.PI / 2;
-    glow.position.set(center.x, 0.06, center.z);
+    glow.position.set(center.x, center.y + 0.06, center.z);
     glow.scale.setScalar(big ? 6 : 3.6);
     group.add(glow);
 
@@ -4397,7 +4438,7 @@ export class HexBoard {
     }
     for (const target of this.targets.values()) {
       if (!target.sprite.visible) continue;
-      target.sprite.position.set(target.center.x, target.height + Math.sin(t * 2.6) * 0.1, target.center.z);
+      target.sprite.position.set(target.center.x, target.center.y + target.height + Math.sin(t * 2.6) * 0.1, target.center.z);
     }
   }
 
@@ -4424,6 +4465,21 @@ export class HexBoard {
     this.field.addDecals(geo, mat, dashes);
   }
 
+  /** Marcas de esteira das máquinas (`GameMap.tracks`), viradas para onde o rastro segue. */
+  private buildMachineTracks(): void {
+    const pieces: { tile: HexTile; local: THREE.Matrix4 }[] = [];
+    for (const track of this.map.tracks ?? []) {
+      track.forEach((h, i) => {
+        const tile = this.tiles.get(hexKey(h));
+        if (!tile) return;
+        const a = hexToWorld(track[Math.max(0, i - 1)], HEX_SIZE);
+        const b = hexToWorld(track[Math.min(track.length - 1, i + 1)], HEX_SIZE);
+        for (const local of trackMarks(b.x - a.x, b.z - a.z)) pieces.push({ tile, local });
+      });
+    }
+    this.field.addDecals(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0x4a2a14, roughness: 1 }), pieces);
+  }
+
   /**
    * Pista de terra: dois sulcos de pneu escuros correndo de norte a sul pelo meio do
    * rastro. Cada hexágono de terra recebe o pedaço de sulco que passa por ele (e sobe
@@ -4432,7 +4488,8 @@ export class HexBoard {
   private buildDirtTrack(): void {
     const ground = this.map.ground;
     if (!ground) return;
-    const dirt = this.field.list.filter((t) => ground.get(hexKey(t.coord)) === 'dirt');
+    // terra revirada em degraus não é pista: sem sulcos de pneu
+    const dirt = this.area.level ? [] : this.field.list.filter((t) => ground.get(hexKey(t.coord)) === 'dirt');
     if (!dirt.length) return;
     const xs = dirt.map((t) => t.x);
     const mid = (Math.min(...xs) + Math.max(...xs)) / 2;
@@ -4736,7 +4793,7 @@ export class HexBoard {
 
   private worldOf(h: HexCoord): THREE.Vector3 {
     const p = hexToWorld(h, HEX_SIZE);
-    return new THREE.Vector3(p.x, 0, p.z);
+    return new THREE.Vector3(p.x, elevation(this.area, h), p.z);
   }
 
   private hopTo(u: Mover, h: HexCoord, duration = 260, follow = true): Promise<void> {
@@ -4802,10 +4859,31 @@ export class HexBoard {
     });
   }
 
-  /** Altura do topo do hexágono sob um ponto (os hexágonos do caminho flutuam). */
+  /**
+   * Altura do topo do hexágono sob um ponto (os hexágonos do caminho flutuam). Com relevo, perto
+   * da divisa a altura passa aos poucos para a do vizinho: quem sobe um degrau não o atravessa.
+   */
   private groundAt(x: number, z: number): number {
-    const tile = this.tiles.get(hexKey(worldToHex(x, z, HEX_SIZE)));
-    return tile ? tile.y : 0;
+    const h = worldToHex(x, z, HEX_SIZE);
+    const tile = this.tiles.get(hexKey(h));
+    if (!tile) return elevation(this.area, h);
+    if (!this.area.level) return tile.y;
+    const own = Math.hypot(x - tile.x, z - tile.z);
+    let y = tile.y;
+    for (const n of hexNeighbors(h)) {
+      const next = this.tiles.get(hexKey(n));
+      if (!next || stepCost(this.area, h, n) === null) continue;
+      // 0,5 na divisa, 0 a `STEP_BLEND` dela
+      const gap = Math.hypot(x - next.x, z - next.z) - own;
+      const k = 0.5 * (1 - gap / STEP_BLEND);
+      if (k > 0) y += (next.y - tile.y) * k;
+    }
+    return y;
+  }
+
+  /** Altura do terreno (sem a flutuação) sob um ponto. */
+  private terrainAt(x: number, z: number): number {
+    return this.area.level ? elevation(this.area, worldToHex(x, z, HEX_SIZE)) : 0;
   }
 
   // ---------- câmera / loop ----------
@@ -4967,6 +5045,11 @@ export class HexBoard {
     return true;
   }
 
+  /** O ponto a `h` do terreno, na vertical de `p`. */
+  private above(p: THREE.Vector3, h: number): THREE.Vector3 {
+    return new THREE.Vector3(p.x, this.terrainAt(p.x, p.z) + h, p.z);
+  }
+
   /**
    * Peito de cada personagem à vista (agentes e inimigos que não sumiram). Para as paredes
    * (`walls`), o inimigo dentro de uma estrutura ainda fechada (telhado no lugar) não conta:
@@ -4974,11 +5057,11 @@ export class HexBoard {
    */
   private characterPoints(walls = false): THREE.Vector3[] {
     const points: THREE.Vector3[] = [];
-    for (const u of this.units.values()) points.push(u.group.position.clone().setY(1.3));
+    for (const u of this.units.values()) points.push(this.above(u.group.position, 1.3));
     for (const e of this.enemies.values()) {
       if (e.presence <= 0.05) continue;
       if (walls && this.structures.some((st) => st.roof?.visible && inStructure(e.hex, st.rect))) continue;
-      points.push(e.group.position.clone().setY(1.3));
+      points.push(this.above(e.group.position, 1.3));
     }
     return points;
   }
@@ -5004,7 +5087,7 @@ export class HexBoard {
       dir.divideScalar(len);
       for (let d = 0; d <= len; d += 0.6) {
         near.copy(from).addScaledVector(dir, d);
-        if (near.y > TREE_FADE_TOP) break;
+        if (near.y > from.y + TREE_FADE_TOP) break;
         const h = worldToHex(near.x, near.z, HEX_SIZE);
         faded.add(hexKey(h));
         // copas largas: o vizinho cujo centro passa perto da linha também tapa
@@ -5018,16 +5101,16 @@ export class HexBoard {
     if (v && this.inspectBlend >= 0.3) {
       for (const p of v.subjects) {
         walk(p);
-        walk(p.clone().setY(0.1));
+        walk(this.above(p, 0.1));
       }
     } else {
       for (const p of this.characterPoints()) {
         walk(p);
-        walk(p.clone().setY(0.1));
+        walk(this.above(p, 0.1));
       }
       for (const k of this.reachable) {
         const [col, row] = k.split(',').map(Number);
-        walk(this.worldOf({ col, row }).setY(0.05));
+        walk(this.above(this.worldOf({ col, row }), 0.05));
       }
     }
     this.stream.setFadedTrees(faded);
@@ -5335,9 +5418,10 @@ export class HexBoard {
       u.lift += ((active ? 1 : 0) - u.lift) * lk;
       // quem está na vez flutua e gira; os outros descansam baixos e parados
       const float = 0.3 + u.lift * (0.45 + bob);
-      u.group.position.y = float + u.hop + this.readyBounce(u.id, t);
+      const floor = this.groundAt(u.group.position.x, u.group.position.z);
+      u.group.position.y = floor + float + u.hop + this.readyBounce(u.id, t);
       if (active) u.group.rotation.y += dt * 0.8;
-      u.shadow.position.set(u.group.position.x, 0.01, u.group.position.z);
+      u.shadow.position.set(u.group.position.x, floor + 0.01, u.group.position.z);
       u.shadow.scale.setScalar(1 - (float - 0.3 + u.hop) * 0.6);
     }
 
@@ -5369,9 +5453,10 @@ export class HexBoard {
       const crouch = e.surrendered && !e.rig ? -0.08 : 0;
       const startle = e.startleAt === undefined ? 0 : waveBump(t - e.startleAt, 0.32) * 0.4;
       const stance = (e.stanceMix ?? 0) * (-0.05 + Math.abs(Math.sin(t * 7)) * 0.025);
-      e.group.position.y = e.baseY + crouch + e.hop + startle + jitter + stance - (1 - e.presence) * 0.5;
+      const floor = this.area.level ? this.groundAt(e.group.position.x, e.group.position.z) : 0;
+      e.group.position.y = floor + e.baseY + crouch + e.hop + startle + jitter + stance - (1 - e.presence) * 0.5;
       e.alertSprite.position.y = e.signY + Math.sin(t * 6) * 0.06;
-      e.shadow.position.set(e.group.position.x, 0.01, e.group.position.z);
+      e.shadow.position.set(e.group.position.x, floor + 0.01, e.group.position.z);
       e.shadow.scale.setScalar(Math.max(0.001, e.presence * (1 - e.hop * 0.6)));
     }
 
@@ -5397,23 +5482,24 @@ export class HexBoard {
     for (const [key, tile] of this.tiles) {
       const step = this.path.length ? this.path.indexOf(key) : -1;
       const isSel = this.selected !== null && sameHex(tile.coord, this.selected);
-      let goal = tile.lift;
+      const rest = tile.ground + tile.lift;
+      let goal = rest;
       let changed = false;
       if (step >= 0 && !isSel) {
         // caminho: brilho quente que "corre" da peça até o destino, e uma onda de flutuação
         const wave = Math.sin(t * 5 - step * 0.9);
         const glow = 0.4 + wave * 0.12;
         tile.emissive.setRGB(glow, glow * 0.8, glow * 0.25);
-        goal = tile.lift + wave * 0.035;
+        goal = rest + wave * 0.035;
         changed = true;
       } else if (isSel) {
-        goal = tile.lift + Math.sin(t * 3) * 0.03;
+        goal = rest + Math.sin(t * 3) * 0.03;
       } else if (this.approach && (this.approach.surrender.has(key) || this.approach.roll.has(key) || this.approach.flee.has(key))) {
         // na onda de voz, o hexágono pula e acende quando ela chega; antes, só pulsa
         const hit = wave ? waveBump(t - wave.start - waveArrival(hexDistance(wave.from, tile.coord))) : 0;
         const g = wave ? 0.04 + hit * 0.45 : 0.08 + Math.sin(t * 4) * 0.06;
         tile.emissive.setRGB(g, g * 0.85, g * 0.45);
-        goal = tile.lift + hit * 0.3;
+        goal = rest + hit * 0.3;
         if (hit) tile.y = goal;
         changed = true;
       }
@@ -5615,7 +5701,8 @@ export class HexBoard {
     const u = id ? this.units.get(id) : undefined;
     m.visible = !!u;
     if (!u) return;
-    m.position.set(u.group.position.x, y, u.group.position.z);
+    const floor = this.area.level ? this.groundAt(u.group.position.x, u.group.position.z) : 0;
+    m.position.set(u.group.position.x, floor + y, u.group.position.z);
     m.scale.setScalar(scale);
   }
 
@@ -5732,11 +5819,20 @@ export class HexBoard {
         this.camGoal.x = w.x + (dx / d) * r;
         this.camGoal.z = w.z + (dz / d) * r;
       }
+      this.camGoal.y = this.terrainAt(this.camGoal.x, this.camGoal.z);
       return;
     }
     const b = this.bounds;
     this.camGoal.x = THREE.MathUtils.clamp(this.camGoal.x, b.minX, b.maxX);
     this.camGoal.z = THREE.MathUtils.clamp(this.camGoal.z, b.minZ, b.maxZ);
+    this.camGoal.y = this.terrainAt(this.camGoal.x, this.camGoal.z);
+  }
+
+  /** Hexágono em repouso (sem a flutuação) sob o raio do toque; com relevo, o que a malha mostra. */
+  private restHex(): HexCoord | undefined {
+    if (this.area.level) return this.field.pick(this.raycaster);
+    const p = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    return p ? worldToHex(p.x, p.z, HEX_SIZE) : undefined;
   }
 
   private handleTap(clientX: number, clientY: number): void {
@@ -5792,8 +5888,7 @@ export class HexBoard {
         return;
       }
       // NPC rendido tocável: o hexágono dele também vale como tocar nele
-      const floor = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-      const under = floor && worldToHex(floor.x, floor.z, HEX_SIZE);
+      const under = this.restHex();
       const npc = under && [...this.npcTargets.keys()].find((id) => {
         const e = this.enemies.get(id);
         return e && !e.gone && sameHex(e.hex, under);
@@ -5804,11 +5899,10 @@ export class HexBoard {
       }
     }
     // Os hexágonos do caminho flutuam: o toque vale tanto para onde o hexágono aparece
-    // (malha) quanto para onde ele fica em repouso (plano y = 0). O destino já escolhido
+    // (malha) quanto para onde ele fica em repouso (`restHex`). O destino já escolhido
     // ganha o desempate, para o segundo toque confirmar mesmo na borda do hexágono.
     const meshHex = this.field.pick(this.raycaster);
-    const ground = this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-    const groundHex = ground ? worldToHex(ground.x, ground.z, HEX_SIZE) : undefined;
+    const groundHex = this.restHex();
     const onBoard = (h?: HexCoord) => !!h && this.tiles.has(hexKey(h));
     const hex = [meshHex, groundHex].find((h) => onBoard(h) && sameHex(h!, this.selected)) ??
       (onBoard(groundHex) ? groundHex : meshHex);
