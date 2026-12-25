@@ -6,7 +6,7 @@ import { blockedHexes, findMap, lowCoverHexes, playArea } from './maps';
 import { canEndMission, missionVerdict, visibleObjectives } from './mission';
 import { introTargets } from './mission-intro';
 import { NPC_CLASSES } from './npc-dialogue';
-import { canReach } from './search';
+import { TRACKS_SEEN, canReach } from './search';
 import { fromGameMap, toGameMap } from './map-doc/convert';
 import { parseDoc } from './map-doc/map-doc';
 
@@ -112,6 +112,14 @@ describe('garimpo', () => {
   it('as confissões entregam máquinas que existem', () => {
     const told = JSON.stringify([NPC_CLASSES.peao, NPC_CLASSES.operador, NPC_CLASSES.chefe]).match(/"notices":"[^"]+"/g)!;
     expect(new Set(told)).toEqual(new Set(['"notices":"pc-ilha"', '"notices":"pc-grota"']));
+  });
+
+  it('ninguém fala das marcas de esteira antes de a equipe pisar nelas', () => {
+    for (const cls of [NPC_CLASSES.peao, NPC_CLASSES.operador, NPC_CLASSES.chefe]) {
+      const about = cls.questions.filter((q) => /esteira|rastro|marca/i.test(JSON.stringify(q)));
+      expect(about, cls.id).toHaveLength(1);
+      expect(about[0].requires, cls.id).toBe(TRACKS_SEEN);
+    }
   });
 
   it('vai e volta pelo Estúdio com relevo, máquinas e rastros', () => {

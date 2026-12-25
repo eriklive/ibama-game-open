@@ -100,7 +100,7 @@ import {
   visionHexes,
   visionRangeOf,
 } from '../../game/enemies';
-import { HiddenItem, SEARCH_RULES, beats, canReach } from '../../game/search';
+import { TRACKS_SEEN, HiddenItem, SEARCH_RULES, beats, canReach } from '../../game/search';
 import {
   BREAK_IN_RULES,
   BreakInRoll,
@@ -2451,6 +2451,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
         );
       }
     } else spots.forEach((a) => this.showSpot(a));
+    const seen = b.actions.find((a) => a.type === 'noteClue' && a.clue === TRACKS_SEEN);
+    if (seen && this.dispatch(seen)) this.say('A equipe achou marcas de esteira no chão', 'info');
     return this.playNotices(b.actions.filter((a): a is NoticeAct => a.type === 'notice'));
   }
 
@@ -4641,7 +4643,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private world(): MatchWorld {
     return (this.worldMap ??= this.map
       ? buildWorld(this.map)
-      : { mapId: '', area: this.area, blocked: new Set(), lowCover: new Set(), roomWalls: new Set(), structures: [], mapDoors: [], chase: false, burnables: [], hidden: [], keyPanel: null, objectives: [] });
+      : { mapId: '', area: this.area, blocked: new Set(), lowCover: new Set(), roomWalls: new Set(), structures: [], mapDoors: [], chase: false, burnables: [], hidden: [], tracks: new Set(), keyPanel: null, objectives: [] });
   }
 
   /** Pinta no tabuleiro o que os inimigos em patrulha enxergam. */

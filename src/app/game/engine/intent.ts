@@ -55,7 +55,7 @@ import {
   canEnterPlane,
   planeDoorSpot,
 } from '../plane-cabin';
-import { canReach, needsNoticeRoll } from '../search';
+import { TRACKS_SEEN, canReach, needsNoticeRoll } from '../search';
 import { MOVE_DICE, type HexRect } from '../maps';
 import { planApproach } from './approach';
 import type { RunnerEnd } from '../runner';
@@ -332,6 +332,17 @@ function perceivable(state: GameState, world: MatchWorld): { id: string; room: H
   return list;
 }
 
+/** Quem andou por cima das marcas de esteira: a equipe anota a pista (uma vez na missão). */
+function noteTracks(
+  batch: Batch,
+  world: MatchWorld,
+  paths: Readonly<Record<string, readonly HexCoord[]>>,
+): void {
+  if (batch.state.clueLog.includes(TRACKS_SEEN)) return;
+  if (Object.values(paths).some((p) => p.some((h) => world.tracks.has(hexKey(h)))))
+    batch.push({ type: 'noteClue', clue: TRACKS_SEEN });
+}
+
 /** Percepção passiva de quem andou `paths` (cada um rola uma vez por móvel, como na tela). */
 function perceive(
   batch: Batch,
@@ -495,6 +506,7 @@ export function resolveIntent(
       spotsAlong(batch, world, act.paths);
       const why = batch.push(act);
       if (why) return fail(why);
+      noteTracks(batch, world, act.paths);
       perceive(batch, world, act.paths, rng);
       return done(null);
     }
@@ -505,6 +517,7 @@ export function resolveIntent(
       spotsAlong(batch, world, act.paths);
       const why = batch.push(act);
       if (why) return fail(why);
+      noteTracks(batch, world, act.paths);
       perceive(batch, world, act.paths, rng);
       return done(null);
     }

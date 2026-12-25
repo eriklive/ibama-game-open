@@ -49,6 +49,12 @@ export interface HiddenItem {
   room: HexRect;
 }
 
+/**
+ * Pista: alguém da equipe pisou nas marcas de esteira do chão (`GameMap.tracks`). Só depois disso
+ * os agentes podem falar delas no interrogatório.
+ */
+export const TRACKS_SEEN = 'marcas-esteira';
+
 /** Passa no teste: tirou mais que o alvo. */
 export const beats = (roll: number, target: number): boolean => roll > target;
 

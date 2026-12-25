@@ -5,7 +5,6 @@ import { GameScreen } from './screens/game/game-screen';
 import { RosterScreen } from './screens/roster/roster-screen';
 import { LobbyScreen } from './screens/lobby/lobby-screen';
 import { CHARACTERS, findMap } from './game/maps';
-import { RaceLab } from './lab/race-lab';
 import { SaveGames } from './game/save-game';
 import { ROOM_PARAM } from './game/coop-room';
 
@@ -44,7 +43,8 @@ export const routes: Routes = [
   // endereço antigo da escalação: agora a equipe se vê no lobby
   { path: 'escalacao/:mapId', redirectTo: 'lobby/:mapId' },
   { path: 'jogo/:mapId', component: GameScreen, canActivate: [mapAvailable], title: 'Jogo do Ibama · Partida' },
-  { path: 'lab', component: RaceLab },
+  // laboratório da corrida: ferramenta de desenvolvimento, fora da carga inicial
+  { path: 'lab', loadComponent: () => import('./lab/race-lab').then((m) => m.RaceLab) },
   // ferramentas de criação (assets, construtor de mapa): carregadas só quando abertas
   { path: 'estudio', loadChildren: () => import('./studio/estudio.routes').then((m) => m.STUDIO_ROUTES) },
   { path: '**', redirectTo: '' },

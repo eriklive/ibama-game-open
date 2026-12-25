@@ -58,6 +58,7 @@ const world = (extra: Partial<MatchWorld> = {}): MatchWorld => ({
   burnables: [{ id: 'pilha', name: 'a pilha', short: 'pilha', hexes: [{ col: 1, row: 10 }] }],
   hidden: [ARMA],
   keyPanel: null,
+  tracks: new Set(),
   objectives: [
     { id: 'queimar', text: 'Queimar a pilha', burn: 'pilha', primary: true, unlocksEnd: true },
   ],
@@ -233,6 +234,16 @@ describe('intenções: rolar, andar, agrupar', () => {
     expect(r.actions.map((a) => a.type)).toEqual(['move', 'notice']);
     expect(r.actions[1]).toEqual({ type: 'notice', agent: 'helena', spot: 'arma', roll: 20 });
     expect(apply(s, r.actions).noticed).toEqual(['arma']);
+  });
+
+  it('pisar nas marcas de esteira anota a pista, uma vez só; passar longe não', () => {
+    const s = scene();
+    const go = (state: GameState, tracks: string[]) =>
+      ok(resolveIntent(state, world({ tracks: new Set(tracks) }), { type: 'move', to: { col: 4, row: 8 } }, always(1))).actions;
+    const clue = { type: 'noteClue', clue: 'marcas-esteira' };
+    expect(go(s, ['4,8'])).toContainEqual(clue);
+    expect(go(s, ['0,0'])).not.toContainEqual(clue);
+    expect(go({ ...s, clueLog: ['marcas-esteira'] }, ['4,8'])).not.toContainEqual(clue);
   });
 
   it('agrupar num ponto de encontro e desagrupar', () => {

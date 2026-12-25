@@ -39,6 +39,8 @@ export interface MatchWorld extends World {
   readonly burnables: readonly Burnable[];
   /** Esconderijos (a arma no armário…). */
   readonly hidden: readonly HiddenItem[];
+  /** Hexágonos com marca de esteira (pisar neles anota `TRACKS_SEEN`). */
+  readonly tracks: ReadonlySet<string>;
   /** Quadro de chaves com a chave do avião, se o mapa tem. */
   readonly keyPanel: KeyPanel | null;
   /** Objetivos da missão (decidem se dá para encerrar a operação). */
@@ -67,6 +69,7 @@ export function buildWorld(map: GameMap): MatchWorld {
     chase: hasRunner(map.id),
     burnables: map.burnables ?? [],
     hidden: map.hidden ?? [],
+    tracks: new Set((map.tracks ?? []).flat().map(hexKey)),
     keyPanel: map.keyPanel ?? null,
     objectives: map.objectives ?? [],
   };

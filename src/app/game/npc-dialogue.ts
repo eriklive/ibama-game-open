@@ -7,6 +7,7 @@ import {
   RolledQuestion,
   itemClue,
 } from './interrogation';
+import { TRACKS_SEEN } from './search';
 import { KEY_PANEL_ID, KEY_TAKEN, PLANE_LOCKED } from './plane';
 
 /**
@@ -51,6 +52,8 @@ import { KEY_PANEL_ID, KEY_TAKEN, PLANE_LOCKED } from './plane';
  * Pistas que já existem:
  *
  * - `item:<id>` (`itemClue`): a inspeção achou o item escondido de id `<id>` (ex.: `item:arma`);
+ * - `marcas-esteira` (`TRACKS_SEEN`): alguém pisou nas marcas de esteira do garimpo. Nenhuma outra
+ *   pergunta fala delas: antes disso a equipe não sabe que existem;
  * - `dono-arma` (`GUN_OWNER`): alguém confirmou de quem é a arma da casa (o caseiro, ao ceder em
  *   qualquer nível da cadeia de "De quem é essa arma?").
  *
@@ -177,6 +180,9 @@ const WHERE_KEY_PILOTO: RolledQuestion = {
     // TODO(roteiro): falta uma fala — a tréplica (ou o fecho do agente) desta cadeia.
   },
 };
+
+/** Pergunta sobre as marcas de esteira: só depois que alguém pisou nelas. */
+const ABOUT_TRACKS = { requires: TRACKS_SEEN } as const;
 
 export type NpcClassId = 'garimpeiro' | 'piloto' | 'caseiro' | 'cacador' | 'pescador' | 'seguranca' | 'peao' | 'operador' | 'chefe';
 
@@ -450,8 +456,20 @@ export const NPC_CLASSES: Readonly<Record<NpcClassId, NpcClass>> = {
           notices: 'pc-ilha',
         },
         followUp: {
-          ask: 'E essas marcas de esteira no barro, são de pá também?',
-          pass: { say: 'Isso aí é antigo, doutor.', note: 'Diz que as marcas de esteira são antigas.' },
+          ask: 'Um buraco desse tamanho, na pá? Levou quantos anos?',
+          pass: { say: 'A gente trabalha dobrado, doutor.', note: 'Mantém que foi tudo na pá.' },
+        },
+      },
+      {
+        ...ABOUT_TRACKS,
+        ask: 'E as marcas de esteira no chão?',
+        hiddenWhen: itemClue('pc-ilha'),
+        pass: { say: 'Isso aí é antigo, doutor.', note: 'Diz que as marcas de esteira são antigas.' },
+        fail: {
+          say: 'É da PC. Levaram pra ilha de mato, de frente pra calha.',
+          note: 'Uma retroescavadeira está escondida na ilha de mata.',
+          confess: true,
+          notices: 'pc-ilha',
         },
       },
       {
@@ -488,17 +506,29 @@ export const NPC_CLASSES: Readonly<Record<NpcClassId, NpcClass>> = {
           notices: 'pc-grota',
         },
         followUp: {
-          ask: 'Motobomba não deixa rastro de esteira. Cadê a máquina?',
+          ask: 'Motobomba leva óleo. Graxa assim é de máquina grande. Cadê ela?',
           pass: { say: 'Foi embora faz tempo.', note: 'Diz que a máquina já foi embora.' },
           followUp: {
-            ask: 'Foi embora por onde, se o rastro entra no mato e não sai?',
-            pass: { say: ['…', 'Não sei de nada, doutor.'], note: 'Não explica o rastro.' },
+            ask: 'Foi embora por onde, se aqui não chega estrada?',
+            pass: { say: ['…', 'Não sei de nada, doutor.'], note: 'Não explica por onde a máquina saiu.' },
           },
         },
       },
       {
-        ask: 'De quem é a máquina?',
-        answer: { say: 'Do patrão. Nome eu não sei.', note: 'A máquina seria "do patrão". Não disse o nome.' },
+        ...ABOUT_TRACKS,
+        ask: 'Essas marcas de esteira são de quê?',
+        hiddenWhen: itemClue('pc-grota'),
+        pass: { say: 'Já tava aí quando eu cheguei.', note: 'Diz que as marcas já estavam lá.' },
+        fail: {
+          say: '…Da PC. Desceram com ela pra grota, de frente pro chefe.',
+          note: 'Uma retroescavadeira está escondida na grota, de frente para a locação 3.',
+          confess: true,
+          notices: 'pc-grota',
+        },
+      },
+      {
+        ask: 'Você trabalha pra quem?',
+        answer: { say: 'Pro patrão. Nome eu não sei.', note: 'Trabalha para "o patrão". Não disse o nome.' },
       },
     ],
   },
@@ -529,12 +559,24 @@ export const NPC_CLASSES: Readonly<Record<NpcClassId, NpcClass>> = {
           notices: 'pc-grota',
         },
         followUp: {
-          ask: 'No braço? O barro lá embaixo está todo marcado de esteira.',
-          pass: { say: 'Deve ser de trator de vizinho.', note: 'Culpa um trator de vizinho.' },
+          ask: 'No braço? Abriram um morro inteiro no braço?',
+          pass: { say: 'Povo trabalhador, doutor.', note: 'Mantém que foi tudo no braço.' },
           followUp: {
             ask: 'Você sabe quanto custa uma dessas. Quer mesmo que a gente ache sozinho?',
             pass: { say: 'Boa sorte no mato, doutor.', note: 'Não entrega as máquinas.' },
           },
+        },
+      },
+      {
+        ...ABOUT_TRACKS,
+        ask: 'Tem marca de esteira no chão. De que máquina é?',
+        hiddenWhen: itemClue('pc-grota'),
+        pass: { say: 'Deve ser de trator de vizinho.', note: 'Culpa um trator de vizinho.' },
+        fail: {
+          say: 'Da minha. Tá aqui na frente, na grota. Leva, mas não queima, doutor.',
+          note: 'Uma retroescavadeira está escondida na grota.',
+          confess: true,
+          notices: 'pc-grota',
         },
       },
       {
