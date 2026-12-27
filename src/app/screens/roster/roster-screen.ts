@@ -27,7 +27,6 @@ import {
   classSkills,
 } from '../../game/agent-class';
 import { RosterService } from '../../game/roster.service';
-import { SaveGames } from '../../game/save-game';
 import {
   GROUP_STAT_BONUS,
   STAT_KEYS,
@@ -63,7 +62,6 @@ const WIDE_QUERY = '(min-width: 900px)';
 export class RosterScreen implements AfterViewInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly roster = inject(RosterService);
-  private readonly saves = inject(SaveGames);
   private readonly gamepad = inject(GamepadService);
   private readonly params = inject(ActivatedRoute).snapshot.paramMap;
   private readonly mapId = this.params.get('mapId') ?? '';
@@ -270,8 +268,6 @@ export class RosterScreen implements AfterViewInit, OnDestroy {
   /** Guarda a ficha na escalação e volta ao lobby. */
   protected save(): void {
     this.roster.confirm(this.points(), this.captain());
-    // escalação mudou: o automático da partida anterior não volta por cima dela
-    this.saves.clear('auto');
     this.back();
   }
 

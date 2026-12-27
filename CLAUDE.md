@@ -101,6 +101,8 @@ passa). O terreno tapa a visão e quem está no alto enxerga 1 hexágono mais lo
 
 - `npm run build` sem erros e `npm test` passando.
 - Mudou interface: abra o jogo (`npm start`, rotas com `#/jogo/<mapa>`) e confira no navegador.
+  Abrir a página numa fase do menu cai na tela inicial (`startAtMenu` em `app.routes.ts`); mapas
+  fora do menu (`#/jogo/teste-12x12`) e `?caso=<id>` abrem direto.
 - Mexeu no Estúdio ou no desenho das casas/portas/objetos: `npm run e2e:estudio` (monta uma casa no
   construtor com cliques de verdade e joga nela).
 - Mexeu no cooperativo (sala, rede, tela online): `npm run e2e:coop` (ponta a ponta em 2 e 3

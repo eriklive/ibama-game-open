@@ -7,8 +7,16 @@
     <p>Operações táticas contra crimes ambientais</p>
   </header>
 
+  @if (continueOptions().length) {
+    <app-continue-save
+      [options]="continueOptions()"
+      [focused]="pad() ? padSave() : null"
+      [confirmGlyph]="glyph('confirm')"
+      (resume)="resumeSave($event)" />
+  }
+
   <section class="maps" aria-labelledby="maps-title">
-    <h2 id="maps-title">Escolha a fase</h2>
+    <h2 id="maps-title">{{ continueOptions().length ? 'Nova missão' : 'Escolha a fase' }}</h2>
     <ul role="list">
       @for (map of maps; track map.id) {
         <li>
@@ -49,8 +57,11 @@
   <footer class="actions">
     <button type="button" class="btn btn-primary start-btn" [disabled]="!selectedId()" (click)="start()">
       Iniciar
-      @if (pad()) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
+      @if (pad() && padSave() === null) { <span class="pad-glyph" aria-hidden="true">{{ glyph('confirm') }}</span> }
     </button>
+    @if (replacesAuto()) {
+      <p class="replaces">Uma missão nova substitui o save automático. Os slots ficam.</p>
+    }
     <button
       type="button"
       class="btn btn-ghost coop-btn"

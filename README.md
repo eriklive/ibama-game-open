@@ -6,7 +6,9 @@ hexágonos azuis, em perspectiva, com três personagens que se revezam.
 
 ## Como jogar o teste
 
-1. Na tela inicial, escolha a fase: **Fase 1: Hangar** (o aeroporto) e **Fase 2: Garimpo**
+1. O jogo sempre abre na **tela inicial**, mesmo recarregando a página no meio de uma partida. Se há
+   save, ela oferece **Continuar** (o automático e os slots, guardados no navegador). Para uma
+   missão nova, escolha a fase: **Fase 1: Hangar** (o aeroporto) e **Fase 2: Garimpo**
    estão abertas; **Fase 3: Zona de dragagem** aparece bloqueada. Toque em **Iniciar**. (O campo de
    teste 12×12 saiu do menu, mas continua em `#/jogo/teste-12x12`.)
 2. Antes da partida vem o **lobby** (`#/lobby/<fase>`), com os três agentes de pé no palco 3D (ver
@@ -554,7 +556,7 @@ raiz, volta ao jogo. No controle, cima/baixo anda pelos itens e ✕ confirma.
 - **Configurações** › **Performance** (os modos abaixo), **Sons** e **Vibração**
 - **Rever objetivos da missão**, **Tutoriais** e **Recomeçar a partida**
 - **Debug** › **Casos de teste** — as situações prontas de `game/test-cases.ts`
-- **Voltar ao menu principal** (dois toques) — sai para a tela inicial; o automático fica guardado
+- **Voltar ao menu principal** (dois toques) — sai para a tela inicial, que oferece continuar do automático
 
 Em **Configurações › Performance** ficam os três modos (a escolha fica guardada no navegador):
 
@@ -605,7 +607,7 @@ símbolo correspondente.
 | R2 / L2 | Aproxima / afasta |
 | Options | Mostra ou esconde a legenda dos comandos |
 
-Na tela inicial, o direcional escolhe o mapa e ✕ inicia; na ficha do agente, L1/R1 trocam de agente, o direcional mexe nos pontos e ✕ avança. O controle vibra quando um inimigo avista
+Na tela inicial, o direcional escolhe o save ou a fase e ✕ continua ou inicia; na ficha do agente, L1/R1 trocam de agente, o direcional mexe nos pontos e ✕ avança. O controle vibra quando um inimigo avista
 um agente e na abordagem (Chrome/Edge). No Chrome/Edge o DualShock 4 chega com o mapeamento
 "standard"; no Firefox/Linux, sem ele, o jogo usa o mapeamento do driver. Outros controles (Xbox,
 genéricos) também funcionam, com as letras A/B/X/Y. Leitura e mapeamento em

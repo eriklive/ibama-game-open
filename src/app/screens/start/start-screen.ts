@@ -13,11 +13,13 @@ import { Stick, glyphFor } from '../../game/gamepad';
 import { InputAction } from '../../game/input';
 import { inputScope } from '../../game/input.service';
 import { GamepadService } from '../../game/gamepad.service';
-import { GameMap, PHASES, phaseTitle } from '../../game/maps';
+import { GameMap, PHASES, findMap, phaseTitle } from '../../game/maps';
 import { isAgent } from '../../game/net/protocol';
 import { NetService } from '../../game/net/net.service';
 import { SERVER_URL_KEY } from '../../game/net/server-url';
 import { DEFAULT_CAPTAIN } from '../../game/roster.service';
+import { SaveGames, SaveId, savesToContinue } from '../../game/save-game';
+import { ContinueOption, ContinueSave } from '../../ui/continue-save/continue-save';
 import { CoopEntry, CoopEntryStatus } from '../../ui/coop-entry/coop-entry';
 
 /** Lê do `localStorage` sem quebrar no modo privado. */
@@ -30,12 +32,12 @@ function readLocal(key: string): string {
 }
 
 /**
- * Tela inicial: escolhe a fase e inicia (solo) ou abre o "Jogar junto" (cooperativo), que cria ou
+ * Tela inicial: continua um save, escolhe a fase e inicia (solo) ou abre o "Jogar junto" (cooperativo), que cria ou
  * entra numa sala e leva para a sala de espera (`/lobby/<mapa>?sala=<código>`).
  */
 @Component({
   selector: 'app-start-screen',
-  imports: [CoopEntry],
+  imports: [ContinueSave, CoopEntry],
   templateUrl: './start-screen.html',
   styleUrl: './start-screen.css',
 })
@@ -45,9 +47,23 @@ export class StartScreen {
   private readonly net = inject(NetService);
   protected readonly maps = PHASES;
   protected readonly phaseTitle = phaseTitle;
-  /** Já vem com a primeira fase disponível marcada: hoje só há uma. */
+  /** Já vem com a primeira fase disponível marcada. */
   protected readonly selectedId = signal<string | null>(PHASES.find((m) => m.available)?.id ?? null);
   protected readonly pad = this.gamepad.pad;
+
+  // ---------- continuar um save ----------
+
+  private readonly saves = inject(SaveGames);
+  protected readonly continueOptions = computed<ContinueOption[]>(() =>
+    savesToContinue(this.saves.summaries(), (id) => !!findMap(id)).map((save) => ({
+      save,
+      title: phaseTitle(findMap(save.mapId)!),
+    })),
+  );
+  /** Começar uma missão nova apaga o automático (ver `LobbyScreen.start`). */
+  protected readonly replacesAuto = computed(() => this.continueOptions()[0]?.save.id === 'auto');
+  /** Save destacado pelo controle; `null` com o destaque numa fase. */
+  protected readonly padSave = signal<SaveId | null>(this.continueOptions()[0]?.save.id ?? null);
 
   // ---------- cooperativo ----------
 
@@ -97,7 +113,7 @@ export class StartScreen {
   );
 
   constructor() {
-    // controle: direcional/analógico escolhe a fase, ✕ (ou Options) escolhe e inicia, △ joga junto
+    // controle: direcional/analógico escolhe o save ou a fase, ✕ (ou Options) continua ou inicia, △ joga junto
     // (só o controle: o teclado segue com o foco dos botões, como sempre)
     inputScope({
       name: 'início',
@@ -136,7 +152,15 @@ export class StartScreen {
   }
 
   protected choose(map: GameMap): void {
-    if (map.available) this.selectedId.set(map.id);
+    if (!map.available) return;
+    this.selectedId.set(map.id);
+    this.padSave.set(null);
+  }
+
+  /** Volta para a partida guardada, sem passar pelo lobby (a equipe vem no save). */
+  protected resumeSave(id: SaveId): void {
+    const save = this.saves.read(id);
+    if (save) this.router.navigate(['/jogo', save.mapId], { queryParams: { save: id } });
   }
 
   protected start(): void {
@@ -227,10 +251,17 @@ export class StartScreen {
   private padMove(dir: Stick): void {
     const step = dir.y || dir.x;
     if (!step) return;
-    const available = PHASES.filter((m) => m.available);
-    const i = available.findIndex((m) => m.id === this.selectedId());
-    const next = i < 0 ? (step > 0 ? 0 : available.length - 1) : (i + Math.sign(step) + available.length) % available.length;
-    this.selectedId.set(available[next]?.id ?? null);
+    // uma lista só, como na tela: os saves e, embaixo, as fases
+    const items = [
+      ...this.continueOptions().map((o) => ({ save: o.save.id, map: null })),
+      ...PHASES.filter((m) => m.available).map((m) => ({ save: null, map: m.id })),
+    ];
+    const save = this.padSave();
+    const i = items.findIndex((it) => (save !== null ? it.save === save : it.map === this.selectedId()));
+    const next = items[i < 0 ? (step > 0 ? 0 : items.length - 1) : (i + Math.sign(step) + items.length) % items.length];
+    if (!next) return;
+    this.padSave.set(next.save);
+    if (next.map) this.selectedId.set(next.map);
   }
 
   private padButton(action: InputAction): void {
@@ -239,7 +270,9 @@ export class StartScreen {
       return;
     }
     if (action !== 'confirm' && action !== 'help') return;
-    if (this.selectedId()) this.start();
+    const save = this.padSave();
+    if (save !== null) this.resumeSave(save);
+    else if (this.selectedId()) this.start();
     else this.selectedId.set(PHASES.find((m) => m.available)?.id ?? null);
   }
 }

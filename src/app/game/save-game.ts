@@ -1,9 +1,8 @@
 /**
- * Saves da partida, guardados na sessão do navegador (`sessionStorage`): somem quando a aba
- * fecha, mas sobrevivem a um recarregar da página.
+ * Saves da partida, guardados no navegador (`localStorage`): continuam lá depois de fechar o jogo.
  *
  * - **Automático**: no começo da vez de cada agente (fim do turno anterior, inimigos incluídos)
- *   a partida inteira vira um `SaveState`. Ao abrir a página de novo, o jogo volta direto nele.
+ *   a partida inteira vira um `SaveState`. Ao abrir o jogo, a tela inicial oferece continuar dele.
  * - **Slots**: o menu de pausa copia o estado do automático (o começo do turno atual) para um
  *   dos slots, e qualquer save carrega de volta.
  *
@@ -125,18 +124,30 @@ export function savedAtLabel(t: number): string {
   return `${two(d.getDate())}/${two(d.getMonth() + 1)} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
+/**
+ * Os saves que a tela inicial oferece: o automático (a última partida jogada) primeiro, depois os
+ * slots, do mais novo ao mais antigo. Fica de fora o de um mapa que não existe mais (`playable`).
+ */
+export function savesToContinue(
+  { auto, slots }: ReturnType<SaveGames['summaries']>,
+  playable: (mapId: string) => boolean,
+): SaveSummary[] {
+  const filled = slots.flatMap((s) => s.save ?? []).sort((a, b) => b.savedAt - a.savedAt);
+  return [...(auto ? [auto] : []), ...filled].filter((s) => playable(s.mapId));
+}
+
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
-function sessionStore(): Store | null {
+function localStore(): Store | null {
   try {
-    return typeof sessionStorage === 'undefined' ? null : sessionStorage;
+    return typeof localStorage === 'undefined' ? null : localStorage;
   } catch {
     return null;
   }
 }
 
 /**
- * Os saves da sessão. A lista (`summaries`) é um sinal: o menu se atualiza quando o automático
+ * Os saves do navegador. A lista (`summaries`) é um sinal: o menu se atualiza quando o automático
  * grava no fim do turno ou um slot é sobrescrito.
  */
 @Injectable({ providedIn: 'root' })
@@ -145,7 +156,7 @@ export class SaveGames {
   private readonly version = signal(0);
 
   constructor() {
-    this.store = sessionStore();
+    this.store = localStore();
   }
 
   /** Dá para salvar (sem armazenamento, no modo privado de alguns navegadores, não dá). */

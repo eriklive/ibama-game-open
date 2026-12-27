@@ -1379,9 +1379,10 @@ export class GameScreen implements AfterViewInit, OnDestroy {
     if (testCase?.mapId === this.map.id) void this.runTestCase(testCase);
     else if (save?.mapId === this.map.id) this.applySave(save);
     else this.beginMatch();
-    // tira o `?save=` da URL: recarregar a página volta ao automático, não a este slot
-    if (this.route.snapshot.queryParamMap.has('save')) {
-      void this.router.navigate([], { relativeTo: this.route, queryParams: { save: null }, queryParamsHandling: 'merge', replaceUrl: true });
+    // tira o `?save=` e o `?caso=` da URL: valem só para esta abertura
+    const params = this.route.snapshot.queryParamMap;
+    if (params.has('save') || params.has('caso')) {
+      void this.router.navigate([], { relativeTo: this.route, queryParams: { save: null, caso: null }, queryParamsHandling: 'merge', replaceUrl: true });
     }
   }
 
@@ -1424,7 +1425,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   private startTurn(): void {
     const active = this.active();
     this.doing.set(null);
-    // fim do turno anterior: a partida vai para o save automático da sessão (só no solo)
+    // fim do turno anterior: a partida vai para o save automático (só no solo)
     if (!this.online) this.autosave();
     this.closeApproach();
     this.closeGrouping();
@@ -4070,6 +4071,8 @@ export class GameScreen implements AfterViewInit, OnDestroy {
   /** A operação foi encerrada (por mim ou por outro jogador): o relatório fica para todos. */
   private playEndOperation(act: GameAction): void {
     if (!this.dispatch(act)) return;
+    // missão encerrada: não há o que continuar (os slots ficam)
+    if (!this.online) this.saves.clear('auto');
     this.dropProp();
     this.dropInterrogation();
     this.closeApproach();
@@ -4172,7 +4175,7 @@ export class GameScreen implements AfterViewInit, OnDestroy {
 
   // ---------- saves (ver `save-game.ts`) ----------
 
-  /** A partida agora, num formato que vai para o `sessionStorage`. Só no começo de uma vez. */
+  /** A partida agora, num formato que vai para o `localStorage`. Só no começo de uma vez. */
   private snapshot(): SaveState | null {
     const map = this.map;
     if (!map) return null;

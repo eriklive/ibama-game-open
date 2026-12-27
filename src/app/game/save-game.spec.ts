@@ -9,6 +9,7 @@ import {
   parseSave,
   restoreCore,
   savedAtLabel,
+  savesToContinue,
 } from './save-game';
 import { GameState, initialGameState } from './engine';
 
@@ -29,8 +30,8 @@ const state = (over: Partial<SaveState> = {}): SaveState => ({
   ...over,
 });
 
-describe('saves da sessão', () => {
-  beforeEach(() => sessionStorage.clear());
+describe('saves do navegador', () => {
+  beforeEach(() => localStorage.clear());
 
   it('ignora save de outra versão ou quebrado', () => {
     expect(parseSave(null)).toBeNull();
@@ -49,7 +50,7 @@ describe('saves da sessão', () => {
 
     saves.write('auto', state());
     saves.write(2, state({ round: 5, activeName: 'Iara' }));
-    expect(sessionStorage.getItem(AUTOSAVE_KEY)).not.toBeNull();
+    expect(localStorage.getItem(AUTOSAVE_KEY)).not.toBeNull();
 
     const list = saves.summaries();
     expect(list.auto).toMatchObject({ id: 'auto', round: 3, mapName: 'Aeroporto' });
@@ -61,6 +62,20 @@ describe('saves da sessão', () => {
     saves.clear('auto');
     expect(saves.read('auto')).toBeNull();
     expect(saves.read(2)).not.toBeNull();
+  });
+
+  it('savesToContinue: automático primeiro, slots do mais novo ao mais antigo, só mapas que existem', () => {
+    const saves = new SaveGames();
+    const playable = (id: string) => id !== 'apagado';
+    expect(savesToContinue(saves.summaries(), playable)).toEqual([]);
+
+    saves.write(1, state({ savedAt: 10 }));
+    saves.write(2, state({ savedAt: 30 }));
+    saves.write(3, state({ savedAt: 40, mapId: 'apagado' }));
+    expect(savesToContinue(saves.summaries(), playable).map((s) => s.id)).toEqual([2, 1]);
+
+    saves.write('auto', state({ savedAt: 20 }));
+    expect(savesToContinue(saves.summaries(), playable).map((s) => s.id)).toEqual(['auto', 2, 1]);
   });
 
   it('restoreCore: volta tudo do save, menos escalação, equipe e o que é do meio de uma vez', () => {
